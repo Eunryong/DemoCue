@@ -1,5 +1,7 @@
 #include "dev_ocr.h"
 
+#include <onnxruntime_cxx_api.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
@@ -162,7 +164,8 @@ void print_summary(const DevOcrArgs& args, const std::vector<Result>& results, d
             << "ms_p95\t" << percentile(ms, kP95) << '\n'
             << "ms_max\t" << *std::ranges::max_element(ms) << '\n'
             << "model_load_ms\t" << load_ms << '\n'
-            << "opencv\t" << cv::getVersionString() << "\tthreads\t" << cv::getNumThreads() << '\n';
+            << "onnxruntime\t" << Ort::GetVersionString() << "\topencv\t" << cv::getVersionString()
+            << '\n';
 }
 
 }  // namespace

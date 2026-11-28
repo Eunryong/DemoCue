@@ -1,14 +1,18 @@
+#include <onnxruntime_c_api.h>
+#include <onnxruntime_cxx_api.h>
+
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <opencv2/core.hpp>
-#include <opencv2/dnn.hpp>
-#include <opencv2/dnn/shape_utils.hpp>
 #include <opencv2/imgproc.hpp>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -39,13 +43,11 @@ constexpr float kDetMinSide = 3.0F;
 // After unclipping, DBPostProcess requires min_size + 2.
 constexpr float kDetMinSideUnclipped = kDetMinSide + 2.0F;
 
-// Recognition input follows rec_image_shape 3,48,W and resize_norm_img
-// (tools/infer/predict_rec.py): keep aspect ratio at height 48, pad right with zeros, squash only
-// crops wider than the input. The width is fixed because OpenCV dnn 4.14 runs these models only
-// with a static input shape; 960 = 48 x 20 fits 99% of the crops detected on the stage 1 frames
-// (docs/decisions/ocr-validation.md).
+// Recognition input follows rec_image_shape 3,48,320 and resize_norm_img
+// (tools/infer/predict_rec.py): keep aspect ratio at height 48 and pad right with zeros to at
+// least 320 wide; wider crops get a wider input instead of being squashed.
 constexpr int kRecHeight = 48;
-constexpr int kRecWidth = 960;
+constexpr int kRecMinWidth = 320;
 // resize_norm_img maps pixels to [-1, 1]: (x / 255 - 0.5) / 0.5 = x / 127.5 - 1.
 constexpr double kRecScale = 2.0 / kPixelMax;
 constexpr double kRecShift = -1.0;
@@ -74,11 +76,54 @@ std::vector<std::string> load_dictionary(const std::filesystem::path& path) {
   return classes;
 }
 
-cv::dnn::Net load_net(const std::filesystem::path& path) {
+OnnxModel load_model(const Ort::Env& env, const std::filesystem::path& path) {
   if (!std::filesystem::is_regular_file(path)) {
     throw std::runtime_error("model file not found: " + path.string());
   }
-  return cv::dnn::readNetFromONNX(path.string());
+  try {
+    Ort::Session session(env, path.c_str(), Ort::SessionOptions{});
+    if (session.GetInputCount() != 1 || session.GetOutputCount() != 1) {
+      throw std::runtime_error("expected one input and one output");
+    }
+    const Ort::AllocatorWithDefaultOptions allocator;
+    std::string input = session.GetInputNameAllocated(0, allocator).get();
+    std::string output = session.GetOutputNameAllocated(0, allocator).get();
+    return {.session = std::move(session), .input = std::move(input), .output = std::move(output)};
+  } catch (const std::exception& e) {
+    throw std::runtime_error("cannot load model " + path.string() + ": " + e.what());
+  }
+}
+
+// Writes an HxWx3 float image into `out` as a 1x3xHxW tensor and returns its shape.
+std::array<std::int64_t, 4> to_nchw(const cv::Mat& image, std::vector<float>& out) {
+  assert(image.type() == CV_32FC3 && image.isContinuous());
+  const auto plane = static_cast<std::size_t>(image.rows) * static_cast<std::size_t>(image.cols);
+  out.resize(3 * plane);
+  std::array<cv::Mat, 3> planes;
+  for (std::size_t c = 0; c < planes.size(); ++c) {
+    planes.at(c) = cv::Mat(image.size(), CV_32F, std::span(out).subspan(c * plane).data());
+  }
+  cv::split(image, planes.data());
+  return {1, 3, image.rows, image.cols};
+}
+
+Ort::Value run(OnnxModel& model, std::vector<float>& input, std::array<std::int64_t, 4> shape) {
+  const auto memory = Ort::MemoryInfo::CreateCpu(OrtDeviceAllocator, OrtMemTypeCPU);
+  const Ort::Value tensor = Ort::Value::CreateTensor<float>(memory, input.data(), input.size(),
+                                                            shape.data(), shape.size());
+  const char* input_name = model.input.c_str();
+  const char* output_name = model.output.c_str();
+  std::vector<Ort::Value> out =
+      model.session.Run(Ort::RunOptions{nullptr}, &input_name, &tensor, 1, &output_name, 1);
+  return std::move(out.front());
+}
+
+// Views the last two dimensions of a float output tensor as a single-channel matrix.
+cv::Mat as_matrix(Ort::Value& tensor) {
+  const std::vector<std::int64_t> shape = tensor.GetTensorTypeAndShapeInfo().GetShape();
+  assert(shape.size() >= 2);
+  return {static_cast<int>(shape.at(shape.size() - 2)), static_cast<int>(shape.back()), CV_32F,
+          tensor.GetTensorMutableData<float>()};
 }
 
 // get_mini_boxes order: of the two leftmost corners the upper one is top-left.
@@ -166,20 +211,19 @@ cv::Mat crop_quad(const cv::Mat& bgr, const Quad& q) {
   return crop;
 }
 
-cv::Mat rec_blob(const cv::Mat& crop) {
+cv::Mat rec_image(const cv::Mat& crop) {
   const double aspect = static_cast<double>(crop.cols) / crop.rows;
-  const int width = std::min(kRecWidth, static_cast<int>(std::ceil(kRecHeight * aspect)));
+  const auto width = static_cast<int>(std::ceil(kRecHeight * aspect));
   cv::Mat resized;
   cv::resize(crop, resized, cv::Size{width, kRecHeight});
-  const cv::Mat padded = cv::Mat::zeros(kRecHeight, kRecWidth, CV_32FC3);
+  cv::Mat padded = cv::Mat::zeros(kRecHeight, std::max(kRecMinWidth, width), CV_32FC3);
   resized.convertTo(padded(cv::Rect{0, 0, width, kRecHeight}), CV_32FC3, kRecScale, kRecShift);
-  return cv::dnn::blobFromImage(padded);
+  return padded;
 }
 
-// Greedy CTC over a [1, T, classes] softmax output (PaddleOCR CTCLabelDecode).
-OcrBlock ctc_decode(const cv::Mat& probs, const std::vector<std::string>& classes) {
-  assert(probs.total() % classes.size() == 0);
-  const cv::Mat steps = probs.reshape(1, static_cast<int>(probs.total() / classes.size()));
+// Greedy CTC over a T x classes softmax output (PaddleOCR CTCLabelDecode).
+OcrBlock ctc_decode(const cv::Mat& steps, const std::vector<std::string>& classes) {
+  assert(std::cmp_equal(steps.cols, classes.size()));
   OcrBlock block{.text = {}, .confidence = 0.0F, .box = {}};
   double prob_sum = 0.0;
   int emitted = 0;
@@ -204,13 +248,14 @@ OcrBlock ctc_decode(const cv::Mat& probs, const std::vector<std::string>& classe
 }  // namespace
 
 OcrEngine::OcrEngine(const OcrModelPaths& paths)
-    : detector_(load_net(paths.detector)),
-      recognizer_(load_net(paths.recognizer)),
+    : env_(ORT_LOGGING_LEVEL_WARNING, "democue"),
+      detector_(load_model(env_, paths.detector)),
+      recognizer_(load_model(env_, paths.recognizer)),
       classes_(load_dictionary(paths.dictionary)) {
   // A dictionary that does not match the model's class count would decode garbage silently.
-  recognizer_.setInput(rec_blob(cv::Mat::zeros(kRecHeight, kRecWidth, CV_8UC3)));
-  const cv::dnn::MatShape out = cv::dnn::shape(recognizer_.forward());
-  if (out.size() != 3 || std::cmp_not_equal(out.back(), classes_.size())) {
+  const cv::Mat blank = rec_image(cv::Mat::zeros(kRecHeight, kRecMinWidth, CV_8UC3));
+  Ort::Value out = run(recognizer_, input_, to_nchw(blank, input_));
+  if (std::cmp_not_equal(as_matrix(out).cols, classes_.size())) {
     throw std::runtime_error("recognizer output does not match dictionary " +
                              paths.dictionary.string() + " (" + std::to_string(classes_.size()) +
                              " classes expected)");
@@ -219,24 +264,24 @@ OcrEngine::OcrEngine(const OcrModelPaths& paths)
 
 std::vector<Quad> OcrEngine::detect(const cv::Mat& bgr) {
   const cv::Size input{round_to_stride(bgr.cols), round_to_stride(bgr.rows)};
-  const cv::Scalar mean{kDetMean.at(0) * kPixelMax, kDetMean.at(1) * kPixelMax,
-                        kDetMean.at(2) * kPixelMax};
-  const cv::Scalar scale{1.0 / (kDetStd.at(0) * kPixelMax), 1.0 / (kDetStd.at(1) * kPixelMax),
-                         1.0 / (kDetStd.at(2) * kPixelMax)};
-  detector_.setInput(cv::dnn::blobFromImageWithParams(
-      bgr, cv::dnn::Image2BlobParams{scale, input, mean, /*swapRB=*/false}));
-  const cv::Mat out = detector_.forward();
+  cv::Mat image;
+  cv::resize(bgr, image, input);
+  image.convertTo(image, CV_32FC3, 1.0 / kPixelMax);
+  cv::subtract(image, cv::Scalar{kDetMean.at(0), kDetMean.at(1), kDetMean.at(2)}, image);
+  cv::divide(image, cv::Scalar{kDetStd.at(0), kDetStd.at(1), kDetStd.at(2)}, image);
+  Ort::Value out = run(detector_, input_, to_nchw(image, input_));
   // PaddleOCR det outputs a [1, 1, H, W] probability map.
-  assert(std::cmp_equal(out.total(), input.area()));
-  return db_boxes(out.reshape(1, input.height), bgr.size());
+  const cv::Mat prob = as_matrix(out);
+  assert(prob.size() == input);
+  return db_boxes(prob, bgr.size());
 }
 
 std::vector<OcrBlock> OcrEngine::recognize(const cv::Mat& bgr, const std::vector<Quad>& boxes) {
   std::vector<OcrBlock> blocks;
   blocks.reserve(boxes.size());
   for (const auto& box : boxes) {
-    recognizer_.setInput(rec_blob(crop_quad(bgr, box)));
-    OcrBlock block = ctc_decode(recognizer_.forward(), classes_);
+    Ort::Value out = run(recognizer_, input_, to_nchw(rec_image(crop_quad(bgr, box)), input_));
+    OcrBlock block = ctc_decode(as_matrix(out), classes_);
     block.box = box;
     blocks.push_back(std::move(block));
   }

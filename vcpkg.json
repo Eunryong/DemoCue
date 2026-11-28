@@ -3,11 +3,11 @@
   "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
   "dependencies": [
     "gtest",
+    "onnxruntime",
     {
       "name": "opencv4",
       "default-features": false,
       "features": [
-        "dnn",
         "png"
       ]
     }

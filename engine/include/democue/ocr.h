@@ -1,9 +1,10 @@
 #pragma once
 
+#include <onnxruntime_cxx_api.h>
+
 #include <array>
 #include <filesystem>
 #include <opencv2/core.hpp>
-#include <opencv2/dnn.hpp>
 #include <string>
 #include <vector>
 
@@ -18,14 +19,22 @@ struct OcrBlock {
   Quad box;
 };
 
+// An ONNX Runtime session and the names of its single input and output.
+struct OnnxModel {
+  Ort::Session session;
+  std::string input;
+  std::string output;
+};
+
 struct OcrModelPaths {
   std::filesystem::path detector;    // DBNet ONNX (PaddleOCR det)
   std::filesystem::path recognizer;  // PaddleOCR rec ONNX with a CTC head
   std::filesystem::path dictionary;  // one character per line, in class order
 };
 
-// Text detection and Korean recognition on OpenCV dnn (design.md 5.4).
-// Concrete type: the ONNX Runtime engine from 5.4 does not exist yet (CONTRIBUTING.md S1).
+// Text detection and Korean recognition on ONNX Runtime (design.md 5.4, R-3).
+// Concrete type: OpenCV dnn 4.14 cannot run the published recognizers, so there is no second
+// engine (docs/decisions/ocr-runtime.md, CONTRIBUTING.md S1).
 class OcrEngine {
  public:
   // Loads both models and the dictionary; throws std::runtime_error if any is unusable.
@@ -38,9 +47,12 @@ class OcrEngine {
   std::vector<OcrBlock> recognize(const cv::Mat& bgr, const std::vector<Quad>& boxes);
 
  private:
-  cv::dnn::Net detector_;
-  cv::dnn::Net recognizer_;
+  // Declared first: sessions must be destroyed before the environment.
+  Ort::Env env_;
+  OnnxModel detector_;
+  OnnxModel recognizer_;
   std::vector<std::string> classes_;  // index 0 is the CTC blank
+  std::vector<float> input_;          // NCHW tensor buffer reused across runs
 };
 
 }  // namespace democue
