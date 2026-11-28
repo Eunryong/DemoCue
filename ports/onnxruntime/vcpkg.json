@@ -1,0 +1,8 @@
+{
+  "name": "onnxruntime",
+  "version-semver": "1.32.0",
+  "description": "ONNX Runtime CPU from Microsoft's official NuGet package (prebuilt)",
+  "homepage": "https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime",
+  "license": "MIT",
+  "supports": "osx & arm64"
+}

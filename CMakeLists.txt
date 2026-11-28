@@ -14,7 +14,8 @@ endif()
 
 enable_testing()
 
-find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc imgcodecs dnn)
+find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc imgcodecs)
+find_package(onnxruntime CONFIG REQUIRED)
 
 add_subdirectory(engine)
 add_subdirectory(cli)
