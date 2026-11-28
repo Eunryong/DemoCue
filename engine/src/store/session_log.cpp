@@ -87,8 +87,9 @@ SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics)
 }
 
 void SessionLog::record(const SceneEvent& event) {
-  const std::scoped_lock lock(pending_mutex_);
-  if (pending_.size() == kSessionLogCapacity) {
+  // T2 never waits (CONTRIBUTING.md 4): if the writer holds the lock for its swap, drop and count.
+  const std::unique_lock lock(pending_mutex_, std::try_to_lock);
+  if (!lock.owns_lock() || pending_.size() == kSessionLogCapacity) {
     metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
     return;
   }
