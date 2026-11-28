@@ -210,21 +210,25 @@ void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
   const std::uint64_t processed = metrics_.frames_processed.load(std::memory_order_relaxed);
   const LatencyCounts vision = metrics_.vision.counts();
   const LatencyCounts decode_late = metrics_.decode_late.counts();
+  const LatencyCounts audio_late = metrics_.audio_late.counts();
   const auto fps = [&](std::uint64_t now_count, std::uint64_t last) {
     return seconds > 0 ? static_cast<double>(now_count - last) / seconds : 0;
   };
   metrics_file_ << std::format(
       R"({{"t_ms":{},"fps":{{"in":{:.2f},"vision":{:.2f}}},"queue":{{"frame":{},"ocr":{}}},)"
-      R"("latency":{{"vision":{},"decode_late":{}}},)"
-      R"("dropped":{{"frames_queue_full":{},"log":{},"ocr_queue_full":{},"ocr_superseded":{}}}}})"
+      R"("latency":{{"vision":{},"decode_late":{},"audio_late":{}}},)"
+      R"("dropped":{{"frames_queue_full":{},"log":{},"ocr_queue_full":{},"ocr_superseded":{},)"
+      R"("audio_samples":{}}}}})"
       "\n",
       to_ms(now), fps(in, last_in_), fps(processed, last_processed_), frame_queue_depth,
       ocr_queue_depth, json(latency_stats(vision, last_vision_)),
       json(latency_stats(decode_late, last_decode_late_)),
+      json(latency_stats(audio_late, last_audio_late_)),
       metrics_.frames_dropped_queue_full.load(std::memory_order_relaxed),
       metrics_.log_dropped.load(std::memory_order_relaxed),
       metrics_.ocr_dropped_queue_full.load(std::memory_order_relaxed),
-      metrics_.ocr_dropped_superseded.load(std::memory_order_relaxed));
+      metrics_.ocr_dropped_superseded.load(std::memory_order_relaxed),
+      metrics_.audio_dropped_samples.load(std::memory_order_relaxed));
   metrics_file_.flush();
   check(metrics_file_, dir_ / "metrics.jsonl");
   last_time_ = now;
@@ -232,6 +236,7 @@ void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
   last_processed_ = processed;
   last_vision_ = vision;
   last_decode_late_ = decode_late;
+  last_audio_late_ = audio_late;
 }
 
 void SessionLog::write_summary(SessionTime now) const {
@@ -239,14 +244,17 @@ void SessionLog::write_summary(SessionTime now) const {
   std::ofstream out = open_for_writing(file);
   out << std::format(
       R"({{"duration_ms":{},"counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
-      R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{}}},)"
-      R"("latency_ms":{{"vision":{},"decode_late":{}}}}})"
+      R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{},)"
+      R"("audio_dropped_samples":{}}},)"
+      R"("latency_ms":{{"vision":{},"decode_late":{},"audio_late":{}}}}})"
       "\n",
       to_ms(now), metrics_.frames_in.load(), metrics_.frames_processed.load(),
       metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
       metrics_.ocr_dropped_queue_full.load(), metrics_.ocr_dropped_superseded.load(),
+      metrics_.audio_dropped_samples.load(),
       json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
-      json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})));
+      json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})),
+      json(latency_stats(metrics_.audio_late.counts(), LatencyCounts{})));
   check(out, file);
 }
 

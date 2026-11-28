@@ -5,7 +5,9 @@
 #include <opencv2/videoio.hpp>
 #include <optional>
 #include <thread>
+#include <vector>
 
+#include "democue/audio_ring.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/session_clock.h"
@@ -35,6 +37,36 @@ class FileVideoSource {
   cv::VideoCapture capture_;
   std::optional<double> speed_;
   std::jthread thread_;  // last, so it is joined before capture_ is destroyed
+};
+
+// True if `file` has a video stream. Throws std::runtime_error if it is not a readable media file.
+bool has_video(const std::filesystem::path& file);
+
+// Decodes the first audio stream of `file` to 16 kHz mono float with libavformat, libavcodec and
+// libswresample (D-14). Sample 0 is the first decoded sample. Throws std::runtime_error if the file
+// has no decodable audio.
+std::vector<float> decode_audio_file(const std::filesystem::path& file);
+
+// Plays the audio track of a media file into an AudioRing on its own thread (T4, design.md 5.2).
+// Concrete type until LoopbackAudioSource arrives in stage 7 (CONTRIBUTING.md S1).
+class FileAudioSource {
+ public:
+  // Decodes the whole track of `file` up front, so T4 does no I/O. `speed` as FileVideoSource.
+  // Throws std::runtime_error if the file has no decodable audio.
+  FileAudioSource(const std::filesystem::path& file, std::optional<double> speed);
+
+  // Starts T4. Writes 20 ms blocks; each waits until the clock reaches the end of the block divided
+  // by the speed, as a capture device delivers a block once it has been played. Lateness goes to
+  // metrics.audio_late, dropped samples to metrics.audio_dropped_samples. Closes the ring at the
+  // end.
+  void start(AudioRing& ring, SessionClock& clock, PipelineMetrics& metrics);
+
+ private:
+  void run(AudioRing& ring, SessionClock& clock, PipelineMetrics& metrics);
+
+  std::vector<float> pcm_;
+  std::optional<double> speed_;
+  std::jthread thread_;  // last, so it is joined before pcm_ is destroyed
 };
 
 }  // namespace democue

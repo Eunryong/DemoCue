@@ -181,6 +181,26 @@ TEST(SessionLogTest, SummaryCoversTheWholeSession) {
   EXPECT_EQ(static_cast<int>(summary["latency_ms"]["vision"]["max"]), 10);
 }
 
+TEST(SessionLogTest, AudioPlaybackLatenessAndDropsAreLogged) {
+  constexpr std::uint64_t kDroppedSamples = 320;
+  constexpr milliseconds kLate{5};
+  constexpr milliseconds kEnd{1200};
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  metrics.audio_late.record(kLate);
+  metrics.audio_dropped_samples += kDroppedSamples;
+  log.write_metrics(kSecond, 0, 0);
+  log.write_summary(kEnd);
+
+  const cv::FileStorage line = parse(read_lines(dir.path() / "metrics.jsonl").at(0));
+  EXPECT_EQ(static_cast<int>(line["latency"]["audio_late"]["max"]), 6);
+  EXPECT_EQ(static_cast<int>(line["dropped"]["audio_samples"]), 320);
+  const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
+  EXPECT_EQ(static_cast<int>(summary["counts"]["audio_dropped_samples"]), 320);
+  EXPECT_EQ(static_cast<int>(summary["latency_ms"]["audio_late"]["count"]), 1);
+}
+
 TEST(SessionLogTest, FullEventQueueDropsAndCountsInsteadOfWaiting) {
   constexpr std::size_t kOverflow = 3;
   const TempDir dir;

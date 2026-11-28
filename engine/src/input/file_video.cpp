@@ -12,22 +12,9 @@
 #include "democue/metrics.h"
 #include "democue/session_clock.h"
 #include "democue/sources.h"
+#include "pacing.h"
 
 namespace democue {
-
-namespace {
-
-constexpr double kMicrosPerMilli = 1000;
-
-void wait_for_due_time(double due_ms, SessionClock& clock, LatencyHistogram& late) {
-  const SessionTime due(std::llround(due_ms * kMicrosPerMilli));
-  if (clock.now() < due) {
-    clock.sleep_until(due);
-  }
-  late.record(clock.now() - due);
-}
-
-}  // namespace
 
 FileVideoSource::FileVideoSource(const std::filesystem::path& file, std::optional<double> speed)
     : capture_(file.string(), cv::CAP_FFMPEG), speed_(speed) {

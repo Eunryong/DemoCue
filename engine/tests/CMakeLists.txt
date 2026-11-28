@@ -6,6 +6,7 @@ add_executable(democue_engine_tests
   ocr_engine_test.cpp
   audio_ring_test.cpp
   frame_queue_test.cpp
+  file_audio_source_test.cpp
   metrics_test.cpp
   file_video_source_test.cpp
   vision_worker_test.cpp

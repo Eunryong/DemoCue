@@ -7,6 +7,7 @@ add_library(democue_engine STATIC
   src/core/audio_ring.cpp
   src/core/frame_queue.cpp
   src/core/session_clock.cpp
+  src/input/file_audio.cpp
   src/input/file_video.cpp
   src/metrics/metrics.cpp
   src/ocr/ocr_engine.cpp
@@ -14,9 +15,11 @@ add_library(democue_engine STATIC
   src/store/session_log.cpp
   src/vision/vision_worker.cpp)
 target_include_directories(democue_engine PUBLIC include)
+# SYSTEM so FFmpeg's headers stay outside our warnings-as-errors (CLAUDE.md 4).
+target_include_directories(democue_engine SYSTEM PRIVATE ${FFMPEG_INCLUDE_DIRS})
 target_link_libraries(democue_engine
   PUBLIC opencv_core opencv_videoio onnxruntime::onnxruntime
-  PRIVATE opencv_imgproc)
+  PRIVATE opencv_imgproc ${FFMPEG_LIBRARIES})
 target_compile_definitions(democue_engine PRIVATE DEMOCUE_VERSION="${PROJECT_VERSION}")
 target_compile_options(democue_engine PRIVATE ${DEMOCUE_WARNINGS})
 

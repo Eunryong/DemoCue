@@ -61,6 +61,7 @@ class SessionLog {
   std::uint64_t last_processed_ = 0;
   LatencyCounts last_vision_{};
   LatencyCounts last_decode_late_{};
+  LatencyCounts last_audio_late_{};
 };
 
 }  // namespace democue
