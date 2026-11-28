@@ -33,15 +33,17 @@ cv::Mat texture(unsigned seed) {
   return bgr;
 }
 
-// Feeds frames at 30 fps and keeps every event.
+// Feeds frames at 30 fps and keeps every event. Like T1, it writes each image into one reused
+// Frame, so a keyframe that shared a buffer with the frame would be overwritten.
 class Player {
  public:
   explicit Player(const SceneThresholds& thresholds = kSceneThresholds) : worker_(thresholds) {}
 
   void play(const cv::Mat& bgr, int frames = 1) {
     for (int i = 0; i < frames; ++i) {
-      Frame frame{.t_ms = next_ * kFrameMs, .bgr = bgr};
-      if (const std::optional<SceneEvent> e = worker_.process(frame)) {
+      frame_.t_ms = next_ * kFrameMs;
+      bgr.copyTo(frame_.bgr);
+      if (const std::optional<SceneEvent> e = worker_.process(frame_)) {
         events_.push_back(*e);
       }
       ++next_;
@@ -80,6 +82,7 @@ class Player {
   }
 
   VisionWorker worker_;
+  Frame frame_;
   std::int64_t next_ = 0;
   std::vector<SceneEvent> events_;
 };

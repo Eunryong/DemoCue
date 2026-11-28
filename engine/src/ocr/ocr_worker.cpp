@@ -2,16 +2,20 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/session_clock.h"
 #include "democue/session_log.h"
+#include "democue/vision.h"
 
 namespace democue {
 
@@ -80,6 +84,26 @@ std::size_t OcrRequestQueue::size() const {
   return count_;
 }
 
+OcrRequester::OcrRequester(OcrRequestQueue& queue, std::optional<double> speed)
+    : queue_(queue), speed_(speed) {}
+
+void OcrRequester::on_scene_event(const SceneEvent& event, VisionWorker& worker) {
+  if (const auto* scene = std::get_if<SceneStart>(&event)) {
+    scene_start_ms_.reset();
+    if (speed_) {
+      scene_start_ms_ = std::llround(static_cast<double>(scene->t_ms) / *speed_);
+    }
+    queue_.cancel_before(scene->scene_id);
+    return;
+  }
+  const auto& stable = std::get<SceneStable>(event);
+  request_.scene_id = stable.scene_id;
+  request_.scene_start_ms = scene_start_ms_;
+  request_.keyframe_t_ms = stable.keyframe.t_ms;
+  worker.take_keyframe(request_.bgr);
+  queue_.push(request_);
+}
+
 void run_ocr_worker(OcrRequestQueue& queue, OcrEngine& engine, const SessionClock& clock,
                     SessionLog& log) {
   OcrRequest request;
@@ -93,7 +117,8 @@ void run_ocr_worker(OcrRequestQueue& queue, OcrEngine& engine, const SessionCloc
         .scene_id = request.scene_id,
         .keyframe_t_ms = request.keyframe_t_ms,
         .t_ms = to_ms(done),
-        .latency_ms = to_ms(done) - request.scene_start_ms,
+        .latency_ms = request.scene_start_ms ? std::optional(to_ms(done) - *request.scene_start_ms)
+                                             : std::nullopt,
         .detect_ms = to_ms(detected - start),
         .recognize_ms = to_ms(done - detected),
         .blocks = std::move(blocks),

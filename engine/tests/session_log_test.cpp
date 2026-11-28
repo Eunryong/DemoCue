@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <opencv2/core.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -116,7 +117,7 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
       .latency_ms = 1150,
       .detect_ms = 90,
       .recognize_ms = 240,
-      .blocks = {{.text = "도착 \"5분\" \\", .confidence = 0.9814F, .box = box}},
+      .blocks = {{.text = "도착 \"5분\" \\\t", .confidence = 0.9814F, .box = box}},
   };
   const TempDir dir;
   PipelineMetrics metrics;
@@ -134,7 +135,7 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
   EXPECT_EQ(static_cast<int>(result["ocr_latency_ms"]), 1150);
   EXPECT_EQ(static_cast<int>(result["keyframe_t_ms"]), 7233);
   const cv::FileNode block = result["blocks"][0];
-  EXPECT_EQ(static_cast<std::string>(block["text"]), "도착 \"5분\" \\");
+  EXPECT_EQ(static_cast<std::string>(block["text"]), "도착 \"5분\" \\\t");
   EXPECT_NEAR(static_cast<double>(block["confidence"]), 0.981, 1e-3);
   EXPECT_EQ(static_cast<int>(block["box"][2][0]), 110);
   EXPECT_EQ(static_cast<int>(block["box"][2][1]), 44);
@@ -142,6 +143,21 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
   EXPECT_EQ(static_cast<int>(dropped["scene_id"]), 4);
   EXPECT_EQ(static_cast<std::string>(dropped["ocr_status"]), "dropped");
   EXPECT_EQ(static_cast<std::string>(dropped["reason"]), "superseded");
+}
+
+TEST(SessionLogTest, LeavesOutTheLatencyWhenTheSceneStartIsUnknown) {
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  OcrReady ready;
+  ready.latency_ms = std::nullopt;
+  log.record(ready);
+  log.write_metrics(kSecond, 0, 0);
+  const auto lines = read_lines(dir.path() / "scenes.jsonl");
+  ASSERT_EQ(lines.size(), 1U);
+  const cv::FileStorage result = parse(lines.at(0));
+  EXPECT_EQ(static_cast<std::string>(result["ocr_status"]), "ready");
+  EXPECT_TRUE(result["ocr_latency_ms"].empty());
 }
 
 TEST(SessionLogTest, SummaryCoversTheWholeSession) {

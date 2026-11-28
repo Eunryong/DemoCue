@@ -6,11 +6,13 @@
 #include <cstdint>
 #include <mutex>
 #include <opencv2/core.hpp>
+#include <optional>
 #include <vector>
 
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/session_clock.h"
+#include "democue/vision.h"
 
 namespace democue {
 
@@ -22,7 +24,9 @@ inline constexpr std::size_t kOcrRequestQueueCapacity = 2;
 // Full-frame OCR of one stable scene (design.md 4.2).
 struct OcrRequest {
   std::int64_t scene_id = 0;
-  std::int64_t scene_start_ms = 0;  // ocr_latency_ms counts from here (design.md 9.4 P2)
+  // Session time of the scene start; ocr_latency_ms counts from here (design.md 9.4 P2). Unknown
+  // when frames are not paced against the session clock (speed=max).
+  std::optional<std::int64_t> scene_start_ms;
   std::int64_t keyframe_t_ms = 0;
   cv::Mat bgr;  // the keyframe at source resolution
 };
@@ -31,8 +35,8 @@ struct OcrRequest {
 struct OcrReady {
   std::int64_t scene_id = 0;
   std::int64_t keyframe_t_ms = 0;
-  std::int64_t t_ms = 0;        // session time when the result was ready
-  std::int64_t latency_ms = 0;  // t_ms minus the scene start
+  std::int64_t t_ms = 0;                   // session time when the result was ready
+  std::optional<std::int64_t> latency_ms;  // t_ms minus the scene start, when that is known
   std::int64_t detect_ms = 0;
   std::int64_t recognize_ms = 0;
   std::vector<OcrBlock> blocks;  // in detection order
@@ -81,6 +85,29 @@ class OcrRequestQueue {
   std::size_t head_ = 0;
   std::size_t count_ = 0;
   bool closed_ = false;
+};
+
+// T2's side of OCR (design.md 4.2): a new scene cancels the pending requests of earlier scenes, and
+// a stable scene queues its keyframe.
+class OcrRequester {
+ public:
+  // `speed` is the playback rate that maps frame times to session time (FileVideoSource);
+  // nullopt is speed=max, where the scene start has no session time.
+  OcrRequester(OcrRequestQueue& queue, std::optional<double> speed);
+  OcrRequester(const OcrRequester&) = delete;
+  OcrRequester& operator=(const OcrRequester&) = delete;
+  OcrRequester(OcrRequester&&) = delete;
+  OcrRequester& operator=(OcrRequester&&) = delete;
+  ~OcrRequester() = default;
+
+  // Acts on an event that `worker` just returned.
+  void on_scene_event(const SceneEvent& event, VisionWorker& worker);
+
+ private:
+  OcrRequestQueue& queue_;
+  std::optional<double> speed_;
+  std::optional<std::int64_t> scene_start_ms_;
+  OcrRequest request_;  // its buffer circulates through the queue
 };
 
 // T3 (design.md 5.4): OCRs each request until the queue is closed and empty, and logs every result

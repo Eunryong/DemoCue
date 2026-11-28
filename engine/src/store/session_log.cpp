@@ -57,14 +57,36 @@ std::string_view name(OcrDropReason r) {
   return "";
 }
 
+// The two-character JSON escape of `c`, or empty. Preferred over \uXXXX, which OpenCV's JSON
+// reader (used by dev bench) rejects.
+std::string_view short_escape(char c) {
+  switch (c) {
+    case '"':
+      return R"(\")";
+    case '\\':
+      return R"(\\)";
+    case '\b':
+      return R"(\b)";
+    case '\f':
+      return R"(\f)";
+    case '\n':
+      return R"(\n)";
+    case '\r':
+      return R"(\r)";
+    case '\t':
+      return R"(\t)";
+    default:
+      return {};
+  }
+}
+
 // RFC 8259 string escaping; UTF-8 bytes pass through unchanged.
 std::string json_string(std::string_view text) {
   constexpr unsigned char kFirstPrintable = 0x20;
   std::string out = "\"";
   for (const char c : text) {
-    if (c == '"' || c == '\\') {
-      out += '\\';
-      out += c;
+    if (const std::string_view escape = short_escape(c); !escape.empty()) {
+      out += escape;
     } else if (static_cast<unsigned char>(c) < kFirstPrintable) {
       out += std::format("\\u{:04x}", static_cast<unsigned char>(c));
     } else {
@@ -99,10 +121,12 @@ std::string json(const OcrReady& r) {
   for (const OcrBlock& b : r.blocks) {
     blocks += (blocks.empty() ? "" : ",") + json(b);
   }
+  // Left out at speed=max, where the scene start has no session time.
+  const std::string latency =
+      r.latency_ms ? std::format(R"("ocr_latency_ms":{},)", *r.latency_ms) : "";
   return std::format(R"({{"event":"scene_ocr","scene_id":{},"ocr_status":"ready","t_ms":{},)"
-                     R"("keyframe_t_ms":{},"ocr_latency_ms":{},"detect_ms":{},"recognize_ms":{},)"
-                     R"("blocks":[{}]}})",
-                     r.scene_id, r.t_ms, r.keyframe_t_ms, r.latency_ms, r.detect_ms, r.recognize_ms,
+                     R"("keyframe_t_ms":{},{}"detect_ms":{},"recognize_ms":{},"blocks":[{}]}})",
+                     r.scene_id, r.t_ms, r.keyframe_t_ms, latency, r.detect_ms, r.recognize_ms,
                      blocks);
 }
 

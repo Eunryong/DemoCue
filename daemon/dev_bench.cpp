@@ -131,13 +131,15 @@ struct SceneLog {
 };
 
 // Stable scenes and the parts of each OCR latency (design.md 9.4 P2): scene start to stable, stable
-// to OCR start (queue wait), detection and recognition.
+// to OCR start (frame queue, T2 and OCR queue wait, decoder lateness), detection and recognition.
+// The parts add up only at speed 1.0, where frame time and session time share one axis.
 struct OcrLog {
   std::size_t stable = 0;
+  std::size_t ready = 0;
   std::size_t dropped = 0;
   std::vector<double> latency;
   std::vector<double> start_to_stable;
-  std::vector<double> queue_wait;
+  std::vector<double> stable_to_ocr_start;
   std::vector<double> detect;
   std::vector<double> recognize;
 };
@@ -156,14 +158,24 @@ OcrLog read_ocr(const std::vector<cv::FileStorage>& events) {
       ++log.stable;
     } else if (static_cast<std::string>(e["ocr_status"]) == "dropped") {
       ++log.dropped;
-    } else {
+    } else if (static_cast<std::string>(e["ocr_status"]) == "ready") {
+      ++log.ready;
+      if (e["ocr_latency_ms"].empty()) {
+        continue;  // speed=max: no latency
+      }
+      if (!start_ms.contains(scene) || !stable_ms.contains(scene)) {
+        throw std::runtime_error(
+            "scenes.jsonl has an OCR result but no start or stable line for "
+            "scene " +
+            std::to_string(scene));
+      }
       const double latency = static_cast<int>(e["ocr_latency_ms"]);
       const double settle = stable_ms.at(scene) - start_ms.at(scene);
       const double detect = static_cast<int>(e["detect_ms"]);
       const double recognize = static_cast<int>(e["recognize_ms"]);
       log.latency.push_back(latency);
       log.start_to_stable.push_back(settle);
-      log.queue_wait.push_back(latency - settle - detect - recognize);
+      log.stable_to_ocr_start.push_back(latency - settle - detect - recognize);
       log.detect.push_back(detect);
       log.recognize.push_back(recognize);
     }
@@ -180,12 +192,12 @@ void print_ms(const char* name, const std::vector<double>& values) {
 }
 
 void print_ocr(const OcrLog& log) {
-  std::cout << "scenes_stable\t" << log.stable << "\nocr_ready\t" << log.latency.size()
-            << "\nocr_dropped\t" << log.dropped << "\nocr_dropped_per_stable\t"
-            << ratio(log.dropped, log.stable) << '\n';
+  std::cout << "scenes_stable\t" << log.stable << "\nocr_ready\t" << log.ready << "\nocr_dropped\t"
+            << log.dropped << "\nocr_dropped_per_stable\t" << ratio(log.dropped, log.stable)
+            << '\n';
   print_ms("ocr_latency_ms", log.latency);
   print_ms("part.start_to_stable_ms", log.start_to_stable);
-  print_ms("part.queue_wait_ms", log.queue_wait);
+  print_ms("part.stable_to_ocr_start_ms", log.stable_to_ocr_start);
   print_ms("part.detect_ms", log.detect);
   print_ms("part.recognize_ms", log.recognize);
 }

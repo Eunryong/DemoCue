@@ -3,7 +3,6 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <cstdint>
 #include <exception>
 #include <iostream>
 #include <mutex>
@@ -11,7 +10,6 @@
 #include <optional>
 #include <stop_token>
 #include <thread>
-#include <variant>
 
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
@@ -29,30 +27,35 @@ namespace {
 constexpr std::chrono::seconds kMetricsInterval{1};  // design.md 9.5
 
 // T2: one frame at a time; the measured time covers analysis and queuing events and OCR requests.
-void run_vision(FrameQueue& frames, OcrRequestQueue& ocr, SessionLog& log, PipelineMetrics& metrics,
+void run_vision(FrameQueue& frames, OcrRequester& ocr, SessionLog& log, PipelineMetrics& metrics,
                 const SessionClock& clock) {
   VisionWorker worker;
   Frame frame;
-  OcrRequest request;
-  std::int64_t scene_start_ms = 0;
   while (frames.pop(frame)) {
     const SessionTime start = clock.now();
     if (const auto event = worker.process(frame)) {
       log.record(*event);
-      if (const auto* scene = std::get_if<SceneStart>(&*event)) {
-        scene_start_ms = scene->t_ms;
-        ocr.cancel_before(scene->scene_id);
-      } else {
-        const auto& stable = std::get<SceneStable>(*event);
-        request.scene_id = stable.scene_id;
-        request.scene_start_ms = scene_start_ms;
-        request.keyframe_t_ms = stable.keyframe.t_ms;
-        worker.take_keyframe(request.bgr);
-        ocr.push(request);
-      }
+      ocr.on_scene_event(*event, worker);
     }
     metrics.frames_processed.fetch_add(1, std::memory_order_relaxed);
     metrics.vision.record(clock.now() - start);
+  }
+}
+
+// T6: the only thread that writes log files. Stopping wakes it at once, so the summary's duration
+// ends with the input rather than at the next tick.
+void run_metrics(const std::stop_token& stop, SessionLog& log, const FrameQueue& frames,
+                 const OcrRequestQueue& ocr, const SessionClock& clock) {
+  // Only for tick's wait; it guards no data.
+  std::mutex mutex;
+  std::condition_variable_any tick;
+  std::unique_lock lock(mutex);
+  for (SessionTime next = kMetricsInterval;; next += kMetricsInterval) {
+    tick.wait_for(lock, stop, next - clock.now(), [] { return false; });
+    if (stop.stop_requested()) {
+      return;
+    }
+    log.write_metrics(clock.now(), frames.size(), ocr.size());
   }
 }
 
@@ -80,30 +83,17 @@ void run_dev_run(const DevRunArgs& args) {
   engine.detect(cv::Mat::zeros(source.frame_size(), CV_8UC3));
   SessionLog log(args.log_dir, metrics);
   OcrRequestQueue ocr(log, metrics);
+  OcrRequester requester(ocr, args.speed);
   SteadySessionClock clock;
   std::exception_ptr log_error;
   std::exception_ptr ocr_error;
   {
-    // T6: the only thread that writes log files. Stopping wakes it at once, so the summary's
-    // duration ends with the input rather than at the next tick.
     const std::jthread metrics_thread([&](const std::stop_token& stop) {
-      // Only for tick's wait; it guards no data.
-      std::mutex mutex;
-      std::condition_variable_any tick;
-      std::unique_lock lock(mutex);
-      keep_error(log_error, [&] {
-        for (SessionTime next = kMetricsInterval;; next += kMetricsInterval) {
-          tick.wait_for(lock, stop, next - clock.now(), [] { return false; });
-          if (stop.stop_requested()) {
-            return;
-          }
-          log.write_metrics(clock.now(), frames.size(), ocr.size());
-        }
-      });
+      keep_error(log_error, [&] { run_metrics(stop, log, frames, ocr, clock); });
     });
     std::jthread ocr_thread(
         [&] { keep_error(ocr_error, [&] { run_ocr_worker(ocr, engine, clock, log); }); });
-    std::jthread vision_thread([&] { run_vision(frames, ocr, log, metrics, clock); });
+    std::jthread vision_thread([&] { run_vision(frames, requester, log, metrics, clock); });
     source.start(frames, clock, metrics);
     vision_thread.join();
     ocr.close();

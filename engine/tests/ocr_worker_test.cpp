@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <opencv2/core.hpp>
+#include <optional>
 #include <semaphore>
 #include <string>
 #include <thread>
@@ -14,6 +15,7 @@
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/session_log.h"
+#include "democue/vision.h"
 #include "fake_clock.h"
 #include "log_files.h"
 
@@ -176,6 +178,47 @@ TEST(OcrWorkerTest, FullQueueDropsItsOldestRequestWithoutWaiting) {
       static_cast<int>(lines.at(3)["scene_id"]),
   };
   EXPECT_EQ(ready, (std::vector<int>{0, 2, 3}));
+}
+
+TEST(OcrRequesterTest, NewSceneCancelsAndStableSceneQueuesItsSessionStartTime) {
+  constexpr double kDoubleSpeed = 2.0;
+  constexpr SceneStart kFirst{.scene_id = 1, .t_ms = 2000};
+  constexpr SceneStable kFirstStable{.scene_id = 1, .t_ms = 2400, .keyframe = {.t_ms = 2300}};
+  constexpr SceneStart kSecond{.scene_id = 2, .t_ms = 3000};
+  constexpr SceneStable kSecondStable{.scene_id = 2, .t_ms = 3400, .keyframe = {.t_ms = 3300}};
+  const test::TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  OcrRequestQueue queue(log, metrics);
+  OcrRequester requester(queue, kDoubleSpeed);
+  VisionWorker worker;
+  const std::vector<SceneEvent> events{kFirst, kFirstStable, kSecond, kSecondStable};
+  for (const SceneEvent& event : events) {
+    requester.on_scene_event(event, worker);
+  }
+  EXPECT_EQ(metrics.ocr_dropped_superseded.load(), 1U);
+  ASSERT_EQ(queue.size(), 1U);
+  OcrRequest request;
+  ASSERT_TRUE(queue.pop(request));
+  EXPECT_EQ(request.scene_id, 2);
+  // At double speed the frame at 3000 ms arrives 1500 ms into the session.
+  EXPECT_EQ(request.scene_start_ms, 1500);
+  EXPECT_EQ(request.keyframe_t_ms, kSecondStable.keyframe.t_ms);
+}
+
+TEST(OcrRequesterTest, SpeedMaxLeavesTheSceneStartUnknown) {
+  const test::TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  OcrRequestQueue queue(log, metrics);
+  OcrRequester requester(queue, std::nullopt);
+  VisionWorker worker;
+  requester.on_scene_event(SceneStart{.scene_id = 0, .t_ms = 0}, worker);
+  constexpr SceneStable kStable{.scene_id = 0, .t_ms = 400, .keyframe = {}};
+  requester.on_scene_event(kStable, worker);
+  OcrRequest request;
+  ASSERT_TRUE(queue.pop(request));
+  EXPECT_EQ(request.scene_start_ms, std::nullopt);
 }
 
 }  // namespace
