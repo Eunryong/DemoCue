@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -73,9 +74,59 @@ bool same_line(const Extent& a, const Extent& b) {
   return overlap >= kSameLineOverlap * shorter;
 }
 
-std::size_t order_free_distance(const std::vector<LabelLine>& labels,
-                                const std::vector<std::u32string>& blocks) {
-  // Longest label lines pick first so short lines do not take the blocks long ones need.
+struct Match {
+  std::size_t cost;
+  std::size_t begin;
+  std::size_t end;
+};
+
+// Approximate substring search (Sellers): the cheapest edit of `line` into any stretch of `text`.
+// A taken character never equals a label character, so lines cannot reuse each other's match.
+Match closest_stretch(std::u32string_view line, std::u32string_view text,
+                      const std::vector<bool>& taken) {
+  const std::size_t width = text.size() + 1;
+  std::vector<std::size_t> cost((line.size() + 1) * width, 0);
+  const auto at = [&](std::size_t i, std::size_t j) -> std::size_t& {
+    return cost.at((i * width) + j);
+  };
+  for (std::size_t i = 1; i <= line.size(); ++i) {
+    at(i, 0) = i;
+    for (std::size_t j = 1; j <= text.size(); ++j) {
+      const bool same = !taken.at(j - 1) && line.at(i - 1) == text.at(j - 1);
+      at(i, j) = std::min({at(i - 1, j) + 1, at(i, j - 1) + 1, at(i - 1, j - 1) + (same ? 0 : 1)});
+    }
+  }
+  Match best{.cost = line.size(), .begin = 0, .end = 0};
+  for (std::size_t j = 1; j <= text.size(); ++j) {
+    if (at(line.size(), j) < best.cost) {
+      best = {.cost = at(line.size(), j), .begin = 0, .end = j};
+    }
+  }
+  if (best.end == 0) {
+    return best;
+  }
+  // Walk back to where the stretch starts, preferring the diagonal.
+  std::size_t i = line.size();
+  std::size_t j = best.end;
+  while (i > 0 && j > 0) {
+    const bool same = !taken.at(j - 1) && line.at(i - 1) == text.at(j - 1);
+    if (at(i, j) == at(i - 1, j - 1) + (same ? 0 : 1)) {
+      --i;
+      --j;
+    } else if (at(i, j) == at(i - 1, j) + 1) {
+      --i;
+    } else {
+      --j;
+    }
+  }
+  best.begin = j;
+  return best;
+}
+
+// Returns {recognition distance, OCR characters left unmatched}.
+std::pair<std::size_t, std::size_t> match_lines(const std::vector<LabelLine>& labels,
+                                                std::u32string_view text) {
+  // Longest lines pick first so short lines do not take the characters long ones need.
   std::vector<const LabelLine*> order;
   order.reserve(labels.size());
   for (const auto& line : labels) {
@@ -84,30 +135,15 @@ std::size_t order_free_distance(const std::vector<LabelLine>& labels,
   std::ranges::stable_sort(order, std::greater{},
                            [](const LabelLine* l) { return l->text.size(); });
 
-  std::vector<bool> used(blocks.size(), false);
-  std::size_t total = 0;
+  std::vector<bool> taken(text.size(), false);
+  std::size_t distance = 0;
   for (const LabelLine* line : order) {
-    std::size_t best_cost = line->text.size();
-    std::optional<std::size_t> best;
-    for (std::size_t b = 0; b < blocks.size(); ++b) {
-      if (used.at(b)) {
-        continue;
-      }
-      const std::size_t cost = edit_distance(line->text, blocks.at(b));
-      if (!best || cost < best_cost) {
-        best = b;
-        best_cost = cost;
-      }
-    }
-    if (best) {
-      used.at(*best) = true;
-    }
-    total += best_cost;
+    const Match m = closest_stretch(line->text, text, taken);
+    distance += m.cost;
+    std::fill(taken.begin() + static_cast<std::ptrdiff_t>(m.begin),
+              taken.begin() + static_cast<std::ptrdiff_t>(m.end), true);
   }
-  for (std::size_t b = 0; b < blocks.size(); ++b) {
-    total += used.at(b) ? 0 : blocks.at(b).size();
-  }
-  return total;
+  return {distance, static_cast<std::size_t>(std::ranges::count(taken, false))};
 }
 
 }  // namespace
@@ -115,7 +151,9 @@ std::size_t order_free_distance(const std::vector<LabelLine>& labels,
 ImageScore& operator+=(ImageScore& total, const ImageScore& image) {
   total.label_chars += image.label_chars;
   total.distance += image.distance;
-  total.distance_order_free += image.distance_order_free;
+  total.recognition_distance += image.recognition_distance;
+  total.ocr_chars += image.ocr_chars;
+  total.noise_chars += image.noise_chars;
   total.key_total += image.key_total;
   total.key_recalled += image.key_recalled;
   return total;
@@ -219,11 +257,9 @@ std::size_t edit_distance(std::u32string_view a, std::u32string_view b) {
 
 ImageScore score_image(const std::vector<LabelLine>& labels,
                        const std::vector<std::u32string>& ocr_texts) {
-  std::vector<std::u32string> blocks;
   std::u32string ocr_text;
   for (const auto& text : ocr_texts) {
-    blocks.push_back(strip_whitespace(text));
-    ocr_text += blocks.back();
+    ocr_text += strip_whitespace(text);
   }
   ImageScore score;
   std::u32string label_text;
@@ -236,7 +272,8 @@ ImageScore score_image(const std::vector<LabelLine>& labels,
   }
   score.label_chars = label_text.size();
   score.distance = edit_distance(label_text, ocr_text);
-  score.distance_order_free = order_free_distance(labels, blocks);
+  score.ocr_chars = ocr_text.size();
+  std::tie(score.recognition_distance, score.noise_chars) = match_lines(labels, ocr_text);
   return score;
 }
 

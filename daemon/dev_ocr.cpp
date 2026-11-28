@@ -138,9 +138,10 @@ void print_row(const std::string& name, const Result& r) {
   const ImageScore& s = r.score;
   std::cout << name << '\t' << s.label_chars << '\t' << s.distance << '\t'
             << kPercent * ratio(s.distance, s.label_chars) << '\t'
-            << kPercent * ratio(s.distance_order_free, s.label_chars) << '\t' << s.key_recalled
-            << '/' << s.key_total << '\t' << r.blocks << '\t' << r.detect_ms << '\t'
-            << r.recognize_ms << '\t' << r.detect_ms + r.recognize_ms << '\n';
+            << kPercent * ratio(s.recognition_distance, s.label_chars) << '\t'
+            << kPercent * ratio(s.noise_chars, s.ocr_chars) << '\t' << s.key_recalled << '/'
+            << s.key_total << '\t' << r.blocks << '\t' << r.detect_ms << '\t' << r.recognize_ms
+            << '\t' << r.detect_ms + r.recognize_ms << '\n';
 }
 
 void print_summary(const DevOcrArgs& args, const std::vector<Result>& results, double load_ms) {
@@ -156,8 +157,11 @@ void print_summary(const DevOcrArgs& args, const std::vector<Result>& results, d
             << "images\t" << results.size() << '\n'
             << "cer_percent\t" << kPercent * ratio(total.distance, total.label_chars) << '\t'
             << total.distance << '/' << total.label_chars << '\n'
-            << "cer_order_free_percent\t"
-            << kPercent * ratio(total.distance_order_free, total.label_chars) << '\n'
+            << "cer_recognition_percent\t"
+            << kPercent * ratio(total.recognition_distance, total.label_chars) << '\t'
+            << total.recognition_distance << '/' << total.label_chars << '\n'
+            << "noise_percent\t" << kPercent * ratio(total.noise_chars, total.ocr_chars) << '\t'
+            << total.noise_chars << '/' << total.ocr_chars << '\n'
             << "key_recall_percent\t" << kPercent * ratio(total.key_recalled, total.key_total)
             << '\t' << total.key_recalled << '/' << total.key_total << '\n'
             << "ms_p50\t" << percentile(ms, kP50) << '\n'
@@ -182,7 +186,8 @@ void run_dev_ocr(const DevOcrArgs& args) {
   // The first inference allocates network buffers; keep it out of the timed runs.
   engine.recognize(samples.front().image, engine.detect(samples.front().image));
 
-  std::cout << "image\tlabel_chars\tdistance\tcer_percent\tcer_order_free_percent\tkey\tblocks\t"
+  std::cout << "image\tlabel_chars\tdistance\tcer_percent\tcer_recognition_percent\tnoise_"
+               "percent\tkey\tblocks\t"
                "detect_ms\trecognize_ms\ttotal_ms\n";
   std::vector<Result> results;
   for (const auto& sample : samples) {

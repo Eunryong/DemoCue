@@ -89,22 +89,44 @@ TEST(ScoreImage, PerfectReadIgnoresBlockSegmentationAndSpaces) {
   EXPECT_EQ(s.distance, 0U);
 }
 
-TEST(ScoreImage, ExtraOcrTextCountsAsInsertions) {
+TEST(ScoreImage, ExtraOcrTextCountsAsInsertionsAndNoise) {
   const ImageScore s = democue::dev::score_image(labels({U"목적지"}), {U"목적지", U"Q"});
   EXPECT_EQ(s.distance, 1U);
-  EXPECT_EQ(s.distance_order_free, 1U);
+  EXPECT_EQ(s.recognition_distance, 0U);
+  EXPECT_EQ(s.ocr_chars, 4U);
+  EXPECT_EQ(s.noise_chars, 1U);
 }
 
-TEST(ScoreImage, OrderFreeDistanceIgnoresLineOrder) {
+TEST(ScoreImage, RecognitionDistanceIgnoresLineOrder) {
   const ImageScore s =
       democue::dev::score_image(labels({U"출발전", U"눈티와대화"}), {U"눈티와 대화", U"출발 전"});
   EXPECT_GT(s.distance, 0U);
-  EXPECT_EQ(s.distance_order_free, 0U);
+  EXPECT_EQ(s.recognition_distance, 0U);
+  EXPECT_EQ(s.noise_chars, 0U);
 }
 
-TEST(ScoreImage, OrderFreeChargesUnmatchedLabelLinesInFull) {
+TEST(ScoreImage, RecognitionDistanceIgnoresLinesMergedIntoOneBlock) {
+  const ImageScore s = democue::dev::score_image(labels({U"4.8(1,203)", U"1.2km", U"25~35분"}),
+                                                 {U"4.8 (1,203)| 1.2km| 25~35분"});
+  EXPECT_EQ(s.recognition_distance, 0U);
+  EXPECT_EQ(s.noise_chars, 2U);
+}
+
+TEST(ScoreImage, RecognitionDistanceCountsMisreadCharacters) {
+  const ImageScore s =
+      democue::dev::score_image(labels({U"픽업시간", U"장바구니"}), {U"장바구니", U"피업 시간"});
+  EXPECT_EQ(s.recognition_distance, 1U);
+  EXPECT_EQ(s.noise_chars, 0U);
+}
+
+TEST(ScoreImage, RecognitionChargesUnreadLabelLinesInFull) {
   const ImageScore s = democue::dev::score_image(labels({U"출발전", U"목적지"}), {U"출발전"});
-  EXPECT_EQ(s.distance_order_free, 3U);
+  EXPECT_EQ(s.recognition_distance, 3U);
+}
+
+TEST(ScoreImage, RepeatedLabelLinesCannotShareOneOcrOccurrence) {
+  const ImageScore s = democue::dev::score_image(labels({U"눈티", U"눈티"}), {U"눈티"});
+  EXPECT_EQ(s.recognition_distance, 2U);
 }
 
 TEST(ScoreImage, KeyLineIsRecalledWhenItAppearsInsideTheOcrText) {
@@ -121,14 +143,18 @@ TEST(ImageScore, SumsCountsForMicroAverage) {
   constexpr ImageScore kFirst{
       .label_chars = 10,
       .distance = 1,
-      .distance_order_free = 1,
+      .recognition_distance = 1,
+      .ocr_chars = 12,
+      .noise_chars = 2,
       .key_total = 2,
       .key_recalled = 2,
   };
   constexpr ImageScore kSecond{
       .label_chars = 30,
       .distance = 5,
-      .distance_order_free = 3,
+      .recognition_distance = 3,
+      .ocr_chars = 31,
+      .noise_chars = 0,
       .key_total = 1,
       .key_recalled = 0,
   };
@@ -137,7 +163,9 @@ TEST(ImageScore, SumsCountsForMicroAverage) {
   total += kSecond;
   EXPECT_EQ(total.label_chars, kFirst.label_chars + kSecond.label_chars);
   EXPECT_EQ(total.distance, kFirst.distance + kSecond.distance);
-  EXPECT_EQ(total.distance_order_free, kFirst.distance_order_free + kSecond.distance_order_free);
+  EXPECT_EQ(total.recognition_distance, kFirst.recognition_distance + kSecond.recognition_distance);
+  EXPECT_EQ(total.ocr_chars, kFirst.ocr_chars + kSecond.ocr_chars);
+  EXPECT_EQ(total.noise_chars, kFirst.noise_chars + kSecond.noise_chars);
   EXPECT_EQ(total.key_total, kFirst.key_total + kSecond.key_total);
   EXPECT_EQ(total.key_recalled, kFirst.key_recalled + kSecond.key_recalled);
 }
