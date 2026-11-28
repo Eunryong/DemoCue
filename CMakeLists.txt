@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.25)
+project(DemoCue VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Applied per target, never globally, so third-party code keeps its own flags (CLAUDE.md 4).
+if(MSVC)
+  set(DEMOCUE_WARNINGS /W4 /WX)
+else()
+  set(DEMOCUE_WARNINGS -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+enable_testing()
+
+add_subdirectory(engine)
+add_subdirectory(cli)

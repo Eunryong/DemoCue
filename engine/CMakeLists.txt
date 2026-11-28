@@ -1,0 +1,6 @@
+add_library(democue_engine STATIC src/version.cpp)
+target_include_directories(democue_engine PUBLIC include)
+target_compile_definitions(democue_engine PRIVATE DEMOCUE_VERSION="${PROJECT_VERSION}")
+target_compile_options(democue_engine PRIVATE ${DEMOCUE_WARNINGS})
+
+add_subdirectory(tests)
