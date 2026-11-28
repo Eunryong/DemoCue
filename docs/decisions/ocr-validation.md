@@ -2,6 +2,8 @@
 
 측정일: 2026-11-28. 판정: **미달**. R-3도 발생했다.
 
+런타임은 ONNX Runtime으로 정했고, 그 뒤의 측정은 `ocr-runtime.md`에 있다. 이 문서의 수치는 OpenCV dnn과 정적 shape 복사본으로 잰 값이다.
+
 ## 요약
 
 - 공개된 PaddleOCR 한국어 인식 ONNX 3종은 OpenCV dnn 4.14에서 그대로는 하나도 돌지 않는다(R-3). 검출 모델 2종은 돈다.
