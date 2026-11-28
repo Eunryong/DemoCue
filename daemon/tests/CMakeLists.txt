@@ -1,0 +1,8 @@
+find_package(GTest CONFIG REQUIRED)
+include(GoogleTest)
+
+add_executable(democued_tests ocr_eval_test.cpp)
+target_link_libraries(democued_tests PRIVATE democued_ocr_eval GTest::gtest_main)
+target_compile_options(democued_tests PRIVATE ${DEMOCUE_WARNINGS})
+
+gtest_discover_tests(democued_tests)
