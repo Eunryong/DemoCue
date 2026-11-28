@@ -81,7 +81,8 @@ struct Match {
 };
 
 // Approximate substring search (Sellers): the cheapest edit of `line` into any stretch of `text`.
-// A taken character never equals a label character, so lines cannot reuse each other's match.
+// A taken character never equals a label character, so a line pays for any character an earlier
+// line already matched.
 Match closest_stretch(std::u32string_view line, std::u32string_view text,
                       const std::vector<bool>& taken) {
   const std::size_t width = text.size() + 1;
