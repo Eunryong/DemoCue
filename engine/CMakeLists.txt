@@ -4,7 +4,9 @@ target_include_directories(democue_speech INTERFACE include)
 
 add_library(democue_engine STATIC
   src/version.cpp
+  src/asr/group_words.cpp
   src/asr/speech_segmenter.cpp
+  src/asr/whisper_model.cpp
   src/core/audio_ring.cpp
   src/core/frame_queue.cpp
   src/core/session_clock.cpp
@@ -19,8 +21,8 @@ target_include_directories(democue_engine PUBLIC include)
 # SYSTEM so FFmpeg's headers stay outside our warnings-as-errors (CLAUDE.md 4).
 target_include_directories(democue_engine SYSTEM PRIVATE ${FFMPEG_INCLUDE_DIRS})
 target_link_libraries(democue_engine
-  PUBLIC opencv_core opencv_videoio onnxruntime::onnxruntime
-  PRIVATE opencv_imgproc ${FFMPEG_LIBRARIES})
+  PUBLIC democue_speech opencv_core opencv_videoio onnxruntime::onnxruntime
+  PRIVATE opencv_imgproc whisper ${FFMPEG_LIBRARIES})
 target_compile_definitions(democue_engine PRIVATE DEMOCUE_VERSION="${PROJECT_VERSION}")
 target_compile_options(democue_engine PRIVATE ${DEMOCUE_WARNINGS})
 
