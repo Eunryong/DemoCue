@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "hangul.h"
+#include "numbers.h"
 
 namespace democue::compare {
 namespace {
@@ -164,12 +165,17 @@ std::size_t space_length(std::string_view text) {
 }  // namespace
 
 NormText normalize(std::span<const std::string> words) {
+  std::vector<std::u32string> cleaned;
+  cleaned.reserve(words.size());
+  for (const std::string& word : words) {
+    cleaned.push_back(clean_word(word));
+  }
+  unify_numbers(cleaned);
   NormText out;
   std::uint32_t i = 0;
-  for (const std::string& word : words) {
-    const std::u32string cleaned = clean_word(word);
-    out.chars += cleaned;
-    out.src.insert(out.src.end(), cleaned.size(), i++);
+  for (const std::u32string& word : cleaned) {
+    out.chars += word;
+    out.src.insert(out.src.end(), word.size(), i++);
   }
   return out;
 }
