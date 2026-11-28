@@ -1,5 +1,6 @@
 add_library(democue_engine STATIC
   src/version.cpp
+  src/core/frame_queue.cpp
   src/core/session_clock.cpp
   src/metrics/metrics.cpp
   src/ocr/ocr_engine.cpp)
