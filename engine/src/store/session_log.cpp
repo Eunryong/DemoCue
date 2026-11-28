@@ -1,0 +1,154 @@
+#include "democue/session_log.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <variant>
+
+#include "democue/metrics.h"
+#include "democue/session_clock.h"
+#include "democue/vision.h"
+
+namespace democue {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::int64_t to_ms(SessionTime t) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(t).count();
+}
+
+std::string_view name(Transition t) {
+  switch (t) {
+    case Transition::kStart:
+      return "start";
+    case Transition::kCut:
+      return "cut";
+    case Transition::kGradual:
+      return "gradual";
+  }
+  return "";
+}
+
+std::string json(const LatencyStats& s) {
+  return std::format(R"({{"p50":{},"p95":{},"max":{},"count":{}}})", s.p50, s.p95, s.max, s.count);
+}
+
+std::string json(const SceneEvent& event) {
+  if (const auto* s = std::get_if<SceneStart>(&event)) {
+    return std::format(R"({{"event":"scene_start","scene_id":{},"t_ms":{},"transition":"{}",)"
+                       R"("transition_score":{{"diff_ratio":{:.4f},"window_diff_ratio":{:.4f}}}}})",
+                       s->scene_id, s->t_ms, name(s->transition), s->diff_ratio,
+                       s->window_diff_ratio);
+  }
+  const auto& s = std::get<SceneStable>(event);
+  return std::format(
+      R"({{"event":"scene_stable","scene_id":{},"t_ms":{},"keyframe":{{"t_ms":{},"sharpness":{:.1f}}}}})",
+      s.scene_id, s.t_ms, s.keyframe.t_ms, s.keyframe.sharpness);
+}
+
+std::ofstream open_for_writing(const fs::path& file) {
+  std::ofstream out(file);
+  if (!out) {
+    throw std::runtime_error("cannot write " + file.string());
+  }
+  return out;
+}
+
+void check(const std::ofstream& out, const fs::path& file) {
+  if (!out) {
+    throw std::runtime_error("cannot write " + file.string());
+  }
+}
+
+}  // namespace
+
+SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics)
+    : dir_(dir), metrics_(metrics) {
+  std::error_code error;
+  fs::create_directories(dir, error);
+  if (error) {
+    throw std::runtime_error("cannot create " + dir.string() + ": " + error.message());
+  }
+  metrics_file_ = open_for_writing(dir / "metrics.jsonl");
+  scenes_file_ = open_for_writing(dir / "scenes.jsonl");
+  pending_.reserve(kSessionLogCapacity);
+  writing_.reserve(kSessionLogCapacity);
+}
+
+void SessionLog::record(const SceneEvent& event) {
+  const std::scoped_lock lock(pending_mutex_);
+  if (pending_.size() == kSessionLogCapacity) {
+    metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+  pending_.push_back(event);
+}
+
+void SessionLog::write_events() {
+  {
+    const std::scoped_lock lock(pending_mutex_);
+    pending_.swap(writing_);
+  }
+  for (const SceneEvent& event : writing_) {
+    scenes_file_ << json(event) << '\n';
+  }
+  writing_.clear();
+  scenes_file_.flush();
+  check(scenes_file_, dir_ / "scenes.jsonl");
+}
+
+void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth) {
+  write_events();
+  const double seconds = std::chrono::duration<double>(now - last_time_).count();
+  const std::uint64_t in = metrics_.frames_in.load(std::memory_order_relaxed);
+  const std::uint64_t processed = metrics_.frames_processed.load(std::memory_order_relaxed);
+  const LatencyCounts vision = metrics_.vision.counts();
+  const LatencyCounts decode_late = metrics_.decode_late.counts();
+  const auto fps = [&](std::uint64_t now_count, std::uint64_t last) {
+    return seconds > 0 ? static_cast<double>(now_count - last) / seconds : 0;
+  };
+  metrics_file_ << std::format(
+      R"({{"t_ms":{},"fps":{{"in":{:.2f},"vision":{:.2f}}},"queue":{{"frame":{}}},)"
+      R"("latency":{{"vision":{},"decode_late":{}}},)"
+      R"("dropped":{{"frames_queue_full":{},"log":{}}}}})"
+      "\n",
+      to_ms(now), fps(in, last_in_), fps(processed, last_processed_), frame_queue_depth,
+      json(latency_stats(vision, last_vision_)),
+      json(latency_stats(decode_late, last_decode_late_)),
+      metrics_.frames_dropped_queue_full.load(std::memory_order_relaxed),
+      metrics_.log_dropped.load(std::memory_order_relaxed));
+  metrics_file_.flush();
+  check(metrics_file_, dir_ / "metrics.jsonl");
+  last_time_ = now;
+  last_in_ = in;
+  last_processed_ = processed;
+  last_vision_ = vision;
+  last_decode_late_ = decode_late;
+}
+
+void SessionLog::write_summary(SessionTime now) const {
+  const fs::path file = dir_ / "summary.json";
+  std::ofstream out = open_for_writing(file);
+  out << std::format(
+      R"({{"duration_ms":{},"counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
+      R"("log_dropped":{}}},"latency_ms":{{"vision":{},"decode_late":{}}}}})"
+      "\n",
+      to_ms(now), metrics_.frames_in.load(), metrics_.frames_processed.load(),
+      metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
+      json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
+      json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})));
+  check(out, file);
+}
+
+}  // namespace democue
