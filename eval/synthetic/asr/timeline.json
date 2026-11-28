@@ -1,0 +1,72 @@
+[
+  {
+    "start": 0.500,
+    "length": 1.866,
+    "script": "급가속이 2회 감지됐어요.",
+    "spoken": "급가속이 두 번 감지됐어요.",
+    "expected": "-"
+  },
+  {
+    "start": 6.500,
+    "length": 2.372,
+    "script": "배터리는 78% 남았어요.",
+    "spoken": "배터리는 78% 남았어요.",
+    "expected": "-"
+  },
+  {
+    "start": 12.500,
+    "length": 2.223,
+    "script": "첫 주문에서 3,000원을 할인해 드려요.",
+    "spoken": "첫 주문에서 삼천 원을 할인해 드려요.",
+    "expected": "-"
+  },
+  {
+    "start": 18.500,
+    "length": 1.949,
+    "script": "오후 3시 12분에 출발해요.",
+    "spoken": "오후 3시 12분에 출발해요.",
+    "expected": "-"
+  },
+  {
+    "start": 24.500,
+    "length": 2.933,
+    "script": "포롱이 자주 가는 목적지를 먼저 추천해 줘요.",
+    "spoken": "포롱이 자주 가는 목적지를 나중에 추천해 줘요.",
+    "expected": "substituted:먼저>나중에"
+  },
+  {
+    "start": 30.500,
+    "length": 2.599,
+    "script": "가까운 쉼터를 찾아서 잠깐 쉬어 가자고 제안해요.",
+    "spoken": "쉼터를 찾아서 쉬어 가자고 제안해요.",
+    "expected": "missing:가까운 missing:잠깐"
+  },
+  {
+    "start": 36.500,
+    "length": 2.82,
+    "script": "운전 점수를 카드로 정리해요.",
+    "spoken": "오늘 운전 점수를 카드로 깔끔하게 정리해요.",
+    "expected": "inserted:오늘 inserted:깔끔하게"
+  },
+  {
+    "start": 42.500,
+    "length": 1.889,
+    "script": "급가속이 2회 감지됐어요.",
+    "spoken": "급가속이 세 번 감지됐어요.",
+    "expected": "substituted:2회>3번"
+  },
+  {
+    "start": 48.500,
+    "length": 2.146,
+    "script": "남은 거리는 12킬로미터예요.",
+    "spoken": "남은 거리는 21킬로미터예요.",
+    "expected": "substituted:12킬로미터예요>21킬로미터예요"
+  },
+  {
+    "start": 54.500,
+    "length": 2.796,
+    "script": "설정 창에서 화면 밝기를 바꿀 수 있어요.",
+    "spoken": "설정 창에서 화면 밝기를 바꿀 수 있어요.",
+    "expected": "-"
+  }
+]
