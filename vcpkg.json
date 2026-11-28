@@ -2,6 +2,15 @@
   "name": "democue",
   "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
   "dependencies": [
+    {
+      "name": "ffmpeg",
+      "default-features": false,
+      "features": [
+        "avcodec",
+        "avformat",
+        "swresample"
+      ]
+    },
     "gtest",
     "onnxruntime",
     {
@@ -10,6 +19,13 @@
       "features": [
         "ffmpeg",
         "png"
+      ]
+    },
+    {
+      "name": "whisper-cpp",
+      "default-features": false,
+      "features": [
+        "metal"
       ]
     }
   ],

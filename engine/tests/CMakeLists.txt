@@ -4,6 +4,7 @@ include(GoogleTest)
 add_executable(democue_engine_tests
   version_test.cpp
   ocr_engine_test.cpp
+  audio_ring_test.cpp
   frame_queue_test.cpp
   metrics_test.cpp
   file_video_source_test.cpp
