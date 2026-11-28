@@ -47,6 +47,8 @@ struct PipelineMetrics {
   std::atomic<std::uint64_t> frames_processed{0};
   std::atomic<std::uint64_t> frames_dropped_queue_full{0};
   std::atomic<std::uint64_t> log_dropped{0};
+  std::atomic<std::uint64_t> ocr_dropped_queue_full{0};
+  std::atomic<std::uint64_t> ocr_dropped_superseded{0};
   LatencyHistogram vision;       // T2 processing time per frame
   LatencyHistogram decode_late;  // T1 behind the presentation schedule, file playback only
 };

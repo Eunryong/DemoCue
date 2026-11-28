@@ -1,0 +1,182 @@
+#include "democue/ocr_worker.h"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <opencv2/core.hpp>
+#include <semaphore>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "democue/metrics.h"
+#include "democue/ocr.h"
+#include "democue/session_log.h"
+#include "fake_clock.h"
+#include "log_files.h"
+
+namespace democue {
+namespace {
+
+using std::chrono::milliseconds;
+using test::parse;
+using test::read_lines;
+
+constexpr milliseconds kDetect{400};
+constexpr milliseconds kRecognize{100};
+
+// Fake model inference: each OCR stays busy until the test finishes it, then takes kDetect plus
+// kRecognize of session time. The semaphores order the two threads, so no test sleeps.
+// Counting semaphores, so release_all can unblock a worker that a failing test left waiting.
+class GatedOcr final : public OcrEngine {
+ public:
+  explicit GatedOcr(test::FakeClock& clock) : clock_(clock) {}
+
+  std::vector<Quad> detect(const cv::Mat& /*bgr*/) override {
+    started_.release();
+    finish_.acquire();
+    clock_.advance(kDetect);
+    return {Quad{}};
+  }
+
+  std::vector<OcrBlock> recognize(const cv::Mat& /*bgr*/, const std::vector<Quad>& boxes) override {
+    clock_.advance(kRecognize);
+    return {OcrBlock{.text = "도착", .confidence = 1.0F, .box = boxes.at(0)}};
+  }
+
+  // Waits until the worker is inside an OCR, then lets that OCR finish.
+  void finish_next() {
+    started_.acquire();
+    finish_.release();
+  }
+
+  void wait_until_busy() { started_.acquire(); }
+  void finish() { finish_.release(); }
+  void release_all() { finish_.release(kOcrRequestQueueCapacity + 1); }
+
+ private:
+  test::FakeClock& clock_;
+  std::counting_semaphore<> started_{0};
+  std::counting_semaphore<> finish_{0};
+};
+
+// The T2 to T3 hand-off with a gated fake engine. T2's side runs on the test thread.
+class Rig {
+ public:
+  Rig() = default;
+  Rig(const Rig&) = delete;
+  Rig& operator=(const Rig&) = delete;
+  Rig(Rig&&) = delete;
+  Rig& operator=(Rig&&) = delete;
+  // A failed assertion can leave the worker inside an OCR or waiting for requests.
+  ~Rig() {
+    queue_.close();
+    ocr_.release_all();
+  }
+
+  void push(std::int64_t scene_id, std::int64_t scene_start_ms) {
+    OcrRequest r;
+    r.scene_id = scene_id;
+    r.scene_start_ms = scene_start_ms;
+    queue_.push(r);
+  }
+  void cancel_before(std::int64_t scene_id) { queue_.cancel_before(scene_id); }
+  void start_worker() {
+    worker_ = std::jthread([this] { run_ocr_worker(queue_, ocr_, clock_, log_); });
+  }
+
+  // Ends the stream, waits for the worker and returns the scenes.jsonl lines.
+  std::vector<cv::FileStorage> finish_and_read() {
+    queue_.close();
+    worker_.join();
+    log_.write_metrics(clock_.now(), 0, queue_.size());
+    std::vector<cv::FileStorage> lines;
+    for (const std::string& line : read_lines(dir_.path() / "scenes.jsonl")) {
+      lines.push_back(parse(line));
+    }
+    return lines;
+  }
+
+  [[nodiscard]] std::size_t pending() const { return queue_.size(); }
+  [[nodiscard]] const PipelineMetrics& metrics() const { return metrics_; }
+  test::FakeClock& clock() { return clock_; }
+  GatedOcr& ocr() { return ocr_; }
+
+ private:
+  test::TempDir dir_;
+  test::FakeClock clock_;
+  PipelineMetrics metrics_;
+  SessionLog log_{dir_.path(), metrics_};
+  OcrRequestQueue queue_{log_, metrics_};
+  GatedOcr ocr_{clock_};
+  std::jthread worker_;  // last, so it is joined first
+};
+
+TEST(OcrWorkerTest, NewSceneCancelsTheRequestWaitingBehindASlowOcr) {
+  constexpr milliseconds kSceneZeroStable{900};
+  constexpr std::int64_t kSceneOneStartMs = 1000;
+  constexpr std::int64_t kSceneTwoStartMs = 1200;
+  Rig rig;
+  rig.clock().advance(kSceneZeroStable);
+  rig.push(0, 0);
+  rig.start_worker();
+  rig.ocr().wait_until_busy();
+  // While scene 0 is being read, scene 1 starts and settles, then scene 2 starts and settles.
+  rig.cancel_before(1);
+  rig.push(1, kSceneOneStartMs);
+  rig.cancel_before(2);
+  rig.push(2, kSceneTwoStartMs);
+  EXPECT_EQ(rig.metrics().ocr_dropped_superseded.load(), 1U);
+  EXPECT_EQ(rig.metrics().ocr_dropped_queue_full.load(), 0U);
+  ASSERT_EQ(rig.pending(), 1U);
+  rig.ocr().finish();
+  rig.ocr().finish_next();
+
+  const std::vector<cv::FileStorage> lines = rig.finish_and_read();
+  ASSERT_EQ(lines.size(), 3U);
+  EXPECT_EQ(static_cast<int>(lines.at(0)["scene_id"]), 1);
+  EXPECT_EQ(static_cast<std::string>(lines.at(0)["ocr_status"]), "dropped");
+  EXPECT_EQ(static_cast<std::string>(lines.at(0)["reason"]), "superseded");
+  // Scene 0: OCR starts at 900 ms and takes 500 ms.
+  EXPECT_EQ(static_cast<int>(lines.at(1)["scene_id"]), 0);
+  EXPECT_EQ(static_cast<std::string>(lines.at(1)["ocr_status"]), "ready");
+  EXPECT_EQ(static_cast<int>(lines.at(1)["ocr_latency_ms"]), 1400);
+  EXPECT_EQ(static_cast<int>(lines.at(1)["detect_ms"]), 400);
+  EXPECT_EQ(static_cast<int>(lines.at(1)["recognize_ms"]), 100);
+  EXPECT_EQ(static_cast<std::string>(lines.at(1)["blocks"][0]["text"]), "도착");
+  // Scene 2 started at 1200 ms, waited for scene 0 until 1400 ms and was ready at 1900 ms.
+  EXPECT_EQ(static_cast<int>(lines.at(2)["scene_id"]), 2);
+  EXPECT_EQ(static_cast<int>(lines.at(2)["ocr_latency_ms"]), 700);
+  EXPECT_EQ(static_cast<int>(lines.at(2)["t_ms"]), 1900);
+}
+
+TEST(OcrWorkerTest, FullQueueDropsItsOldestRequestWithoutWaiting) {
+  Rig rig;
+  rig.push(0, 0);
+  rig.start_worker();
+  rig.ocr().wait_until_busy();
+  rig.push(1, 0);
+  rig.push(2, 0);
+  rig.push(3, 0);  // returns at once although the worker is still busy
+  EXPECT_EQ(rig.metrics().ocr_dropped_superseded.load(), 0U);
+  ASSERT_EQ(rig.metrics().ocr_dropped_queue_full.load(), 1U);
+  rig.ocr().finish();
+  rig.ocr().finish_next();
+  rig.ocr().finish_next();
+
+  const std::vector<cv::FileStorage> lines = rig.finish_and_read();
+  ASSERT_EQ(lines.size(), 4U);
+  EXPECT_EQ(static_cast<int>(lines.at(0)["scene_id"]), 1);
+  EXPECT_EQ(static_cast<std::string>(lines.at(0)["reason"]), "queue_full");
+  const std::vector<int> ready{
+      static_cast<int>(lines.at(1)["scene_id"]),
+      static_cast<int>(lines.at(2)["scene_id"]),
+      static_cast<int>(lines.at(3)["scene_id"]),
+  };
+  EXPECT_EQ(ready, (std::vector<int>{0, 2, 3}));
+}
+
+}  // namespace
+}  // namespace democue

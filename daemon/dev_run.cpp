@@ -64,7 +64,7 @@ void run_dev_run(const DevRunArgs& args) {
           if (stop.stop_requested()) {
             return;
           }
-          log.write_metrics(clock.now(), queue.size());
+          log.write_metrics(clock.now(), queue.size(), 0);
         }
       } catch (...) {
         log_error = std::current_exception();  // rethrown below once the pipeline has stopped
@@ -78,7 +78,7 @@ void run_dev_run(const DevRunArgs& args) {
     std::rethrow_exception(log_error);
   }
   const SessionTime end = clock.now();
-  log.write_metrics(end, queue.size());
+  log.write_metrics(end, queue.size(), 0);
   log.write_summary(end);
   std::cout << "frames_processed\t" << metrics.frames_processed.load() << "\nframes_dropped\t"
             << metrics.frames_dropped_queue_full.load() << "\nlog_dir\t" << args.log_dir.string()
