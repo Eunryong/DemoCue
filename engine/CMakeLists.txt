@@ -1,3 +1,7 @@
+# speech.h is std-only, so compare can use it without linking the engine.
+add_library(democue_speech INTERFACE)
+target_include_directories(democue_speech INTERFACE include)
+
 add_library(democue_engine STATIC
   src/version.cpp
   src/core/frame_queue.cpp
