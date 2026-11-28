@@ -14,5 +14,7 @@ endif()
 
 enable_testing()
 
+find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc dnn)
+
 add_subdirectory(engine)
 add_subdirectory(cli)

@@ -12,4 +12,8 @@ Checks: >
   -modernize-use-trailing-return-type,
   -readability-identifier-length
 WarningsAsErrors: '*'
+CheckOptions:
+  # OpenCV documents its module headers (opencv2/core.hpp, opencv2/dnn.hpp) as the include API;
+  # include-cleaner would otherwise demand its internal headers.
+  misc-include-cleaner.IgnoreHeaders: 'opencv2/.*'
 HeaderFilterRegex: '/(engine|cli)/'
