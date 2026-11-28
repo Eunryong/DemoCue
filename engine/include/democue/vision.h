@@ -59,14 +59,19 @@ struct SceneStable {
 using SceneEvent = std::variant<SceneStart, SceneStable>;
 
 // Per-frame scene analysis of T2 (design.md 5.3): scene changes, motion, stability and keyframe.
-// Change regions and subtitle boxes come with their consumers in stages 3 and 5.
+// Subtitle boxes come with their consumer in stage 5; change regions wait for region re-OCR
+// (docs/decisions/ocr-queue-p2.md).
 class VisionWorker {
  public:
   explicit VisionWorker(const SceneThresholds& thresholds = kSceneThresholds);
 
   // Analyses the next frame and returns the scene event it caused, if any. The first frame starts
-  // scene 0.
-  std::optional<SceneEvent> process(const Frame& frame);
+  // scene 0. The frame's image may be kept as the keyframe; a spare buffer is left in its place.
+  std::optional<SceneEvent> process(Frame& frame);
+
+  // Swaps the keyframe image of the scene that just became stable into `image`, at source
+  // resolution.
+  void take_keyframe(cv::Mat& image);
 
  private:
   // A change is in progress; no scene can start until motion drops.
@@ -93,7 +98,7 @@ class VisionWorker {
   double update_motion(double moving_share);
   [[nodiscard]] double sharpness();
   SceneStart start_scene(std::int64_t t_ms, Transition transition, double diff, double window);
-  std::optional<SceneEvent> settle(std::int64_t t_ms, double motion);
+  std::optional<SceneEvent> settle(Frame& frame, double motion);
   [[nodiscard]] std::optional<std::int64_t> window_start_ms() const;
 
   SceneThresholds thresholds_;
@@ -104,7 +109,8 @@ class VisionWorker {
   std::vector<Past> past_;  // ring of recent gray frames; past_[past_next_] is the oldest
   std::size_t past_next_ = 0;
   std::int64_t frames_seen_ = 0;
-  cv::Mat small_;  // buffers reused across frames
+  cv::Mat keyframe_image_;  // source frame of the best keyframe so far; swapped, never copied
+  cv::Mat small_;           // buffers reused across frames
   cv::Mat gray_;
   cv::Mat diff_;
   cv::Mat mask_;

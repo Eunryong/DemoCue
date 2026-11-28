@@ -66,19 +66,22 @@ SceneStart VisionWorker::start_scene(std::int64_t t_ms, Transition transition, d
   };
 }
 
-std::optional<SceneEvent> VisionWorker::settle(std::int64_t t_ms, double motion) {
+std::optional<SceneEvent> VisionWorker::settle(Frame& frame, double motion) {
   if (motion >= thresholds_.motion_ratio) {
     phase_ = Transitioning{};
     return std::nullopt;
   }
+  const std::int64_t t_ms = frame.t_ms;
   const Keyframe current{.t_ms = t_ms, .sharpness = sharpness()};
   auto* settling = std::get_if<Settling>(&phase_);
   if (settling == nullptr) {
     phase_ = Settling{.quiet_since_ms = t_ms, .best = current};
+    std::swap(frame.bgr, keyframe_image_);
     return std::nullopt;
   }
   if (current.sharpness > settling->best.sharpness) {
     settling->best = current;
+    std::swap(frame.bgr, keyframe_image_);
   }
   if (t_ms - settling->quiet_since_ms < thresholds_.stable_ms) {
     return std::nullopt;
@@ -95,7 +98,9 @@ std::optional<std::int64_t> VisionWorker::window_start_ms() const {
   return past_.at(past_next_).t_ms;
 }
 
-std::optional<SceneEvent> VisionWorker::process(const Frame& frame) {
+void VisionWorker::take_keyframe(cv::Mat& image) { std::swap(image, keyframe_image_); }
+
+std::optional<SceneEvent> VisionWorker::process(Frame& frame) {
   downscale(frame.bgr);
   std::optional<SceneEvent> event;
   if (frames_seen_ == 0) {
@@ -111,7 +116,7 @@ std::optional<SceneEvent> VisionWorker::process(const Frame& frame) {
     if (!std::holds_alternative<Transitioning>(phase_) && diff > thresholds_.cut_ratio) {
       event = start_scene(frame.t_ms, Transition::kCut, diff, window);
     } else if (stable == nullptr) {
-      event = settle(frame.t_ms, motion);
+      event = settle(frame, motion);
     } else if (window_start && *window_start >= stable->since_ms &&
                window > thresholds_.window_ratio) {
       event = start_scene(frame.t_ms, Transition::kGradual, diff, window);

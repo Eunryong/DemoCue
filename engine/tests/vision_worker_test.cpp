@@ -40,7 +40,7 @@ class Player {
 
   void play(const cv::Mat& bgr, int frames = 1) {
     for (int i = 0; i < frames; ++i) {
-      const Frame frame{.t_ms = next_ * kFrameMs, .bgr = bgr};
+      Frame frame{.t_ms = next_ * kFrameMs, .bgr = bgr};
       if (const std::optional<SceneEvent> e = worker_.process(frame)) {
         events_.push_back(*e);
       }
@@ -56,6 +56,12 @@ class Player {
       cv::addWeighted(a, 1 - w, b, w, 0, mix);
       play(mix);
     }
+  }
+
+  cv::Mat take_keyframe() {
+    cv::Mat image;
+    worker_.take_keyframe(image);
+    return image;
   }
 
   [[nodiscard]] std::vector<SceneStart> starts() const { return only<SceneStart>(); }
@@ -113,6 +119,10 @@ TEST(VisionWorkerTest, KeyframeIsTheSharpestFrameOfTheQuietSpan) {
   p.play(soft, kStill);
   ASSERT_EQ(p.stables().size(), 1U);
   EXPECT_EQ(p.stables().at(0).keyframe.t_ms, kBefore * kFrameMs);
+  // OCR gets that frame itself, at the size it arrived.
+  const cv::Mat keyframe = p.take_keyframe();
+  ASSERT_EQ(keyframe.size(), sharper.size());
+  EXPECT_EQ(cv::norm(keyframe, sharper, cv::NORM_INF), 0);
 }
 
 TEST(VisionWorkerTest, HardCutStartsACutScene) {
