@@ -1,4 +1,8 @@
-add_library(democue_engine STATIC src/version.cpp src/ocr/ocr_engine.cpp)
+add_library(democue_engine STATIC
+  src/version.cpp
+  src/core/session_clock.cpp
+  src/metrics/metrics.cpp
+  src/ocr/ocr_engine.cpp)
 target_include_directories(democue_engine PUBLIC include)
 target_link_libraries(democue_engine PUBLIC opencv_core onnxruntime::onnxruntime PRIVATE opencv_imgproc)
 target_compile_definitions(democue_engine PRIVATE DEMOCUE_VERSION="${PROJECT_VERSION}")
