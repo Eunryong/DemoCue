@@ -4,7 +4,8 @@ add_library(democue_engine STATIC
   src/core/session_clock.cpp
   src/input/file_video.cpp
   src/metrics/metrics.cpp
-  src/ocr/ocr_engine.cpp)
+  src/ocr/ocr_engine.cpp
+  src/vision/vision_worker.cpp)
 target_include_directories(democue_engine PUBLIC include)
 target_link_libraries(democue_engine
   PUBLIC opencv_core opencv_videoio onnxruntime::onnxruntime
