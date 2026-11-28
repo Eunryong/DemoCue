@@ -1,0 +1,10 @@
+# sha256 file url
+# RapidOCR's ONNX conversions of PaddleOCR models: ModelScope RapidAI/RapidOCR at tag v3.10.0,
+# and the older korean_mobile_v2.0 rec from Hugging Face SWHL/RapidOCR at commit 1cfba2e.
+d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9 ch_PP-OCRv4_det_mobile.onnx https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_mobile.onnx
+4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae ch_PP-OCRv5_det_mobile.onnx https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx
+ab151ba9065eccd98f884cf4d927db091be86137276392072edd4f9d43ad7426 korean_PP-OCRv4_rec_mobile.onnx https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/rec/korean_PP-OCRv4_rec_mobile.onnx
+aa1fdc8ae8f7cd40a0ec4edb472eb0421e11427e6ccfee9915440742c18b0a20 korean_dict.txt https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/paddle/PP-OCRv4/rec/korean_PP-OCRv4_rec_mobile/korean_dict.txt
+cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b korean_PP-OCRv5_rec_mobile.onnx https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx
+a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7 ppocrv5_korean_dict.txt https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/paddle/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile/ppocrv5_korean_dict.txt
+b6558500138b43b46a4941957fb8c918546dae5fb0e71718536f1883acc80faf korean_mobile_v2.0_rec_infer.onnx https://huggingface.co/SWHL/RapidOCR/resolve/1cfba2e90fc938db55889873735088de210cc173/PP-OCRv1/korean_mobile_v2.0_rec_infer.onnx

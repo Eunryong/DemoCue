@@ -1,7 +1,7 @@
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 
-add_executable(democue_engine_tests version_test.cpp)
+add_executable(democue_engine_tests version_test.cpp ocr_engine_test.cpp)
 target_link_libraries(democue_engine_tests PRIVATE democue_engine GTest::gtest_main)
 target_compile_definitions(democue_engine_tests PRIVATE
   DEMOCUE_EXPECTED_VERSION="${PROJECT_VERSION}")
