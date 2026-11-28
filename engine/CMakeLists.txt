@@ -4,6 +4,7 @@ target_include_directories(democue_speech INTERFACE include)
 
 add_library(democue_engine STATIC
   src/version.cpp
+  src/asr/speech_segmenter.cpp
   src/core/audio_ring.cpp
   src/core/frame_queue.cpp
   src/core/session_clock.cpp

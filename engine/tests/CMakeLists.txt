@@ -11,7 +11,8 @@ add_executable(democue_engine_tests
   file_video_source_test.cpp
   vision_worker_test.cpp
   session_log_test.cpp
-  ocr_worker_test.cpp)
+  ocr_worker_test.cpp
+  speech_segmenter_test.cpp)
 target_link_libraries(democue_engine_tests PRIVATE democue_engine GTest::gtest_main)
 target_compile_definitions(democue_engine_tests PRIVATE
   DEMOCUE_EXPECTED_VERSION="${PROJECT_VERSION}")
