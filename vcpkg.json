@@ -8,6 +8,7 @@
       "name": "opencv4",
       "default-features": false,
       "features": [
+        "ffmpeg",
         "png"
       ]
     }
