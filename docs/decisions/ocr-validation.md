@@ -2,7 +2,7 @@
 
 측정일: 2026-11-28. 판정: **미달**. R-3도 발생했다.
 
-런타임은 ONNX Runtime으로 정했고, 그 뒤의 측정은 `ocr-runtime.md`에 있다. 이 문서의 수치는 OpenCV dnn과 정적 shape 복사본으로 잰 값이다.
+런타임은 ONNX Runtime으로 정했고, 그 뒤의 측정은 `ocr-runtime.md`에 있다. 이 문서의 수치는 OpenCV dnn과 정적 shape 복사본으로 잰 값이다. CER 정의는 그 뒤 인식 CER로 바뀌었고 판정도 다시 했다(`ocr-recognition-cer.md`).
 
 ## 요약
 

@@ -19,8 +19,12 @@ struct LabelLine {
 // Counts for one image. CER is distance / label_chars; sums over images give the micro average.
 struct ImageScore {
   std::size_t label_chars = 0;
-  std::size_t distance = 0;             // label vs OCR, both in reading order
-  std::size_t distance_order_free = 0;  // each label line greedily matched to its closest OCR block
+  std::size_t distance = 0;  // label vs OCR, both in reading order
+  // Each label line against its closest stretch of the OCR text, so line order and how lines are
+  // split into blocks do not count; an OCR character matches at most one line for free.
+  std::size_t recognition_distance = 0;
+  std::size_t ocr_chars = 0;
+  std::size_t noise_chars = 0;  // OCR characters no label line matched: icons, unlabelled text
   std::size_t key_total = 0;
   std::size_t key_recalled = 0;
 };
