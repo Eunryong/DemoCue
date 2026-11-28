@@ -11,5 +11,10 @@
         "png"
       ]
     }
-  ]
+  ],
+  "vcpkg-configuration": {
+    "overlay-ports": [
+      "./ports"
+    ]
+  }
 }
