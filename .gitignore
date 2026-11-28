@@ -1,0 +1,6 @@
+build/
+vcpkg_installed/
+models/
+eval/datasets/
+sessions/
+.DS_Store
