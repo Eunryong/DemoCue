@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the comparison-1 audio: each `spoken` line of sentences.tsv read by `say -v Yuna`, one
 # sentence every 6 s from 0.5 s, mixed to asr.m4a in eval/datasets/synthetic/asr/ (gitignored).
-# Writes timeline.json next to this file with each sentence's start and narration length.
+# Writes timeline.json next to this file: each sentence's start and end (s) and the script line as
+# `narration`, the field name of the demo timelines.
 set -euo pipefail
 cd "$(dirname "$0")"
 src=$PWD
@@ -24,7 +25,7 @@ while IFS=$'\t' read -r script spoken expected; do
   mix+="[a$i]"
   entries+=("$(jq -cn --arg s "$script" --arg p "$spoken" --arg e "$expected" \
     --argjson st "$start" --argjson d "$dur" \
-    '{start: $st, length: ($d * 1000 | round / 1000), script: $s, spoken: $p, expected: $e}')")
+    '{start: $st, end: (($st + $d) * 1000 | round / 1000), narration: $s, spoken: $p, expected: $e}')")
   i=$((i + 1))
 done < sentences.tsv
 
