@@ -85,6 +85,7 @@ TEST(FileVideoSourceTest, DeliversEveryFrameWithItsPresentationTime) {
   }
   EXPECT_EQ(times, (std::vector<std::int64_t>{0, 33, 67, 100, 133, 167}));
   EXPECT_EQ(metrics.frames_in.load(), static_cast<std::uint64_t>(kFrames));
+  EXPECT_EQ(metrics.last_frame_ms.load(), 167);
 }
 
 TEST(FileVideoSourceTest, WaitsForEachFrameOnTheSessionClockAtRealSpeed) {

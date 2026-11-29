@@ -1,5 +1,6 @@
 #include "democue/session_log.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -352,21 +353,23 @@ void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
 void SessionLog::write_summary(SessionTime now) const {
   const fs::path file = dir_ / "summary.json";
   std::ofstream out = open_for_writing(file);
-  out << std::format(
-      R"({{"duration_ms":{},"counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
-      R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{},)"
-      R"("audio_dropped_samples":{},"utterances_final":{},"utterances_partial":{},)"
-      R"("asr_partial_skipped":{},"asr_audio_skipped_ms":{}}},)"
-      R"("latency_ms":{{"vision":{},"decode_late":{},"audio_late":{}}}}})"
-      "\n",
-      to_ms(now), metrics_.frames_in.load(), metrics_.frames_processed.load(),
-      metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
-      metrics_.ocr_dropped_queue_full.load(), metrics_.ocr_dropped_superseded.load(),
-      metrics_.audio_dropped_samples.load(), finals_written_, partials_written_,
-      metrics_.asr_partial_skipped.load(), metrics_.asr_audio_skipped_ms.load(),
-      json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
-      json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})),
-      json(latency_stats(metrics_.audio_late.counts(), LatencyCounts{})));
+  out << std::format(R"({{"duration_ms":{},"media_end_ms":{},)"
+                     R"("counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
+                     R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{},)"
+                     R"("audio_dropped_samples":{},"utterances_final":{},"utterances_partial":{},)"
+                     R"("asr_partial_skipped":{},"asr_audio_skipped_ms":{}}},)"
+                     R"("latency_ms":{{"vision":{},"decode_late":{},"audio_late":{}}}}})"
+                     "\n",
+                     to_ms(now),
+                     std::max(metrics_.last_frame_ms.load(), metrics_.audio_end_ms.load()),
+                     metrics_.frames_in.load(), metrics_.frames_processed.load(),
+                     metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
+                     metrics_.ocr_dropped_queue_full.load(), metrics_.ocr_dropped_superseded.load(),
+                     metrics_.audio_dropped_samples.load(), finals_written_, partials_written_,
+                     metrics_.asr_partial_skipped.load(), metrics_.asr_audio_skipped_ms.load(),
+                     json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
+                     json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})),
+                     json(latency_stats(metrics_.audio_late.counts(), LatencyCounts{})));
   check(out, file);
 }
 

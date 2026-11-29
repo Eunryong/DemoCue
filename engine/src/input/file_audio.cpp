@@ -208,6 +208,9 @@ void FileAudioSource::run(AudioRing& ring, SessionClock& clock, PipelineMetrics&
     if (ring.write(block)) {
       metrics.audio_dropped_samples.fetch_add(block.size(), std::memory_order_relaxed);
     }
+    const std::size_t end = begin + block.size();
+    metrics.audio_end_ms.store(sample_to_ms(static_cast<std::int64_t>(end)),
+                               std::memory_order_relaxed);
   }
   ring.close();
 }

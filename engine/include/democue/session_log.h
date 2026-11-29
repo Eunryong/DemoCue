@@ -51,7 +51,8 @@ class SessionLog {
   void write_metrics(SessionTime now, std::size_t frame_queue_depth, std::size_t ocr_queue_depth);
 
   // Writes summary.json: totals and whole-session latency, the fields of the design.md 8.3 `stop`
-  // response that stages 2 to 4 have. Throws std::runtime_error on a write failure.
+  // response that stages 2 to 4 have, and media_end_ms, the later of the last frame time and the
+  // end of the last audio block. Throws std::runtime_error on a write failure.
   void write_summary(SessionTime now) const;
 
  private:

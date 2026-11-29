@@ -188,6 +188,21 @@ TEST(SessionLogTest, SummaryCoversTheWholeSession) {
   EXPECT_EQ(static_cast<int>(summary["latency_ms"]["vision"]["max"]), 10);
 }
 
+TEST(SessionLogTest, SummaryMediaEndIsTheLaterOfVideoAndAudio) {
+  constexpr std::int64_t kEarly = 5000;
+  constexpr std::int64_t kLate = 6200;
+  for (const bool audio_longer : {true, false}) {
+    const TempDir dir;
+    PipelineMetrics metrics;
+    const SessionLog log(dir.path(), metrics, Backpressure::kBlock);
+    metrics.last_frame_ms = audio_longer ? kEarly : kLate;
+    metrics.audio_end_ms = audio_longer ? kLate : kEarly;
+    log.write_summary(kSecond);
+    const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
+    EXPECT_EQ(static_cast<int>(summary["media_end_ms"]), kLate);
+  }
+}
+
 TEST(SessionLogTest, AudioPlaybackLatenessAndDropsAreLogged) {
   constexpr std::uint64_t kDroppedSamples = 320;
   constexpr milliseconds kLate{5};

@@ -46,6 +46,7 @@ void FileVideoSource::run(FrameQueue& queue, SessionClock& clock, PipelineMetric
       wait_for_due_time(media_ms / *speed_, clock, metrics.decode_late);
     }
     metrics.frames_in.fetch_add(1, std::memory_order_relaxed);
+    metrics.last_frame_ms.store(frame.t_ms, std::memory_order_relaxed);
     if (queue.push(frame)) {
       metrics.frames_dropped_queue_full.fetch_add(1, std::memory_order_relaxed);
     }

@@ -150,6 +150,7 @@ TEST(FileAudioSourceTest, PlaysTheWholeTrackIntoTheRingAndClosesIt) {
   EXPECT_EQ(played.samples, decode_audio_file(wav.path()));
   EXPECT_TRUE(played.closed);
   EXPECT_EQ(metrics.audio_dropped_samples.load(), 0U);
+  EXPECT_EQ(metrics.audio_end_ms.load(), 1000);  // the 1 s track
 }
 
 TEST(FileAudioSourceTest, EachBlockWaitsUntilItHasPlayed) {
@@ -198,6 +199,7 @@ TEST(FileAudioSourceTest, OffsetPlacesTheFileOnTheSessionTimeline) {
   ASSERT_EQ(late.samples.size(), kOffsetSamples + track.size());
   EXPECT_EQ(rms(std::span(late.samples).first(kOffsetSamples)), 0);
   EXPECT_TRUE(std::equal(track.begin(), track.end(), late.samples.begin() + kOffsetSamples));
+  EXPECT_EQ(metrics.audio_end_ms.load(), 1000 + kOffsetMs);
 
   const Played early = play(wav.path(), std::nullopt, clock, metrics, -kOffsetMs);
   EXPECT_TRUE(std::ranges::equal(early.samples, std::span(track).subspan(kOffsetSamples)));
