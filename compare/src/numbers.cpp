@@ -26,12 +26,16 @@ struct Counter {
   std::u32string_view surface;
   Reading takes;  // which spoken numeral form the counter goes with; Arabic digits take any
   std::u32string_view canonical;
+  bool own_word = false;  // counts only when it starts the next word
 };
 
 // D-7 counter table for stage 4: the counters in the eval scripts plus 개 and 명, the most common
-// ones. 번 becomes 회 because TTS reads "2회" as "두 번". 시간 precedes 시 (longest match first).
+// ones. 번 becomes 회 because TTS reads "2회" as "두 번". A Sino numeral before 번 reads a number
+// ("일 번 버튼" for "1번 버튼"), but only before a separate 번: "이번" is "this time". 시간
+// precedes 시 (longest match first).
 constexpr auto kCounters = std::to_array<Counter>({
     {.surface = U"번", .takes = Reading::kNative, .canonical = U"회"},
+    {.surface = U"번", .takes = Reading::kSino, .canonical = U"회", .own_word = true},
     {.surface = U"회", .takes = Reading::kSino, .canonical = U"회"},
     {.surface = U"시간", .takes = Reading::kNative, .canonical = U"시간"},
     {.surface = U"시", .takes = Reading::kNative, .canonical = U"시"},
@@ -226,12 +230,14 @@ struct Spot {
 
 // A counter may follow in the same word ("두번") or start the next word ("두 번").
 const Counter* counter_after(const std::vector<std::u32string>& words, Spot& end, Reading reading) {
-  if (end.pos == words.at(end.word).size() && end.word + 1 < words.size()) {
+  const bool next_word = end.pos == words.at(end.word).size() && end.word + 1 < words.size();
+  if (next_word) {
     end = {.word = end.word + 1, .pos = 0};
   }
   const std::u32string_view rest = std::u32string_view(words.at(end.word)).substr(end.pos);
   const auto* it = std::ranges::find_if(kCounters, [&](const Counter& c) {
-    return rest.starts_with(c.surface) && (reading == Reading::kArabic || reading == c.takes);
+    return rest.starts_with(c.surface) && (reading == Reading::kArabic || reading == c.takes) &&
+           (!c.own_word || next_word);
   });
   return it == kCounters.end() ? nullptr : it;
 }

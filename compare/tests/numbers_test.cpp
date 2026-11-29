@@ -36,6 +36,13 @@ TEST(NumberReadingTest, BeonAndHoeAreOneCounter) {
   EXPECT_EQ(normalize_text("3번"), "3회");
 }
 
+// "일 번 버튼" reads the number 1 of "1번 버튼"; only its own word, since "이번" is "this time".
+TEST(NumberReadingTest, SinoNumeralBeforeASpacedBeonIsANumber) {
+  EXPECT_EQ(normalize_text("일 번"), "1회");
+  EXPECT_EQ(normalize_text("이십 번"), "20회");
+  EXPECT_EQ(normalize_text("이번"), "이번");
+}
+
 TEST(NumberReadingTest, UnitsMeetTheirSpokenForm) {
   EXPECT_EQ(normalize_text("21km예요"), "21킬로미터예요");
   EXPECT_EQ(normalize_text("이십일 킬로미터예요"), "21킬로미터예요");
