@@ -14,6 +14,7 @@
 #include "democue/compare/normalize.h"
 #include "democue/speech.h"
 #include "hangul.h"
+#include "heard.h"
 #include "jamo.h"
 
 namespace democue::compare {
@@ -349,6 +350,18 @@ ScriptAlignment align_script(std::string_view script_text, std::span<const Utter
   }
   add_inserted_before(heard_norm.chars.size());
   count_rows(out);
+  return out;
+}
+
+std::vector<std::vector<Word>> heard_sentences(std::span<const Utterance> finals) {
+  const Heard heard = flatten(finals);
+  std::vector<std::vector<Word>> out;
+  for (std::size_t k = 0; k < heard.words.size(); ++k) {
+    if (k == 0 || heard.sentence.at(k) != heard.sentence.at(k - 1)) {
+      out.emplace_back();
+    }
+    out.back().push_back(*heard.words.at(k));
+  }
   return out;
 }
 

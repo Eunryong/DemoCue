@@ -1,0 +1,194 @@
+#include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "democue/compare/align.h"
+#include "democue/compare/report.h"
+#include "democue/compare/snapshot.h"
+#include "democue/speech.h"
+#include "heard.h"
+#include "sync.h"
+#include "terms.h"
+
+namespace democue::compare {
+namespace {
+
+// The heard material of one narration unit, before any verdict.
+struct Unit {
+  std::optional<SpeechCheck> speech;
+  std::vector<Word> words;  // time order; empty for an unheard line
+  std::int64_t t_ms = 0;
+};
+
+std::vector<Word> words_within(std::span<const Utterance> finals, std::int64_t t0_ms,
+                               std::int64_t t1_ms) {
+  std::vector<Word> out;
+  for (const Utterance& u : finals) {
+    std::ranges::copy_if(u.words, std::back_inserter(out), [&](const Word& w) {
+      return w.t_start_ms >= t0_ms && w.t_end_ms <= t1_ms;
+    });
+  }
+  return out;
+}
+
+// Each line is aligned against all finals, not in order, so a sentence heard at another time
+// (E2) is still found and its cause comes from comparison 2, not from the TTS. A line under
+// heard_line coverage is taken as unspoken: every word missing.
+std::vector<Unit> units_from_script(std::span<const std::string> script,
+                                    std::span<const Utterance> finals,
+                                    const Thresholds& thresholds) {
+  std::vector<Unit> units;
+  std::int64_t previous_end = 0;
+  for (std::size_t line = 0; line < script.size(); ++line) {
+    const std::string& script_line = script.subspan(line).front();
+    ScriptAlignment a = align_script(script_line, finals, kComparisonThresholds);
+    Unit unit;
+    if (a.coverage < thresholds.heard_line || !a.actual_start_ms || !a.actual_end_ms) {
+      a = align_script(script_line, {}, kComparisonThresholds);
+      unit.t_ms = previous_end;
+    } else {
+      unit.words = words_within(finals, *a.actual_start_ms, *a.actual_end_ms);
+      unit.t_ms = *a.actual_start_ms;
+      previous_end = *a.actual_end_ms;
+    }
+    const bool ok = a.coverage >= thresholds.coverage && a.substituted == 0;
+    unit.speech =
+        SpeechCheck{.line = line, .intended = script_line, .alignment = std::move(a), .ok = ok};
+    units.push_back(std::move(unit));
+  }
+  return units;
+}
+
+std::vector<Unit> units_from_speech(std::span<const Utterance> finals) {
+  std::vector<Unit> units;
+  for (std::vector<Word>& sentence : heard_sentences(finals)) {
+    const std::int64_t t = sentence.front().t_start_ms;
+    units.push_back({.speech = std::nullopt, .words = std::move(sentence), .t_ms = t});
+  }
+  return units;
+}
+
+std::string joined(std::span<const Word> words) {
+  std::string out;
+  for (const Word& w : words) {
+    out += out.empty() ? "" : " ";
+    out += w.text;
+  }
+  return out;
+}
+
+// design.md 7.6 cause table, offline subset: no intent times, so no tts(timing) row (8.9).
+Cause classify(const std::optional<SpeechCheck>& speech, const ContentSync& screen,
+               const Thresholds& thresholds) {
+  if (speech && !speech->ok) {
+    return Cause::kTts;
+  }
+  if (const auto* reason = std::get_if<NotComparable>(&screen)) {
+    return *reason == NotComparable::kNoOcr ? Cause::kUnknown : Cause::kNone;
+  }
+  const auto& sync = std::get<SyncScore>(screen);
+  if (sync.ok) {
+    return Cause::kNone;
+  }
+  return sync.shift && sync.shift->score_at_best >= thresholds.sync ? Cause::kScreenTiming
+                                                                    : Cause::kContent;
+}
+
+double severity(const NarrationCheck& check, const Thresholds& thresholds) {
+  switch (check.cause) {
+    case Cause::kNone:
+      return 0;
+    case Cause::kTts:
+      assert(check.speech);
+      return std::clamp(check.speech->alignment.wer, 0.0, 1.0);
+    case Cause::kUnknown:
+      return 1;
+    case Cause::kScreenTiming:
+    case Cause::kContent:
+      break;
+  }
+  const double score = std::get<SyncScore>(check.screen).score;
+  return std::clamp((thresholds.sync - score) / thresholds.sync, 0.0, 1.0);
+}
+
+// Distinct terms of all units, so the match table has one row per term.
+std::vector<std::u32string> index_terms(std::vector<UnitTerms>& units) {
+  std::map<std::u32string, std::size_t> rows;
+  std::vector<std::u32string> distinct;
+  for (UnitTerms& unit : units) {
+    for (const Term& term : unit.terms) {
+      const auto [it, added] = rows.try_emplace(term.norm, distinct.size());
+      if (added) {
+        distinct.push_back(term.norm);
+      }
+      unit.rows.push_back(it->second);
+    }
+  }
+  return distinct;
+}
+
+std::vector<ReportItem> problem_items(const Report& report, const Thresholds& thresholds) {
+  std::vector<ReportItem> items;
+  for (std::size_t i = 0; i < report.checks.size(); ++i) {
+    const NarrationCheck& check = report.checks.at(i);
+    if (check.cause != Cause::kNone) {
+      items.push_back({
+          .t_ms = check.t_ms,
+          .type = check.cause == Cause::kTts ? ItemType::kSpeechFidelity : ItemType::kContentSync,
+          .cause = check.cause,
+          .severity = severity(check, thresholds),
+          .index = i,
+      });
+    }
+  }
+  std::ranges::stable_sort(items, {}, &ReportItem::t_ms);
+  return items;
+}
+
+}  // namespace
+
+Report analyze(const Snapshot& snapshot, std::span<const std::string> script,
+               const Thresholds& thresholds) {
+  const Screens screens = read_screens(snapshot.scenes);
+  std::vector<Unit> units = script.empty() ? units_from_speech(snapshot.finals)
+                                           : units_from_script(script, snapshot.finals, thresholds);
+  std::vector<UnitTerms> terms;
+  terms.reserve(units.size());
+  for (const Unit& unit : units) {
+    terms.push_back({.terms = content_terms(unit.words), .rows = {}});
+  }
+  const MatchTable table = build_match_table(index_terms(terms), screens, thresholds);
+  Report report;
+  for (std::size_t u = 0; u < units.size(); ++u) {
+    Unit& unit = units.at(u);
+    NarrationCheck check{
+        .t_ms = unit.t_ms,
+        .speech = std::move(unit.speech),
+        .heard = std::nullopt,
+        .screen = NotComparable::kNoContentTerms,
+        .dtw_offset_ms = std::nullopt,
+        .cause = Cause::kNone,
+    };
+    if (!unit.words.empty()) {
+      const std::int64_t t0 = unit.words.front().t_start_ms;
+      const std::int64_t t1 = unit.words.back().t_end_ms;
+      check.heard = Heard{.text = joined(unit.words), .t_start_ms = t0, .t_end_ms = t1};
+      check.screen = score_unit(terms.at(u), t0, t1, table, screens, thresholds);
+    }
+    check.cause = classify(check.speech, check.screen, thresholds);
+    report.checks.push_back(std::move(check));
+  }
+  report.items = problem_items(report, thresholds);
+  return report;
+}
+
+}  // namespace democue::compare

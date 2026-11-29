@@ -5,7 +5,8 @@ add_library(democue_compare STATIC
   src/jamo.cpp
   src/screen.cpp
   src/terms.cpp
-  src/sync.cpp)
+  src/sync.cpp
+  src/analyze.cpp)
 target_include_directories(democue_compare PUBLIC include)
 target_link_libraries(democue_compare PUBLIC democue_speech)
 target_compile_options(democue_compare PRIVATE ${DEMOCUE_WARNINGS})
