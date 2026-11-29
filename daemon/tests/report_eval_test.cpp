@@ -209,6 +209,8 @@ TEST(ParseTest, ReadsLinesAndProblemItems) {
 
 TEST(ParseTest, MalformedFilesThrow) {
   EXPECT_ANY_THROW(parse_run_labels("{"));
+  EXPECT_ANY_THROW(parse_run_labels(R"({"variant":"v","set":"E9","split":"tune","units":[],)"
+                                    R"("scenes":[]})"));
   EXPECT_ANY_THROW(labels(unit(0, 1, "late")));
   EXPECT_ANY_THROW(parse_report(R"({"summary":{"duration_ms":1}})"));
   EXPECT_ANY_THROW(report(check(0, "content_sync", "bored")));

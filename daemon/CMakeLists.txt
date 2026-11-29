@@ -13,7 +13,7 @@ target_include_directories(democued_asr_eval PUBLIC .)
 target_link_libraries(democued_asr_eval PUBLIC democue_engine)
 target_compile_options(democued_asr_eval PRIVATE ${DEMOCUE_WARNINGS})
 
-add_library(democued_report_eval STATIC report_eval.cpp)
+add_library(democued_report_eval STATIC report_eval.cpp dev_eval.cpp)
 target_include_directories(democued_report_eval PUBLIC .)
 target_link_libraries(democued_report_eval PUBLIC democued_asr_eval PRIVATE nlohmann_json::nlohmann_json)
 target_compile_options(democued_report_eval PRIVATE ${DEMOCUE_WARNINGS})
@@ -27,7 +27,8 @@ target_compile_options(democued_dev_bench PRIVATE ${DEMOCUE_WARNINGS})
 add_executable(democued main.cpp dev_ocr.cpp dev_run.cpp)
 # videoio is named before imgcodecs, which it depends on, so the static imgcodecs is linked once.
 target_link_libraries(democued PRIVATE
-  democued_dev_bench democued_asr_eval democued_ocr_eval democued_scene_eval democue_engine
+  democued_dev_bench democued_report_eval democued_asr_eval democued_ocr_eval democued_scene_eval
+  democue_engine
   opencv_videoio opencv_imgcodecs)
 target_compile_options(democued PRIVATE ${DEMOCUE_WARNINGS})
 

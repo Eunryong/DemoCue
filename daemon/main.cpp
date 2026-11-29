@@ -18,6 +18,7 @@
 
 #include "democue/speech.h"
 #include "dev_bench.h"
+#include "dev_eval.h"
 #include "dev_ocr.h"
 #include "dev_run.h"
 
@@ -156,6 +157,11 @@ bool run_bench(const Flags& flags) {
   return true;
 }
 
+bool run_eval(const Flags& flags) {
+  democue::dev::run_dev_eval(flags.at("--runs"));
+  return true;
+}
+
 constexpr std::array<std::string_view, 5> kOcrRequired{
     "--images", "--labels", "--det", "--rec", "--dict",
 };
@@ -168,8 +174,9 @@ constexpr std::array<std::string_view, 5> kRunOptional{
 };
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 3> kBenchOptional{"--labels", "--script", "--audio"};
+constexpr std::array<std::string_view, 1> kEvalRequired{"--runs"};
 
-constexpr std::array<DevCommand, 3> kCommands{{
+constexpr std::array<DevCommand, 4> kCommands{{
     {
         .name = "ocr",
         .usage = "democued dev ocr --images <dir> --labels <dir> --det <onnx> --rec <onnx> "
@@ -194,6 +201,13 @@ constexpr std::array<DevCommand, 3> kCommands{{
         .required = kBenchRequired,
         .optional = kBenchOptional,
         .run = run_bench,
+    },
+    {
+        .name = "eval",
+        .usage = "democued dev eval --runs <tsv of labels.json<TAB>report.json>",
+        .required = kEvalRequired,
+        .optional = {},
+        .run = run_eval,
     },
 }};  // NOLINT(readability-trailing-comma): the outer braces are std::array's own aggregate
 
