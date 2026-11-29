@@ -1,0 +1,329 @@
+#include "democue/compare/align.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "democue/compare/normalize.h"
+#include "democue/speech.h"
+#include "hangul.h"
+
+namespace democue::compare {
+namespace {
+
+// Costs are in thirds of an edit so a syllable substitution can cost one per differing jamo
+// (onset, nucleus, coda) and stay integral; an insertion or deletion is a whole edit.
+constexpr int kIndelCost = 3;
+
+using Owner = std::optional<std::uint32_t>;
+
+// The heard stream: every word of the finals in time order and the utterance it came from.
+struct Heard {
+  std::vector<std::string> texts;
+  std::vector<const Word*> words;
+  std::vector<std::size_t> utterance;
+};
+
+Heard flatten(std::span<const Utterance> finals) {
+  Heard heard;
+  std::size_t u = 0;
+  for (const Utterance& utterance : finals) {
+    for (const Word& w : utterance.words) {
+      heard.texts.push_back(w.text);
+      heard.words.push_back(&w);
+      heard.utterance.push_back(u);
+    }
+    ++u;
+  }
+  return heard;
+}
+
+// Digits and Latin letters never partially match: "12" and "21" are different numbers.
+int substitution_cost(char32_t a, char32_t b) {
+  if (a == b) {
+    return 0;
+  }
+  if (!is_syllable(a) || !is_syllable(b)) {
+    return kIndelCost;
+  }
+  const Jamo x = decompose(a);
+  const Jamo y = decompose(b);
+  return static_cast<int>(x.lead != y.lead) + static_cast<int>(x.vowel != y.vowel) +
+         static_cast<int>(x.tail != y.tail);
+}
+
+enum class Step : std::uint8_t { kDiagonal, kDelete, kInsert };
+
+// Ties prefer the diagonal, so equal-cost alignments pair chars instead of splitting them.
+Step cheapest(int diagonal, int deletion, int insertion) {
+  if (diagonal <= deletion && diagonal <= insertion) {
+    return Step::kDiagonal;
+  }
+  return deletion <= insertion ? Step::kDelete : Step::kInsert;
+}
+
+// Edit-distance alignment, global over the script and fitting over the heard stream: heard
+// utterances before and after the script cost nothing, so neighbouring sentences in the window are
+// skipped. Plain local alignment (design.md 7.2 wording) would also drop a missing script head or
+// tail. The heard stream may only be cut at utterance boundaries (cuts[j]: before heard char j);
+// cutting anywhere lets the script end early on a cheap substitution ("정리해요" against
+// "깔끔하게") and leave the real match in the free tail. Returns, per heard char, the script char
+// it is aligned with.
+std::vector<std::optional<std::size_t>> align_chars(std::u32string_view script,
+                                                    std::u32string_view heard,
+                                                    const std::vector<bool>& cuts) {
+  const std::size_t n = script.size();
+  const std::size_t m = heard.size();
+  const std::size_t width = m + 1;
+  std::vector<int> cost((n + 1) * width, 0);
+  std::vector<Step> step((n + 1) * width, Step::kInsert);
+  for (std::size_t j = 1; j <= m; ++j) {
+    cost.at(j) = cuts.at(j) ? 0 : cost.at(j - 1) + kIndelCost;
+  }
+  for (std::size_t i = 1; i <= n; ++i) {
+    cost.at(i * width) = static_cast<int>(i) * kIndelCost;
+    step.at(i * width) = Step::kDelete;
+    for (std::size_t j = 1; j <= m; ++j) {
+      const int diagonal =
+          cost.at(((i - 1) * width) + j - 1) + substitution_cost(script.at(i - 1), heard.at(j - 1));
+      const int deletion = cost.at(((i - 1) * width) + j) + kIndelCost;
+      const int insertion = cost.at((i * width) + j - 1) + kIndelCost;
+      cost.at((i * width) + j) = std::min({diagonal, deletion, insertion});
+      step.at((i * width) + j) = cheapest(diagonal, deletion, insertion);
+    }
+  }
+  std::size_t j = 0;
+  for (std::size_t end = 1; end <= m; ++end) {
+    if (cuts.at(end) && cost.at((n * width) + end) < cost.at((n * width) + j)) {
+      j = end;
+    }
+  }
+  std::vector<std::optional<std::size_t>> pair(m);
+  for (std::size_t i = n; i > 0;) {
+    const Step s = step.at((i * width) + j);
+    if (s == Step::kDiagonal) {
+      pair.at(j - 1) = i - 1;
+    }
+    i -= s == Step::kInsert ? 0 : 1;
+    j -= s == Step::kDelete ? 0 : 1;
+  }
+  return pair;
+}
+
+// Which script word each heard char belongs to. A heard word that the alignment covers only in
+// part ("추천해줘요" against "추천해 줘요", or an extra syllable) still belongs to the script
+// words it overlaps: its unaligned chars take the owner of the nearest aligned char in that word.
+std::vector<Owner> heard_owners(const NormText& script, const NormText& heard, const Heard& words) {
+  std::vector<bool> cuts(heard.chars.size() + 1, true);
+  for (std::size_t k = 1; k < heard.chars.size(); ++k) {
+    cuts.at(k) = words.utterance.at(heard.src.at(k - 1)) != words.utterance.at(heard.src.at(k));
+  }
+  const std::vector<std::optional<std::size_t>> pair = align_chars(script.chars, heard.chars, cuts);
+  std::vector<Owner> owner(pair.size());
+  for (std::size_t k = 0; k < pair.size(); ++k) {
+    if (const std::optional<std::size_t> p = pair.at(k)) {
+      owner.at(k) = script.src.at(*p);
+    }
+  }
+  for (std::size_t k = 1; k < owner.size(); ++k) {
+    if (!owner.at(k) && heard.src.at(k) == heard.src.at(k - 1)) {
+      owner.at(k) = owner.at(k - 1);
+    }
+  }
+  for (std::size_t k = owner.size(); k-- > 1;) {
+    if (!owner.at(k - 1) && heard.src.at(k - 1) == heard.src.at(k)) {
+      owner.at(k - 1) = owner.at(k);
+    }
+  }
+  return owner;
+}
+
+std::u32string jamo_of(std::u32string_view chars) {
+  std::u32string out;
+  for (const char32_t c : chars) {
+    if (!is_syllable(c)) {
+      out += c;
+      continue;
+    }
+    const Jamo j = decompose(c);
+    out += kLeadFirst + static_cast<char32_t>(j.lead);
+    out += kVowelFirst + static_cast<char32_t>(j.vowel);
+    if (j.tail != 0) {
+      out += kTailBase + static_cast<char32_t>(j.tail);
+    }
+  }
+  return out;
+}
+
+std::size_t levenshtein(std::u32string_view a, std::u32string_view b) {
+  std::vector<std::size_t> row(b.size() + 1);
+  for (std::size_t j = 0; j < row.size(); ++j) {
+    row.at(j) = j;
+  }
+  for (std::size_t i = 1; i <= a.size(); ++i) {
+    std::size_t diagonal = row.at(0);
+    row.at(0) = i;
+    for (std::size_t j = 1; j <= b.size(); ++j) {
+      const std::size_t above = row.at(j);
+      row.at(j) = std::min({
+          above + 1,
+          row.at(j - 1) + 1,
+          diagonal + static_cast<std::size_t>(a.at(i - 1) != b.at(j - 1)),
+      });
+      diagonal = above;
+    }
+  }
+  return row.back();
+}
+
+// design.md 7.1: sim(a, b) = 1 - lev_jamo(a, b) / max_len.
+double jamo_similarity(std::u32string_view a, std::u32string_view b) {
+  const std::u32string x = jamo_of(a);
+  const std::u32string y = jamo_of(b);
+  const std::size_t longest = std::max(x.size(), y.size());
+  return longest == 0
+             ? 1.0
+             : 1.0 - (static_cast<double>(levenshtein(x, y)) / static_cast<double>(longest));
+}
+
+std::vector<std::u32string> digit_runs(std::u32string_view chars) {
+  std::vector<std::u32string> runs;
+  bool in_run = false;
+  for (const char32_t c : chars) {
+    const bool digit = c >= U'0' && c <= U'9';
+    if (digit && !in_run) {
+      runs.emplace_back();
+    }
+    if (digit) {
+      runs.back() += c;
+    }
+    in_run = digit;
+  }
+  return runs;
+}
+
+// The heard side of one script word.
+struct Span {
+  std::u32string chars;
+  std::vector<std::uint32_t> words;  // heard word indices, in order
+  std::optional<std::size_t> first_char;
+};
+
+struct Layout {
+  std::vector<Span> spans;    // per script word
+  std::vector<bool> aligned;  // per heard word: owns at least one aligned char
+};
+
+Layout make_layout(const NormText& script, const NormText& heard, std::size_t script_words,
+                   const Heard& words) {
+  const std::vector<Owner> owner = heard_owners(script, heard, words);
+  Layout out{
+      .spans = std::vector<Span>(script_words),
+      .aligned = std::vector<bool>(words.texts.size()),
+  };
+  for (std::size_t k = 0; k < owner.size(); ++k) {
+    const Owner o = owner.at(k);
+    if (!o) {
+      continue;
+    }
+    Span& span = out.spans.at(*o);
+    const std::uint32_t h = heard.src.at(k);
+    span.chars += heard.chars.at(k);
+    if (span.words.empty() || span.words.back() != h) {
+      span.words.push_back(h);
+    }
+    span.first_char = span.first_char.value_or(k);
+    out.aligned.at(h) = true;
+  }
+  return out;
+}
+
+std::string join_heard(const Heard& heard, std::span<const std::uint32_t> words) {
+  std::string out;
+  for (const std::uint32_t h : words) {
+    out += out.empty() ? "" : " ";
+    out += heard.texts.at(h);
+  }
+  return out;
+}
+
+// Digits must agree exactly: "12킬로미터예요" vs "21킬로미터예요" has jamo similarity 0.87.
+WordDiff script_row(const std::string& intended, std::u32string_view intended_chars,
+                    const Span& span, const Heard& heard, double word_match_sim) {
+  if (span.words.empty()) {
+    return {
+        .kind = DiffKind::kMissing,
+        .intended = intended,
+        .heard = {},
+        .t_ms = 0,
+        .similarity = 0,
+    };
+  }
+  const double sim = jamo_similarity(intended_chars, span.chars);
+  const bool match = sim >= word_match_sim && digit_runs(intended_chars) == digit_runs(span.chars);
+  return {
+      .kind = match ? DiffKind::kMatch : DiffKind::kSubstituted,
+      .intended = intended,
+      .heard = join_heard(heard, span.words),
+      .t_ms = heard.words.at(span.words.front())->t_start_ms,
+      .similarity = static_cast<float>(sim),
+  };
+}
+
+}  // namespace
+
+ScriptAlignment align_script(std::string_view script_text, std::span<const Utterance> finals,
+                             const AlignThresholds& thresholds) {
+  const std::vector<std::string> script_words = split_words(script_text);
+  const NormText script = normalize(script_words);
+  const Heard heard = flatten(finals);
+  const NormText heard_norm = normalize(heard.texts);
+  const Layout layout = make_layout(script, heard_norm, script_words.size(), heard);
+
+  std::vector<std::u32string> script_chars(script_words.size());
+  for (std::size_t k = 0; k < script.chars.size(); ++k) {
+    script_chars.at(script.src.at(k)) += script.chars.at(k);
+  }
+  ScriptAlignment out;
+  const auto first = std::ranges::find(layout.aligned, true);
+  if (first != layout.aligned.end()) {
+    const auto last = std::ranges::find(layout.aligned.rbegin(), layout.aligned.rend(), true);
+    out.actual_start_ms = heard.words.at(first - layout.aligned.begin())->t_start_ms;
+    out.actual_end_ms = heard.words.at(layout.aligned.rend() - last - 1)->t_end_ms;
+  }
+  std::int64_t heard_end_ms = out.actual_start_ms.value_or(0);
+  for (std::size_t w = 0; w < script_words.size(); ++w) {
+    if (script_chars.at(w).empty()) {
+      continue;  // punctuation only, or digits merged into the previous word ("2만 5천")
+    }
+    const Span& span = layout.spans.at(w);
+    WordDiff row =
+        script_row(script_words.at(w), script_chars.at(w), span, heard, thresholds.word_match_sim);
+    if (row.kind == DiffKind::kMissing) {
+      row.t_ms = heard_end_ms;
+    } else {
+      heard_end_ms = heard.words.at(span.words.back())->t_end_ms;
+    }
+    out.diffs.push_back(std::move(row));
+  }
+  const auto count = [&](DiffKind kind) {
+    return static_cast<int>(std::ranges::count(out.diffs, kind, &WordDiff::kind));
+  };
+  out.matched = count(DiffKind::kMatch);
+  out.substituted = count(DiffKind::kSubstituted);
+  out.missing = count(DiffKind::kMissing);
+  const int words = out.matched + out.substituted + out.missing;
+  if (words > 0) {
+    out.wer = static_cast<double>(out.substituted + out.missing + out.inserted) / words;
+    out.coverage = static_cast<double>(out.matched) / words;
+  }
+  return out;
+}
+
+}  // namespace democue::compare
