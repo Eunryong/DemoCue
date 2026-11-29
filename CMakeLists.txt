@@ -18,6 +18,7 @@ find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc imgcodecs videoio)
 find_package(onnxruntime CONFIG REQUIRED)
 find_package(FFMPEG REQUIRED)
 find_package(whisper CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 
 add_subdirectory(compare)
 add_subdirectory(engine)

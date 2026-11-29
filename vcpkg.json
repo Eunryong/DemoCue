@@ -12,6 +12,7 @@
       ]
     },
     "gtest",
+    "nlohmann-json",
     "onnxruntime",
     {
       "name": "opencv4",
@@ -27,6 +28,13 @@
       "features": [
         "metal"
       ]
+    }
+  ],
+  "overrides": [
+    {
+      "name": "nlohmann-json",
+      "version": "3.12.0",
+      "port-version": 2
     }
   ],
   "vcpkg-configuration": {
