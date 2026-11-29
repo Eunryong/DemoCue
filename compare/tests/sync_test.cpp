@@ -1,0 +1,95 @@
+#include "sync.h"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "democue/compare/normalize.h"
+#include "democue/compare/report.h"
+#include "democue/compare/snapshot.h"
+#include "democue/speech.h"
+#include "terms.h"
+
+namespace democue::compare {
+namespace {
+
+constexpr std::int64_t kWordMs = 400;
+constexpr int kWidth = 1920;
+constexpr int kHeight = 1080;
+constexpr int kColumnWidth = 300;
+constexpr int kRowHeight = 40;
+
+Scene ready(std::int64_t id, std::int64_t t0, std::int64_t t1, std::vector<std::string> texts) {
+  OcrResult ocr{.image_w = kWidth, .image_h = kHeight, .blocks = {}};
+  int y = 0;
+  for (std::string& text : texts) {
+    ocr.blocks.push_back({
+        .text = std::move(text),
+        .confidence = 1,
+        .box = {.x = 0, .y = y, .w = kColumnWidth, .h = kRowHeight},
+    });
+    y += 2 * kRowHeight;
+  }
+  return {.scene_id = id, .t_start_ms = t0, .t_end_ms = t1, .ocr = std::move(ocr)};
+}
+
+// Comparison 2 of `text` heard from `start` over `scenes`.
+SyncScore score(const std::vector<Scene>& scenes, std::int64_t start, const std::string& text) {
+  const Screens screens = read_screens(scenes);
+  std::vector<Word> words;
+  std::int64_t t = start;
+  for (const std::string& w : split_words(text)) {
+    words.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1});
+    t += kWordMs;
+  }
+  UnitTerms unit{.terms = content_terms(words), .rows = {}};
+  std::vector<std::u32string> norms;
+  for (const Term& term : unit.terms) {
+    unit.rows.push_back(norms.size());
+    norms.push_back(term.norm);
+  }
+  const MatchTable table = build_match_table(norms, screens, kThresholds);
+  return std::get<SyncScore>(score_unit(unit, start, t, table, screens, kThresholds));
+}
+
+MatchedBlock match_of(const TermEvidence& term) {
+  EXPECT_TRUE(term.match.has_value()) << term.term;
+  return term.match.value_or(MatchedBlock{});
+}
+
+TEST(SyncTest, NothingOnTheScreenMatchesTheArrivalNarration) {
+  const SyncScore sync =
+      score({ready(0, 0, 8000, {"정차 중", "잠깐 멈췄어요", "아직 미정", "가는 길"})}, 1000,
+            "도착 후에는 점수만 남기지 않습니다");
+  EXPECT_EQ(sync.score, 0.0);
+  EXPECT_FALSE(sync.ok);
+  ASSERT_EQ(sync.terms.size(), 3U);
+  for (const TermEvidence& term : sync.terms) {
+    EXPECT_FALSE(term.match.has_value()) << term.term;
+  }
+}
+
+TEST(SyncTest, OneSyllableOcrSlipStillMatches) {
+  const SyncScore sync = score({ready(0, 0, 8000, {"급가송 감지 안내"})}, 1000, "급가속 감지");
+  EXPECT_TRUE(sync.ok);
+  ASSERT_FALSE(sync.terms.empty());
+  EXPECT_EQ(match_of(sync.terms.front()).ocr_text, "급가송 감지 안내");
+}
+
+// Each term is checked against the screen visible when it was heard: speech that runs on after
+// its screen was replaced loses the late terms.
+TEST(SyncTest, TermsHeardAfterTheirScreenChangedDoNotMatch) {
+  // 거리 is heard at 3000 ms, more than the 1 s tolerance after its screen left at 1500 ms.
+  const SyncScore sync =
+      score({ready(0, 0, 1500, {"서울숲 배터리 충전 거리"}), ready(1, 1500, 9000, {"설정"})}, 1000,
+            "서울숲 배터리 시간 상태 충전 거리");
+  ASSERT_EQ(sync.terms.size(), 6U);
+  EXPECT_TRUE(sync.terms.front().match.has_value());
+  EXPECT_FALSE(sync.terms.back().match.has_value());
+}
+
+}  // namespace
+}  // namespace democue::compare
