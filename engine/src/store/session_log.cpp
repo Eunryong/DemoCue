@@ -8,6 +8,7 @@
 #include <format>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
 #include "democue/session_clock.h"
+#include "democue/speech.h"
 #include "democue/vision.h"
 
 namespace democue {
@@ -136,6 +138,29 @@ std::string json(const OcrDropped& d) {
       name(d.reason));
 }
 
+std::string json_or_null(const std::optional<std::int64_t>& value) {
+  return value ? std::to_string(*value) : "null";
+}
+
+std::string json(const Utterance& u) {
+  std::string words;
+  for (const Word& w : u.words) {
+    words += std::format(R"({}{{"text":{},"t_start_ms":{},"t_end_ms":{},"prob":{:.3f}}})",
+                         words.empty() ? "" : ",", json_string(w.text), w.t_start_ms, w.t_end_ms,
+                         w.prob);
+  }
+  const std::optional<std::int64_t> latency =
+      u.final ? u.final->asr_latency_ms : std::optional<std::int64_t>();
+  const std::optional<std::int64_t> decode =
+      u.final ? std::optional(u.final->decode_ms) : std::optional<std::int64_t>();
+  return std::format(
+      R"({{"event":"utterance","utterance_id":{},"status":"{}","t_start_ms":{},"t_end_ms":{},)"
+      R"("text":{},"words":[{}],"avg_prob":{:.3f},"degraded":{},"asr_latency_ms":{},)"
+      R"("decode_ms":{}}})",
+      u.utterance_id, u.final ? "final" : "partial", u.t_start_ms, u.t_end_ms, json_string(u.text),
+      words, u.avg_prob, u.degraded, json_or_null(latency), json_or_null(decode));
+}
+
 std::ofstream open_for_writing(const fs::path& file) {
   std::ofstream out(file);
   if (!out) {
@@ -161,8 +186,11 @@ SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics)
   }
   metrics_file_ = open_for_writing(dir / "metrics.jsonl");
   scenes_file_ = open_for_writing(dir / "scenes.jsonl");
+  utterances_file_ = open_for_writing(dir / "utterances.jsonl");
   pending_.reserve(kSessionLogCapacity);
   writing_.reserve(kSessionLogCapacity);
+  pending_utterances_.reserve(kSessionLogCapacity);
+  writing_utterances_.reserve(kSessionLogCapacity);
 }
 
 void SessionLog::queue(Event event, bool may_wait) {
@@ -188,6 +216,28 @@ void SessionLog::record(const SceneEvent& event) {
 void SessionLog::record(OcrReady result) { queue(std::move(result), true); }
 
 void SessionLog::record(const OcrDropped& drop) { queue(drop, false); }
+void SessionLog::record(const Utterance& utterance) {
+  const std::scoped_lock lock(utterances_mutex_);
+  if (pending_utterances_.size() == kSessionLogCapacity) {
+    metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+  pending_utterances_.push_back(utterance);
+}
+
+void SessionLog::write_utterances() {
+  {
+    const std::scoped_lock lock(utterances_mutex_);
+    pending_utterances_.swap(writing_utterances_);
+  }
+  for (const Utterance& u : writing_utterances_) {
+    utterances_file_ << json(u) << '\n';
+    ++(u.final ? finals_written_ : partials_written_);
+  }
+  writing_utterances_.clear();
+  utterances_file_.flush();
+  check(utterances_file_, dir_ / "utterances.jsonl");
+}
 
 void SessionLog::write_events() {
   {
@@ -205,6 +255,7 @@ void SessionLog::write_events() {
 void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
                                std::size_t ocr_queue_depth) {
   write_events();
+  write_utterances();
   const double seconds = std::chrono::duration<double>(now - last_time_).count();
   const std::uint64_t in = metrics_.frames_in.load(std::memory_order_relaxed);
   const std::uint64_t processed = metrics_.frames_processed.load(std::memory_order_relaxed);
@@ -245,13 +296,13 @@ void SessionLog::write_summary(SessionTime now) const {
   out << std::format(
       R"({{"duration_ms":{},"counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
       R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{},)"
-      R"("audio_dropped_samples":{}}},)"
+      R"("audio_dropped_samples":{},"utterances_final":{},"utterances_partial":{}}},)"
       R"("latency_ms":{{"vision":{},"decode_late":{},"audio_late":{}}}}})"
       "\n",
       to_ms(now), metrics_.frames_in.load(), metrics_.frames_processed.load(),
       metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
       metrics_.ocr_dropped_queue_full.load(), metrics_.ocr_dropped_superseded.load(),
-      metrics_.audio_dropped_samples.load(),
+      metrics_.audio_dropped_samples.load(), finals_written_, partials_written_,
       json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
       json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})),
       json(latency_stats(metrics_.audio_late.counts(), LatencyCounts{})));

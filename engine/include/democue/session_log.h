@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -10,6 +11,7 @@
 #include "democue/metrics.h"
 #include "democue/ocr_worker.h"
 #include "democue/session_clock.h"
+#include "democue/speech.h"
 #include "democue/vision.h"
 
 namespace democue {
@@ -18,8 +20,9 @@ namespace democue {
 inline constexpr std::size_t kSessionLogCapacity = 4096;
 
 // The session log directory (design.md 9.5): metrics.jsonl once a second, scenes.jsonl per scene
-// and OCR event and summary.json at the end. T2 and T3 only queue events; the metrics thread
-// writes everything, so disk I/O stays off the processing threads (design.md 4.1 T6, T7).
+// event and OCR event, utterances.jsonl per partial or final utterance and summary.json at the
+// end. T2, T3 and T5 only queue records; the metrics thread writes everything, so disk I/O stays
+// off the processing threads (design.md 4.1 T6, T7).
 class SessionLog {
  public:
   // Creates `dir` and opens the log files. Throws std::runtime_error if they cannot be written.
@@ -33,12 +36,16 @@ class SessionLog {
   void record(OcrReady result);
   void record(const OcrDropped& drop);
 
+  // Queues an utterance for utterances.jsonl. It has its own queue, so T5 never contends with T2.
+  // When the queue is full the utterance is dropped and counted in metrics.log_dropped.
+  void record(const Utterance& utterance);
+
   // Writes the queued events and one metrics.jsonl line for the time since the previous line.
   // Throws std::runtime_error on a write failure.
   void write_metrics(SessionTime now, std::size_t frame_queue_depth, std::size_t ocr_queue_depth);
 
   // Writes summary.json: totals and whole-session latency, the fields of the design.md 8.3 `stop`
-  // response that stages 2 and 3 have. Throws std::runtime_error on a write failure.
+  // response that stages 2 to 4 have. Throws std::runtime_error on a write failure.
   void write_summary(SessionTime now) const;
 
  private:
@@ -46,15 +53,23 @@ class SessionLog {
 
   void queue(Event event, bool may_wait);
   void write_events();
+  void write_utterances();
 
   std::filesystem::path dir_;
   PipelineMetrics& metrics_;
   std::ofstream metrics_file_;
   std::ofstream scenes_file_;
+  std::ofstream utterances_file_;
   // Guards pending_.
   std::mutex pending_mutex_;
   std::vector<Event> pending_;  // capacity reserved, so record never allocates
   std::vector<Event> writing_;
+  // Guards pending_utterances_.
+  std::mutex utterances_mutex_;
+  std::vector<Utterance> pending_utterances_;
+  std::vector<Utterance> writing_utterances_;
+  std::uint64_t finals_written_ = 0;  // touched only by the writing thread
+  std::uint64_t partials_written_ = 0;
   // Values at the previous metrics line; touched only by the writing thread.
   SessionTime last_time_{0};
   std::uint64_t last_in_ = 0;
