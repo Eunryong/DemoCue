@@ -11,12 +11,14 @@
 #include <variant>
 #include <vector>
 
+#include "consistency.h"
 #include "democue/compare/align.h"
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "democue/speech.h"
 #include "dtw.h"
 #include "heard.h"
+#include "screen.h"
 #include "sync.h"
 #include "terms.h"
 
@@ -137,8 +139,22 @@ std::vector<std::u32string> index_terms(std::vector<UnitTerms>& units) {
   return distinct;
 }
 
-std::vector<ReportItem> problem_items(const Report& report, const Thresholds& thresholds) {
+// A finding is placed at the start of its scene.
+std::vector<ReportItem> problem_items(const Report& report, const Screens& screens,
+                                      const Thresholds& thresholds) {
   std::vector<ReportItem> items;
+  for (std::size_t i = 0; i < report.findings.size(); ++i) {
+    const ConsistencyFinding& finding = report.findings.at(i);
+    const auto scene = std::ranges::find(screens.scenes, finding.scene_id, &Scene::scene_id);
+    assert(scene != screens.scenes.end());
+    items.push_back({
+        .t_ms = scene->t_start_ms,
+        .type = ItemType::kInternalConsistency,
+        .cause = Cause::kContent,
+        .severity = finding.confidence,
+        .index = i,
+    });
+  }
   for (std::size_t i = 0; i < report.checks.size(); ++i) {
     const NarrationCheck& check = report.checks.at(i);
     if (check.cause != Cause::kNone) {
@@ -198,7 +214,10 @@ Report analyze(const Snapshot& snapshot, std::span<const std::string> script,
   for (std::size_t a = 0; a < offsets.size(); ++a) {
     report.checks.at(aligned_check.at(a)).dtw_offset_ms = offsets.at(a);
   }
-  report.items = problem_items(report, thresholds);
+  for (const ScreenText& screen : screens.ready) {
+    std::ranges::move(check_consistency(screen, thresholds), std::back_inserter(report.findings));
+  }
+  report.items = problem_items(report, screens, thresholds);
   return report;
 }
 

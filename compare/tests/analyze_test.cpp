@@ -229,5 +229,51 @@ TEST(AnalyzeTest, ScreenWithoutTextIsNotComparable) {
   EXPECT_TRUE(report.items.empty());
 }
 
+// Requirement example 2 (design.md 1.1): the summary says 급가속 2회 and the event list on the same
+// screen has no 급가속 item. The report places the finding at its scene.
+// A block in a grid of kColumnWidth columns and kRowHeight rows.
+ScreenBlock block_at(std::string text, int column, int row) {
+  return {
+      .text = std::move(text),
+      .confidence = 1,
+      .box =
+          {
+              .x = kColumnX + (column * kColumnWidth),
+              .y = row * kRowHeight,
+              .w = kColumnWidth,
+              .h = kRowHeight,
+          },
+  };
+}
+
+TEST(AnalyzeTest, SummaryCountMissingFromTheEventListIsReported) {
+  constexpr int kListRow = 4;  // the event list starts below the summary row
+  OcrResult ocr{
+      .image_w = kWidth,
+      .image_h = kHeight,
+      .blocks =
+          {
+              block_at("급가속 2회", 0, 1),
+              block_at("급제동 1회", 2, 1),
+              block_at("급제동 · 오후 3:02", 0, kListRow),
+              block_at("과속 경고 · 오후 3:10", 0, kListRow + 2),
+              block_at("과속 경고 · 오후 3:21", 0, kListRow + 4),
+          },
+  };
+  const Snapshot snapshot{
+      .scenes = {{.scene_id = 3, .t_start_ms = 2000, .t_end_ms = 8000, .ocr = std::move(ocr)}},
+      .finals = {},
+  };
+  const Report report = analyze(snapshot, {}, kThresholds);
+  ASSERT_EQ(report.findings.size(), 1U);
+  const auto& mismatch = std::get<CountMismatch>(report.findings.at(0).what);
+  EXPECT_EQ(mismatch.label, "급가속");
+  EXPECT_EQ(mismatch.summary_count, 2);
+  EXPECT_EQ(mismatch.list_items, 0);
+  ASSERT_EQ(report.items.size(), 1U);
+  EXPECT_EQ(report.items.at(0).type, ItemType::kInternalConsistency);
+  EXPECT_EQ(report.items.at(0).t_ms, 2000);
+}
+
 }  // namespace
 }  // namespace democue::compare
