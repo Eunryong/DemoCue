@@ -15,8 +15,11 @@ namespace democue::dev {
 
 void run_dev_analyze(const DevAnalyzeArgs& args) {
   // Checked before the minutes-long pipeline run rather than when the inputs are saved after it.
-  if (args.script && !std::filesystem::is_regular_file(*args.script)) {
-    throw std::runtime_error("cannot read " + args.script->string());
+  if (args.script) {
+    if (!std::filesystem::is_regular_file(*args.script)) {
+      throw std::runtime_error("cannot read " + args.script->string());
+    }
+    static_cast<void>(compare::read_script(*args.script));
   }
   run_dev_run({
       .input = args.video,
@@ -42,9 +45,11 @@ void write_report(const std::filesystem::path& dir, const compare::Thresholds& t
                   bool include_ok) {
   const compare::SessionDir session = compare::read_session_dir(dir);
   const compare::Report report = compare::analyze(session.snapshot, session.script, thresholds);
+  // Built before the file is opened, so a failure leaves an earlier report.json as it was.
+  const std::string text = compare::report_json(session, report, thresholds, include_ok);
   const std::filesystem::path file = dir / "report.json";
   std::ofstream out(file);
-  out << compare::report_json(session, report, thresholds, include_ok) << '\n';
+  out << text << '\n';
   out.close();  // a failure to flush shows only after close
   if (!out) {
     throw std::runtime_error("cannot write " + file.string());

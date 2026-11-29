@@ -181,17 +181,6 @@ std::vector<Utterance> read_finals(const fs::path& file) {
   return finals;
 }
 
-std::vector<std::string> read_script(const fs::path& file) {
-  std::ifstream in = open_for_reading(file);
-  std::vector<std::string> lines;
-  for (std::string line; std::getline(in, line);) {
-    if (line.find_first_not_of(" \t\r") != std::string::npos) {
-      lines.push_back(line);
-    }
-  }
-  return lines;
-}
-
 void read_summary(const fs::path& file, SessionDir& session) {
   const json summary = read_json(file);
   located(file.string(), [&] {
@@ -227,6 +216,23 @@ void write_file(const fs::path& file, const std::string& text) {
 }
 
 }  // namespace
+
+std::vector<std::string> read_script(const fs::path& file) {
+  std::ifstream in = open_for_reading(file);
+  std::vector<std::string> lines;
+  std::size_t number = 0;
+  for (std::string line; std::getline(in, line);) {
+    ++number;
+    // report.json echoes the script, and its JSON writer rejects invalid UTF-8; reject it here,
+    // where the file and line are known.
+    located(std::format("{}:{}", file.string(), number),
+            [&] { static_cast<void>(json(line).dump()); });
+    if (line.find_first_not_of(" \t\r") != std::string::npos) {
+      lines.push_back(line);
+    }
+  }
+  return lines;
+}
 
 SessionDir read_session_dir(const fs::path& dir) {
   SessionDir session;

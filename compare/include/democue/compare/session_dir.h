@@ -36,6 +36,10 @@ struct SessionDir {
 // input.
 SessionDir read_session_dir(const std::filesystem::path& dir);
 
+// The non-blank lines of a script file, one sentence each. Throws std::runtime_error naming the
+// file, and the line for invalid UTF-8.
+std::vector<std::string> read_script(const std::filesystem::path& file);
+
 // Writes analyze.json and copies `script` to script.txt in `dir`. Throws on a write failure.
 void write_analyze_inputs(const std::filesystem::path& dir, const AnalyzeInput& input,
                           const std::optional<std::filesystem::path>& script);

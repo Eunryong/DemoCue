@@ -173,6 +173,13 @@ TEST(SessionDirTest, MalformedLineIsNamedByFileAndLine) {
   EXPECT_NE(read_error(session.path()).find("scenes.jsonl:2:"), std::string::npos);
 }
 
+// A script saved as EUC-KR ("한글") cannot go into report.json; say so naming the file and line.
+TEST(SessionDirTest, NonUtf8ScriptLineIsNamedByFileAndLine) {
+  const SessionCopy session;
+  session.write("script.txt", "ok\n\xC7\xD1\xB1\xDB\n");
+  EXPECT_NE(read_error(session.path()).find("script.txt:2:"), std::string::npos);
+}
+
 TEST(SessionDirTest, OcrForAnUnknownSceneIsMalformed) {
   const SessionCopy session;
   session.write("scenes.jsonl",
