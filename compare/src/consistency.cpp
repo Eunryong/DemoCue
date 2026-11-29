@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -280,8 +282,11 @@ bool is_item(const Context& c, const Quantity& q) {
   return std::ranges::any_of(q.blocks, [&](std::size_t k) { return c.in_item.at(k); });
 }
 
+// The value is OCR digits read by strtod, of any length ("총 99999999999건"): only a whole number
+// an int holds is a count.
 bool is_summary_count(const Context& c, const Quantity& q) {
-  return q.unit->counts && !is_item(c, q);
+  return q.unit->counts && !is_item(c, q) && q.value == std::floor(q.value) &&
+         q.value <= std::numeric_limits<int>::max();
 }
 
 ConsistencyFinding make_finding(const Context& c,

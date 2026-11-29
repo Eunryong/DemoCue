@@ -124,6 +124,13 @@ TEST(ConsistencyTest, SummaryNextToAnUnrelatedListIsSilent) {
   EXPECT_TRUE(check(blocks).empty());
 }
 
+TEST(ConsistencyTest, SummaryCountTooLargeForACountIsSilent) {
+  // OCR digits can be any length; an int cannot hold this count.
+  std::vector<ScreenBlock> blocks{block("급가속 99999999999회", kSummaryBox)};
+  add_event_list(blocks, {"급가속", "급제동", "급가속"});
+  EXPECT_TRUE(check(blocks).empty());
+}
+
 TEST(ConsistencyTest, TruncatedListHalvesConfidence) {
   // The next row would start below the frame: the list may scroll (design.md 7.8 step 3).
   const float summary_confidence = 0.9F;
