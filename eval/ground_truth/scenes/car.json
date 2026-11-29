@@ -1,0 +1,13 @@
+{"transitions": [
+  {"kind":"gradual","start_ms":6339,"end_ms":6839},
+  {"kind":"gradual","start_ms":12557,"end_ms":13057},
+  {"kind":"gradual","start_ms":18755,"end_ms":19255},
+  {"kind":"gradual","start_ms":24826,"end_ms":25326},
+  {"kind":"gradual","start_ms":30512,"end_ms":31012},
+  {"kind":"gradual","start_ms":36535,"end_ms":37035},
+  {"kind":"gradual","start_ms":42422,"end_ms":42922},
+  {"kind":"gradual","start_ms":48609,"end_ms":49109},
+  {"kind":"gradual","start_ms":54564,"end_ms":55064}
+], "unlabeled": [
+
+]}
