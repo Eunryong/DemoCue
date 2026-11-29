@@ -185,13 +185,16 @@ NormText normalize(std::span<const std::string> words) {
   return out;
 }
 
-std::string normalize_text(std::string_view text) {
-  const std::vector<std::string> words = split_words(text);
+std::string to_utf8(std::u32string_view chars) {
   std::string out;
-  for (const char32_t c : normalize(words).chars) {
+  for (const char32_t c : chars) {
     append_utf8(out, c);
   }
   return out;
+}
+
+std::string normalize_text(std::string_view text) {
+  return to_utf8(normalize(split_words(text)).chars);
 }
 
 std::vector<std::string> split_words(std::string_view text) {

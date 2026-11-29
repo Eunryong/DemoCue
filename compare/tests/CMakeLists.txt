@@ -5,7 +5,8 @@ add_executable(democue_compare_tests
   normalize_test.cpp
   numbers_test.cpp
   align_test.cpp
-  screen_test.cpp)
+  screen_test.cpp
+  terms_test.cpp)
 # The heuristics behind analyze() (subtitles, terms, lists) are tested directly through the
 # private headers; no other target can include compare/src.
 target_include_directories(democue_compare_tests PRIVATE ../src)
