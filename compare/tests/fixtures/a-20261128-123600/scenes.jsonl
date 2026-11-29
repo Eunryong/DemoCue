@@ -1,0 +1,7 @@
+{"event":"scene_start","scene_id":0,"t_ms":0,"transition":"start","transition_score":{"diff_ratio":0.0000,"window_diff_ratio":0.0000}}
+{"event":"scene_stable","scene_id":0,"t_ms":330,"keyframe":{"t_ms":99,"sharpness":12.5}}
+{"event":"scene_start","scene_id":1,"t_ms":4000,"transition":"cut","transition_score":{"diff_ratio":0.4100,"window_diff_ratio":0.4100}}
+{"event":"scene_ocr","scene_id":0,"ocr_status":"ready","t_ms":4100,"keyframe_t_ms":99,"image":[1280,720],"detect_ms":90,"recognize_ms":240,"blocks":[{"text":"도착 \"5분\"","confidence":0.981,"box":[[10.5,20],[110,20],[110,44.2],[10.5,44.2]]},{"text":"자막 한 줄","confidence":0.900,"box":[[540,650],[740,650],[740,690],[540,690]]}]}
+{"event":"scene_stable","scene_id":1,"t_ms":4330,"keyframe":{"t_ms":4100,"sharpness":9.0}}
+{"event":"scene_ocr","scene_id":1,"ocr_status":"dropped","reason":"superseded"}
+{"event":"scene_start","scene_id":2,"t_ms":5200,"transition":"gradual","transition_score":{"diff_ratio":0.0040,"window_diff_ratio":0.0310}}

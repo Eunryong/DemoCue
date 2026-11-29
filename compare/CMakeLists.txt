@@ -13,4 +13,10 @@ target_include_directories(democue_compare PUBLIC include)
 target_link_libraries(democue_compare PUBLIC democue_speech)
 target_compile_options(democue_compare PRIVATE ${DEMOCUE_WARNINGS})
 
+# Reads a session log directory and writes report.json. The file I/O and JSON stay out of
+# democue_compare, which remains pure (CONTRIBUTING.md 4).
+add_library(democue_report STATIC src/session_dir.cpp)
+target_link_libraries(democue_report PUBLIC democue_compare PRIVATE nlohmann_json::nlohmann_json)
+target_compile_options(democue_report PRIVATE ${DEMOCUE_WARNINGS})
+
 add_subdirectory(tests)
