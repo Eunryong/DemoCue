@@ -1,7 +1,9 @@
 add_library(democue_compare STATIC
   src/normalize.cpp
   src/numbers.cpp
-  src/align.cpp)
+  src/align.cpp
+  src/jamo.cpp
+  src/screen.cpp)
 target_include_directories(democue_compare PUBLIC include)
 target_link_libraries(democue_compare PUBLIC democue_speech)
 target_compile_options(democue_compare PRIVATE ${DEMOCUE_WARNINGS})

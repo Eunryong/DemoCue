@@ -4,7 +4,11 @@ include(GoogleTest)
 add_executable(democue_compare_tests
   normalize_test.cpp
   numbers_test.cpp
-  align_test.cpp)
+  align_test.cpp
+  screen_test.cpp)
+# The heuristics behind analyze() (subtitles, terms, lists) are tested directly through the
+# private headers; no other target can include compare/src.
+target_include_directories(democue_compare_tests PRIVATE ../src)
 target_link_libraries(democue_compare_tests PRIVATE democue_compare GTest::gtest_main)
 target_compile_options(democue_compare_tests PRIVATE ${DEMOCUE_WARNINGS})
 

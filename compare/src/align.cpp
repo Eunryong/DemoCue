@@ -14,6 +14,7 @@
 #include "democue/compare/normalize.h"
 #include "democue/speech.h"
 #include "hangul.h"
+#include "jamo.h"
 
 namespace democue::compare {
 namespace {
@@ -160,54 +161,6 @@ std::vector<Owner> heard_owners(const NormText& script, const NormText& heard, c
     }
   }
   return owner;
-}
-
-std::u32string jamo_of(std::u32string_view chars) {
-  std::u32string out;
-  for (const char32_t c : chars) {
-    if (!is_syllable(c)) {
-      out += c;
-      continue;
-    }
-    const Jamo j = decompose(c);
-    out += kLeadFirst + static_cast<char32_t>(j.lead);
-    out += kVowelFirst + static_cast<char32_t>(j.vowel);
-    if (j.tail != 0) {
-      out += kTailBase + static_cast<char32_t>(j.tail);
-    }
-  }
-  return out;
-}
-
-std::size_t levenshtein(std::u32string_view a, std::u32string_view b) {
-  std::vector<std::size_t> row(b.size() + 1);
-  for (std::size_t j = 0; j < row.size(); ++j) {
-    row.at(j) = j;
-  }
-  for (std::size_t i = 1; i <= a.size(); ++i) {
-    std::size_t diagonal = row.at(0);
-    row.at(0) = i;
-    for (std::size_t j = 1; j <= b.size(); ++j) {
-      const std::size_t above = row.at(j);
-      row.at(j) = std::min({
-          above + 1,
-          row.at(j - 1) + 1,
-          diagonal + static_cast<std::size_t>(a.at(i - 1) != b.at(j - 1)),
-      });
-      diagonal = above;
-    }
-  }
-  return row.back();
-}
-
-// design.md 7.1: sim(a, b) = 1 - lev_jamo(a, b) / max_len.
-double jamo_similarity(std::u32string_view a, std::u32string_view b) {
-  const std::u32string x = jamo_of(a);
-  const std::u32string y = jamo_of(b);
-  const std::size_t longest = std::max(x.size(), y.size());
-  return longest == 0
-             ? 1.0
-             : 1.0 - (static_cast<double>(levenshtein(x, y)) / static_cast<double>(longest));
 }
 
 std::vector<std::u32string> digit_runs(std::u32string_view chars) {
