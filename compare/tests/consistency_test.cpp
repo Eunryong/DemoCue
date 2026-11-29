@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -20,8 +21,34 @@ constexpr int kWidth = 1920;
 constexpr int kHeight = 1080;
 constexpr std::int64_t kScene = 7;
 
+// The event list of car E4 shot 01: a time column at x 696, the event type at x 845, rows 81 px
+// apart.
+constexpr Box kTimeCell{.x = 696, .y = 0, .w = 91, .h = 23};
+constexpr Box kEventCell{.x = 845, .y = -1, .w = 61, .h = 26};
+constexpr int kRowPitch = 81;
+constexpr int kFirstRow = 313;
+
+// Summary blocks of the same screen, left of the list.
+constexpr Box kSummaryBox{.x = 114, .y = 608, .w = 83, .h = 23};
+constexpr Box kSecondSummaryBox{.x = 239, .y = 608, .w = 82, .h = 23};
+
 ScreenBlock block(std::string text, Box box, float confidence = 1) {
   return {.text = std::move(text), .confidence = confidence, .box = box};
+}
+
+Box at_row(Box cell, int y) {
+  cell.y += y;
+  return cell;
+}
+
+void add_event_list(std::vector<ScreenBlock>& blocks, const std::vector<std::string>& events,
+                    int top = kFirstRow) {
+  int y = top;
+  for (const std::string& name : events) {
+    blocks.push_back(block("오후03:03", at_row(kTimeCell, y)));
+    blocks.push_back(block(name, at_row(kEventCell, y)));
+    y += kRowPitch;
+  }
 }
 
 std::vector<ConsistencyFinding> check(std::vector<ScreenBlock> blocks) {
@@ -36,6 +63,81 @@ std::vector<std::size_t> evidence_blocks(const ConsistencyFinding& finding) {
     out.push_back(e.block);
   }
   return out;
+}
+
+bool cites(const ConsistencyFinding& finding, std::size_t block) {
+  const std::vector<std::size_t> blocks = evidence_blocks(finding);
+  return std::ranges::find(blocks, block) != blocks.end();
+}
+
+// design.md 1.1 problem 2: the summary says 급가속 2회, the event list has no 급가속 item.
+TEST(ConsistencyTest, SummaryCountWithNoMatchingListItem) {
+  std::vector<ScreenBlock> blocks{
+      block("급가속 2회", kSummaryBox),
+      block("급제동 1회", kSecondSummaryBox),
+  };
+  add_event_list(blocks, {"급제동", "과속 경고", "차선 이탈 경고"});
+
+  const auto findings = check(blocks);
+  ASSERT_EQ(findings.size(), 1U);
+  const auto* mismatch = std::get_if<CountMismatch>(&findings.at(0).what);
+  ASSERT_NE(mismatch, nullptr);
+  EXPECT_EQ(mismatch->label, "급가속");
+  EXPECT_EQ(mismatch->summary_count, 2);
+  EXPECT_EQ(mismatch->list_items, 0);
+  EXPECT_FALSE(mismatch->list_truncated);
+  EXPECT_EQ(findings.at(0).scene_id, kScene);
+  EXPECT_TRUE(cites(findings.at(0), 0));
+}
+
+TEST(ConsistencyTest, SummaryCountBelowListItems) {
+  const float summary_confidence = 0.9F;
+  std::vector<ScreenBlock> blocks{block("급가속 2회", kSummaryBox, summary_confidence)};
+  add_event_list(blocks, {"급가속", "급제동", "급가속", "급가속"});
+
+  const auto findings = check(blocks);
+  ASSERT_EQ(findings.size(), 1U);
+  const auto* mismatch = std::get_if<CountMismatch>(&findings.at(0).what);
+  ASSERT_NE(mismatch, nullptr);
+  EXPECT_EQ(mismatch->label, "급가속");
+  EXPECT_EQ(mismatch->summary_count, 2);
+  EXPECT_EQ(mismatch->list_items, 3);
+  EXPECT_FALSE(mismatch->list_truncated);
+  EXPECT_DOUBLE_EQ(findings.at(0).confidence, summary_confidence);
+  // The summary and the three 급가속 items.
+  EXPECT_EQ(evidence_blocks(findings.at(0)), (std::vector<std::size_t>{0, 2, 6, 8}));
+}
+
+TEST(ConsistencyTest, SummaryCountMatchingTheListIsSilent) {
+  std::vector<ScreenBlock> blocks{
+      block("급가속 2회", kSummaryBox),
+      block("급제동 1회", kSecondSummaryBox),
+  };
+  add_event_list(blocks, {"급가속", "급제동", "급가속"});
+  EXPECT_TRUE(check(blocks).empty());
+}
+
+TEST(ConsistencyTest, SummaryNextToAnUnrelatedListIsSilent) {
+  // Nothing in the destination list names any summary on the screen.
+  std::vector<ScreenBlock> blocks{block("급가속 2회", kSummaryBox)};
+  add_event_list(blocks, {"서울숲", "성수동 카페거리", "한강 쉼터 주차장"});
+  EXPECT_TRUE(check(blocks).empty());
+}
+
+TEST(ConsistencyTest, TruncatedListHalvesConfidence) {
+  // The next row would start below the frame: the list may scroll (design.md 7.8 step 3).
+  const float summary_confidence = 0.9F;
+  const int near_bottom = 760;
+  std::vector<ScreenBlock> blocks{block("급가속 2회", kSummaryBox, summary_confidence)};
+  add_event_list(blocks, {"급가속", "급제동", "급가속", "급가속"}, near_bottom);
+
+  const auto findings = check(blocks);
+  ASSERT_EQ(findings.size(), 1U);
+  const auto* mismatch = std::get_if<CountMismatch>(&findings.at(0).what);
+  ASSERT_NE(mismatch, nullptr);
+  EXPECT_EQ(mismatch->list_items, 3);
+  EXPECT_TRUE(mismatch->list_truncated);
+  EXPECT_DOUBLE_EQ(findings.at(0).confidence, summary_confidence * 0.5);
 }
 
 TEST(ConsistencyTest, SameLabelWithTwoValues) {
