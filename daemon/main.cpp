@@ -31,6 +31,10 @@ namespace {
 constexpr int kExitRuntimeError = 1;
 constexpr int kExitArgumentError = 2;
 
+// An hour each way: past the longest session the design measures (P4, 30 minutes), while the
+// leading silence a positive offset adds (16 kHz float) stays under 250 MB.
+constexpr std::int64_t kMaxOffsetMs = 3'600'000;
+
 using Flags = std::map<std::string_view, std::string_view>;
 
 struct DevCommand {
@@ -110,7 +114,7 @@ std::optional<std::int64_t> parse_ms(std::optional<std::string_view> text) {
   std::int64_t ms = 0;
   const char* last = std::to_address(text->end());
   const auto [end, error] = std::from_chars(std::to_address(text->begin()), last, ms);
-  if (error != std::errc() || end != last) {
+  if (error != std::errc() || end != last || ms < -kMaxOffsetMs || ms > kMaxOffsetMs) {
     return std::nullopt;
   }
   return ms;
