@@ -1,0 +1,10 @@
+# app	line	spoken (re-synthesized text)	expected diffs (script>spoken, surface words of the script)
+car	3	주행 중에는 현재 연비와 기어, 배터리 잔량을 멀리서도 잘 보이게 큰 글씨로 보여줘요.	substituted:속도와>연비와
+car	7	설정 창에서는 음성 안내와 알림 방식, 화면 글꼴을 원하는 대로 쉽게 바꿀 수 있어요.	substituted:밝기를>글꼴을
+car	8	여정을 마치면 달린 거리와 시간, 운전 점수를 카드 한 장으로 정리해요.	missing:오늘 missing:예쁜
+work	2	주간 캘린더에서는 팀의 휴가와 마감 일정을 시간대별로 나란히 놓고 함께 관리합니다.	substituted:회의와>휴가와
+work	7	대시보드에서는 이번 달 만족도와 평균 처리 시간을 차트로 살펴보고 병목을 찾습니다.	substituted:완료율과>만족도와
+work	5	공유 버튼을 누르면 링크를 만들고 멤버마다 보기와 편집 권한을 정할 수 있습니다.	missing:초대 missing:따로
+food	3	메뉴를 고르면 맵기 단계와 추가 음료 같은 옵션을 원하는 대로 선택할 수 있어요.	substituted:토핑>음료
+food	8	픽업을 마친 뒤에는 별점과 영상으로 솔직한 리뷰를 남겨 다른 손님을 도울 수 있어요.	substituted:사진으로>영상으로
+food	7	음식이 준비되면 알림이 오고, 매장에서는 번호만 말하면 바로 받을 수 있어요.	missing:주문

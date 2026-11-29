@@ -1,0 +1,9 @@
+# app	line_a	line_b	(0-based script lines whose narration trades places)
+car	1	2
+car	3	8
+car	4	9
+work	3	4
+work	2	8
+food	3	4
+food	1	8
+food	0	2

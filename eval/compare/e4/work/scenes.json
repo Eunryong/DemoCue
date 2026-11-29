@@ -1,0 +1,9 @@
+[
+  {"shot": "01", "expected_findings": [{"kind": "count_mismatch", "label": "지연 위험 작업", "expected": {"label": "지연 위험 작업", "count": 3}, "observed": {"label": "지연 위험 작업", "count": 4}}]},
+  {"shot": "02", "expected_findings": []},
+  {"shot": "03", "expected_findings": [{"kind": "value_mismatch", "label": "총", "expected": {"label": "총", "value": "24건", "where": "표 제목 옆"}, "observed": {"label": "총", "value": "25건", "where": "표 아래 페이지 표시"}}]},
+  {"shot": "04", "expected_findings": []},
+  {"shot": "05", "expected_findings": [{"kind": "exclusive_states", "label": "완료, 진행 중", "expected": {"states": ["완료", "진행 중"], "max_visible": 1}, "observed": {"visible": ["완료", "진행 중"]}}]},
+  {"shot": "06", "expected_findings": []},
+  {"shot": "07", "expected_findings": [{"kind": "count_mismatch", "label": "검토 대기", "expected": {"label": "검토 대기", "count": 3}, "observed": {"label": "검토 대기", "count": 2}}]}
+]

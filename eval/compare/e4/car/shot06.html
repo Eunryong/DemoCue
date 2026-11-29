@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=1920,height=1080">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1920px;height:1080px;overflow:hidden}
+body{background:#0a0e13;font-family:"Apple SD Gothic Neo",sans-serif;color:#e9eef4;position:relative}
+.app{position:absolute;left:0;top:0;width:1920px;height:950px;background:linear-gradient(180deg,#141b24,#0c1117);overflow:hidden}
+.status{position:absolute;top:44px;left:56px;right:56px;height:56px;display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:14px;font-size:28px;font-weight:800;letter-spacing:-0.5px}
+.sright{display:flex;align-items:center;gap:40px;font-size:24px;font-weight:600}
+.gear{font-size:26px;font-weight:800;color:#56606d;white-space:pre}
+.gear b{color:#3ddbb8}
+.batt{display:flex;align-items:center;gap:10px}
+.sub{position:absolute;left:50%;transform:translateX(-50%);bottom:34px;background:rgba(0,0,0,.74);color:#fff;font-size:36px;font-weight:600;padding:14px 34px;border-radius:12px;white-space:nowrap;letter-spacing:-0.3px}
+.cap{position:absolute;top:10px;right:20px;font-size:18px;font-weight:500;color:rgba(255,255,255,.88);background:rgba(0,0,0,.55);padding:4px 14px;border-radius:6px;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:7px 18px;font-size:19px;font-weight:700;white-space:nowrap}
+.pill.g{background:rgba(61,219,184,.16);color:#5ee6c6}
+.pill.b{background:rgba(110,160,255,.17);color:#9bbcff}
+.pill.o{background:rgba(255,170,80,.17);color:#ffbd78}
+.pill.n{background:#25303c;color:#c3ccd6}
+.dot{width:9px;height:9px;border-radius:50%;background:currentColor}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:66px;padding:0 34px;border-radius:18px;font-size:23px;font-weight:700;white-space:nowrap}
+.btn.pri{background:#3ddbb8;color:#06231c}
+.btn.sec{background:#232d39;color:#e9eef4}
+.panel{background:#18212b;border-radius:26px;border:1px solid #243040}
+.hint{font-size:13px;color:#8a94a3;font-weight:500}
+.lab{font-size:18px;color:#9aa4b1;font-weight:600}
+.dock{position:absolute;left:56px;right:56px;bottom:22px;height:84px;border-radius:24px;background:#151d26;border:1px solid #222c38;display:flex;align-items:center;justify-content:space-between;padding:0 44px}
+.dock .ic{display:flex;gap:96px;align-items:center}
+.dock .tmp{font-size:24px;font-weight:700;color:#c9d2dc}
+.bubble{position:relative;background:#ffffff;color:#13202b;border-radius:22px;padding:18px 26px;font-size:24px;font-weight:700;white-space:nowrap}
+
+.left{position:absolute;left:56px;top:136px;width:580px;height:674px;padding:34px 40px}
+.spd{display:flex;align-items:baseline;gap:14px;margin-top:6px}
+.spd .v{font-size:200px;font-weight:800;line-height:1;letter-spacing:-6px}
+.spd .u{font-size:38px;font-weight:700;color:#9aa4b1}
+.lim{display:flex;align-items:center;gap:16px;margin-top:22px}
+.sign{width:64px;height:64px;border-radius:50%;border:7px solid #ff6b5b;background:#fff;color:#111;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.pills{display:flex;gap:12px;margin-top:30px}
+.trip{position:absolute;left:40px;right:40px;bottom:34px;border-top:1px solid #243040;padding-top:20px}
+.trip .a{font-size:22px;font-weight:700}
+.trip .hint{margin-top:8px}
+.center{position:absolute;left:676px;top:136px;width:584px;height:674px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.bubble.top:after{content:"";position:absolute;left:50%;margin-left:-11px;bottom:-16px;border:11px solid transparent;border-top:16px solid #fff;border-bottom:0}
+.right{position:absolute;left:1300px;top:136px;width:564px;height:674px;padding:34px 38px}
+.sc{display:flex;align-items:baseline;justify-content:space-between;margin-top:10px}
+.sc .v{font-size:84px;font-weight:800;letter-spacing:-2px}
+.sc .v small{font-size:30px;margin-left:6px;color:#9aa4b1}
+.kv{display:flex;justify-content:space-between;align-items:center;padding:17px 0;border-bottom:1px solid #243040;font-size:22px;font-weight:600}
+.kv span:last-child{font-weight:800}
+.acts{position:absolute;left:38px;right:38px;bottom:34px;display:flex;gap:14px}
+.acts .btn{flex:1}
+.card{width:560px;border-radius:26px;background:#1d2631;padding:30px 34px}
+.card .h{font-size:40px;font-weight:800;margin-top:16px;letter-spacing:-1px}
+.card .p{font-size:23px;font-weight:600;margin-top:10px;color:#dfe6ee}
+.mini{display:flex;align-items:center;gap:14px;margin-top:22px;align-self:flex-start;margin-left:12px}
+.mini .bubble{font-size:21px;padding:12px 20px}
+.mini .bubble:after{content:"";position:absolute;left:-12px;top:17px;border:8px solid transparent;border-right:12px solid #fff;border-left:0}
+.nav{margin-top:24px;background:#141b24;border-radius:20px;padding:18px 24px}
+.nav .nt{font-size:26px;font-weight:800;margin-top:6px}
+.nav .nr{display:flex;justify-content:space-between;margin-top:10px;font-size:19px;font-weight:700;color:#c3ccd6}
+</style></head><body>
+<div class="app"><div class="status"><div class="brand"><svg width="40" height="40" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#3ddbb8"/><path d="M14 32 L18 8 M26 32 L22 8" stroke="#06231c" stroke-width="3" stroke-linecap="round"/><path d="M20 12 v4 M20 20 v4 M20 28 v3" stroke="#06231c" stroke-width="2.4" stroke-linecap="round"/></svg><span>길벗</span></div><div class="sright"><div class="gear">P R N <b>D</b></div><div class="batt"><svg width="46" height="24" viewBox="0 0 46 24"><rect x="1.5" y="1.5" width="38" height="21" rx="5" fill="none" stroke="#c9d2dc" stroke-width="3"/><rect x="41" y="8" width="4" height="8" rx="1.5" fill="#c9d2dc"/><rect x="5" y="5" width="24" height="14" rx="2.5" fill="#3ddbb8"/></svg><span>78%</span></div><div>오후 03:12</div></div></div>
+<div class="panel left"><div class="lab">현재 속도</div><div class="spd"><div class="v">42</div><div class="u">km/h</div></div>
+<div class="lim"><div class="sign">50</div><div><div class="lab">제한 속도</div><div class="hint" style="margin-top:4px">구간 단속 아님</div></div></div>
+<div class="pills"><span class="pill g"><span class="dot"></span>주행 중</span><span class="pill b">음성 켜짐</span></div>
+<div class="trip"><div class="a">서울숲 가는 길 · 남은 거리 8.7 km</div><div class="hint">함께한 시간 00:12 · 약 3.7 km</div></div></div>
+<div class="center"><div class="bubble top" style="font-size:26px">오늘은 길이 한산해요. 천천히 가요!</div><div style="margin-top:34px"><svg viewBox="0 0 120 120" width="250" height="250"><path d="M28 40 L20 8 L50 26Z" fill="#2fc4a3"/><path d="M92 40 L100 8 L70 26Z" fill="#2fc4a3"/><circle cx="60" cy="66" r="46" fill="#3ddbb8"/><ellipse cx="60" cy="76" rx="32" ry="28" fill="#c9f7ec"/><circle cx="45" cy="62" r="6.5" fill="#0b2a23"/><circle cx="75" cy="62" r="6.5" fill="#0b2a23"/><circle cx="47" cy="60" r="2.2" fill="#fff"/><circle cx="77" cy="60" r="2.2" fill="#fff"/><ellipse cx="35" cy="76" rx="6" ry="4" fill="#ff9fb0"/><ellipse cx="85" cy="76" rx="6" ry="4" fill="#ff9fb0"/><path d="M52 78 Q60 86 68 78" stroke="#0b2a23" stroke-width="4" fill="none" stroke-linecap="round"/></svg></div><div style="font-size:28px;font-weight:800;margin-top:10px">포롱</div><div class="hint" style="margin-top:8px">주행 중에는 버튼 대신 말로 불러 주세요.</div></div>
+<div class="panel right"><div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:24px;font-weight:800">실시간 운전 점수</div><span class="pill n" style="font-size:16px;padding:5px 14px">기록 중</span></div>
+<div class="sc"><div class="v">86<small>점</small></div><div class="hint">100점 기준</div></div>
+<div class="kv"><span>급가감속</span><span>0회</span></div><div class="kv"><span>차간 거리</span><span>양호</span></div><div class="kv"><span>차선 유지</span><span>안정</span></div>
+<div class="hint" style="margin-top:14px">주행 중에는 점수만 보여 주고, 자세한 기록은 정차 후에 열려요.</div>
+<div class="nav"><div class="lab">다음 안내</div><div class="nt">300 m 앞에서 오른쪽 길로</div><div class="nr"><span>남은 거리 7.8 km</span><span>도착 예정 오후 03:26</span></div></div>
+<div class="acts"><div class="btn sec">음성 끄기</div><div class="btn sec">지도 열기</div></div></div>
+<div class="dock"><div class="tmp">22.0°</div><div class="ic"><svg width="40" height="40" viewBox="0 0 40 40" stroke="#c9d2dc" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M6 19 L20 7 L34 19 M10 16 V33 H30 V16"/></svg><svg width="40" height="40" viewBox="0 0 40 40" stroke="#c9d2dc" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9 L14 6 L26 10 L35 7 V31 L26 34 L14 30 L5 33Z M14 6 V30 M26 10 V34"/></svg><svg width="40" height="40" viewBox="0 0 40 40" stroke="#c9d2dc" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M15 30 V9 L33 6 V27"/><circle cx="11" cy="30" r="4"/><circle cx="29" cy="27" r="4"/></svg><svg width="40" height="40" viewBox="0 0 40 40" stroke="#c9d2dc" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6 L15 6 L18 14 L14 17 Q18 24 23 26 L26 22 L34 25 L34 31 Q20 34 9 20 Q6 12 9 6Z"/></svg><svg width="40" height="40" viewBox="0 0 40 40" stroke="#c9d2dc" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M8 30 Q8 18 20 14 Q32 18 32 30 M20 6 V14 M4 24 H8 M32 24 H36"/><path d="M14 30 H26"/></svg><svg width="40" height="40" viewBox="0 0 40 40" stroke="#c9d2dc" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="20" cy="20" r="5"/><path d="M20 4 V9 M20 31 V36 M4 20 H9 M31 20 H36 M8.7 8.7 L12.2 12.2 M27.8 27.8 L31.3 31.3 M8.7 31.3 L12.2 27.8 M27.8 12.2 L31.3 8.7"/></svg></div><div class="tmp">22.0°</div></div></div>
+<div class="cap">실제 화면 · 시연용 데이터</div>
+<div class="sub">주행 중에는 남은 거리와 다음 안내를 한쪽에 작게 함께 보여줘요.</div>
+</body></html>

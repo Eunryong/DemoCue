@@ -1,0 +1,184 @@
+{
+  "variant": "e2_food",
+  "set": "E2",
+  "app": "food",
+  "split": "eval",
+  "input": {
+    "video": "eval/datasets/compare/e2_food/video.mp4",
+    "tts_audio": null,
+    "tts_offset_ms": 0,
+    "script": "eval/compare/scripts/food.txt"
+  },
+  "units": [
+    {
+      "line": 0,
+      "text": "모락은 동네 맛집 음식을 줄 서지 않고 미리 주문해서 매장에서 바로 픽업하는 앱입니다.",
+      "heard_text": "모락은 동네 맛집 음식을 줄 서지 않고 미리 주문해서 매장에서 바로 픽업하는 앱입니다.",
+      "t_start_ms": 12183,
+      "t_end_ms": 17824,
+      "expected_type": "content_sync",
+      "expected_cause": [
+        "screen_timing",
+        "content"
+      ]
+    },
+    {
+      "line": 1,
+      "text": "홈 화면에서는 검색창과 카테고리 칩으로 지금 먹고 싶은 메뉴를 바로 찾을 수 있어요.",
+      "heard_text": "홈 화면에서는 검색창과 카테고리 칩으로 지금 먹고 싶은 메뉴를 바로 찾을 수 있어요.",
+      "t_start_ms": 49270,
+      "t_end_ms": 54812,
+      "expected_type": "content_sync",
+      "expected_cause": [
+        "screen_timing",
+        "content"
+      ]
+    },
+    {
+      "line": 2,
+      "text": "가게 목록에서는 별점과 리뷰 수, 내 위치에서의 거리, 예상 시간을 한눈에 비교합니다.",
+      "heard_text": "가게 목록에서는 별점과 리뷰 수, 내 위치에서의 거리, 예상 시간을 한눈에 비교합니다.",
+      "t_start_ms": 0,
+      "t_end_ms": 5695,
+      "expected_type": "content_sync",
+      "expected_cause": [
+        "screen_timing",
+        "content"
+      ]
+    },
+    {
+      "line": 3,
+      "text": "메뉴를 고르면 맵기 단계와 추가 토핑 같은 옵션을 원하는 대로 선택할 수 있어요.",
+      "heard_text": "메뉴를 고르면 맵기 단계와 추가 토핑 같은 옵션을 원하는 대로 선택할 수 있어요.",
+      "t_start_ms": 24194,
+      "t_end_ms": 29510,
+      "expected_type": "content_sync",
+      "expected_cause": [
+        "screen_timing",
+        "content"
+      ]
+    },
+    {
+      "line": 4,
+      "text": "장바구니에서는 쿠폰 할인이 적용된 금액과 최종 결제 금액을 한 번 더 확인합니다.",
+      "heard_text": "장바구니에서는 쿠폰 할인이 적용된 금액과 최종 결제 금액을 한 번 더 확인합니다.",
+      "t_start_ms": 18378,
+      "t_end_ms": 23733,
+      "expected_type": "content_sync",
+      "expected_cause": [
+        "screen_timing",
+        "content"
+      ]
+    },
+    {
+      "line": 5,
+      "text": "결제 수단과 픽업 시간을 확인하고 결제하기 버튼을 누르면 주문이 가게로 바로 접수됩니다.",
+      "heard_text": "결제 수단과 픽업 시간을 확인하고 결제하기 버튼을 누르면 주문이 가게로 바로 접수됩니다.",
+      "t_start_ms": 30049,
+      "t_end_ms": 36012,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 6,
+      "text": "주문 진행 상황은 접수부터 조리 중, 픽업 대기, 픽업 완료까지 단계별로 실시간 안내돼요.",
+      "heard_text": "주문 진행 상황은 접수부터 조리 중, 픽업 대기, 픽업 완료까지 단계별로 실시간 안내돼요.",
+      "t_start_ms": 36512,
+      "t_end_ms": 42919,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 7,
+      "text": "음식이 준비되면 알림이 오고, 매장에서는 주문 번호만 말하면 바로 받을 수 있어요.",
+      "heard_text": "음식이 준비되면 알림이 오고, 매장에서는 주문 번호만 말하면 바로 받을 수 있어요.",
+      "t_start_ms": 43419,
+      "t_end_ms": 48770,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 8,
+      "text": "픽업을 마친 뒤에는 별점과 사진으로 솔직한 리뷰를 남겨 다른 손님을 도울 수 있어요.",
+      "heard_text": "픽업을 마친 뒤에는 별점과 사진으로 솔직한 리뷰를 남겨 다른 손님을 도울 수 있어요.",
+      "t_start_ms": 6141,
+      "t_end_ms": 11664,
+      "expected_type": "content_sync",
+      "expected_cause": [
+        "screen_timing",
+        "content"
+      ]
+    },
+    {
+      "line": 9,
+      "text": "지금 모락을 내려받고 첫 픽업 주문에서 삼천 원 할인 쿠폰을 바로 받아 보세요.",
+      "heard_text": "지금 모락을 내려받고 첫 픽업 주문에서 삼천 원 할인 쿠폰을 바로 받아 보세요.",
+      "t_start_ms": 55293,
+      "t_end_ms": 60263,
+      "expected_type": "none",
+      "expected_cause": []
+    }
+  ],
+  "scenes": [
+    {
+      "shot": "01",
+      "t_start_ms": 0,
+      "t_end_ms": 6641,
+      "expected_findings": []
+    },
+    {
+      "shot": "02",
+      "t_start_ms": 6141,
+      "t_end_ms": 12683,
+      "expected_findings": []
+    },
+    {
+      "shot": "03",
+      "t_start_ms": 12183,
+      "t_end_ms": 18878,
+      "expected_findings": []
+    },
+    {
+      "shot": "04",
+      "t_start_ms": 18378,
+      "t_end_ms": 24694,
+      "expected_findings": []
+    },
+    {
+      "shot": "05",
+      "t_start_ms": 24194,
+      "t_end_ms": 30549,
+      "expected_findings": []
+    },
+    {
+      "shot": "06",
+      "t_start_ms": 30049,
+      "t_end_ms": 37012,
+      "expected_findings": []
+    },
+    {
+      "shot": "07",
+      "t_start_ms": 36512,
+      "t_end_ms": 43919,
+      "expected_findings": []
+    },
+    {
+      "shot": "08",
+      "t_start_ms": 43419,
+      "t_end_ms": 49770,
+      "expected_findings": []
+    },
+    {
+      "shot": "09",
+      "t_start_ms": 49270,
+      "t_end_ms": 55793,
+      "expected_findings": []
+    },
+    {
+      "shot": "10",
+      "t_start_ms": 55293,
+      "t_end_ms": 61263,
+      "expected_findings": []
+    }
+  ]
+}
