@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -157,6 +158,24 @@ TEST(AnalyzeTest, SentencesHeardOutOfOrderKeepFullCoverage) {
     EXPECT_NE(check.cause, Cause::kTts);
     EXPECT_NE(check.cause, Cause::kNone);
   }
+}
+
+// design.md 7.7: the monotone alignment puts the second sentence on the earlier screen that shows
+// its words, 3.6 s before the end of that screen.
+TEST(AnalyzeTest, SceneAlignmentReportsHowFarASentenceIsFromItsScreen) {
+  const std::vector<std::string> script{"급가속 알림이 떠요", "쉼터를 추천해 드려요"};
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 10000, {"급가속 알림", "쉼터 추천"}),
+              ready(1, 10000, 20000, {"설정 화면 밝기"}),
+          },
+      .finals = {final_at(2000, "급가속 알림이 떠요"), final_at(13000, "쉼터를 추천해 드려요")},
+  };
+  const Report report = analyze(snapshot, script, kThresholds);
+  ASSERT_EQ(report.checks.size(), 2U);
+  EXPECT_FALSE(report.checks.at(0).dtw_offset_ms.has_value());
+  EXPECT_EQ(report.checks.at(1).dtw_offset_ms, std::optional<std::int64_t>(-3600));
 }
 
 TEST(AnalyzeTest, UnspokenLineIsAllMissing) {

@@ -6,6 +6,7 @@ add_library(democue_compare STATIC
   src/screen.cpp
   src/terms.cpp
   src/sync.cpp
+  src/dtw.cpp
   src/analyze.cpp)
 target_include_directories(democue_compare PUBLIC include)
 target_link_libraries(democue_compare PUBLIC democue_speech)

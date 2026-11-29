@@ -15,6 +15,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "democue/speech.h"
+#include "dtw.h"
 #include "heard.h"
 #include "sync.h"
 #include "terms.h"
@@ -168,6 +169,8 @@ Report analyze(const Snapshot& snapshot, std::span<const std::string> script,
   }
   const MatchTable table = build_match_table(index_terms(terms), screens, thresholds);
   Report report;
+  std::vector<AlignedUnit> aligned;
+  std::vector<std::size_t> aligned_check;
   for (std::size_t u = 0; u < units.size(); ++u) {
     Unit& unit = units.at(u);
     NarrationCheck check{
@@ -183,9 +186,17 @@ Report analyze(const Snapshot& snapshot, std::span<const std::string> script,
       const std::int64_t t1 = unit.words.back().t_end_ms;
       check.heard = Heard{.text = joined(unit.words), .t_start_ms = t0, .t_end_ms = t1};
       check.screen = score_unit(terms.at(u), t0, t1, table, screens, thresholds);
+      if (std::holds_alternative<SyncScore>(check.screen)) {
+        aligned.push_back({.terms = &terms.at(u), .t0_ms = t0, .t1_ms = t1});
+        aligned_check.push_back(u);
+      }
     }
     check.cause = classify(check.speech, check.screen, thresholds);
     report.checks.push_back(std::move(check));
+  }
+  const auto offsets = dtw_offsets(aligned, table, screens, thresholds);
+  for (std::size_t a = 0; a < offsets.size(); ++a) {
+    report.checks.at(aligned_check.at(a)).dtw_offset_ms = offsets.at(a);
   }
   report.items = problem_items(report, thresholds);
   return report;
