@@ -61,6 +61,7 @@ TEST(TermsTest, NounsWithPredicateLikeEndingsStay) {
 TEST(TermsTest, ANumberJoinsOnlyACounterAfterIt) {
   EXPECT_EQ(terms("모두 3 건이 남았어요"), (std::vector<std::string>{"모두", "3건"}));
   EXPECT_EQ(terms("3 있어요"), (std::vector<std::string>{"3"}));
+  EXPECT_EQ(terms("3 시작"), (std::vector<std::string>{"3", "시작"}));
 }
 
 TEST(TermsTest, TermsKeepTheTimeTheyWereHeard) {

@@ -98,8 +98,12 @@ bool has_digit(std::u32string_view word) {
   return std::ranges::any_of(word, [](char32_t c) { return c >= U'0' && c <= U'9'; });
 }
 
-bool starts_with_counter(std::u32string_view word) {
-  return std::ranges::any_of(kCounters, [&](std::u32string_view c) { return word.starts_with(c); });
+// A counter alone or with a particle ("건이"); "시작" starts like "시" but is a word of its own.
+bool is_counter_word(std::u32string_view word) {
+  return std::ranges::any_of(kCounters, [&](std::u32string_view c) {
+    return word.starts_with(c) &&
+           (word.size() == c.size() || contains(kParticles, word.substr(c.size())));
+  });
 }
 
 bool is_number(std::u32string_view word) {
@@ -164,7 +168,7 @@ std::vector<Term> content_terms(std::span<const Word> heard) {
   for (std::size_t i = 0; i < words.size(); ++i) {
     const std::size_t first = i;
     // A numeral and its counter spoken as two words ("두 번" -> "2", "회") form one term.
-    if (is_number(words.at(i)) && i + 1 < words.size() && starts_with_counter(words.at(i + 1))) {
+    if (is_number(words.at(i)) && i + 1 < words.size() && is_counter_word(words.at(i + 1))) {
       words.at(i) += words.at(i + 1);
       ++i;
     }
