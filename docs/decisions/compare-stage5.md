@@ -207,7 +207,7 @@ design.md 본문은 9.7 한 줄(T2 대기) 외에는 이 PR에서 고치지 않�
 | 급가속과 급감속이 한 라벨(자모 유사도 0.889 ≥ `T_term`) | 3글자 이하 라벨은 정확히 같을 때만 같은 라벨, 목록 항목 매칭도 정확한 부분 문자열 | `ConsistencyTest.ListItemsOneSyllableApartAreOtherEvents`, `LabelsOneSyllableApartAreNotOneLabel` |
 | "도착지"를 상태어 "도착"으로 읽음 | 상태어 블록의 덤 한 글자는 한글 음절이 아닐 때만(글머리표, 아이콘) | `ConsistencyTest.WordHoldingAStateIsNotTheState` |
 | 장면 0 OCR됨 + 장면 1 버려짐이면 `cause=content` | 위 "design.md와 다른 것" 6.8 줄 | `AnalyzeTest.FailedMatchBesideAnUnreadSceneCannotBeChecked`, `MatchBesideAnUnreadSceneStillPasses` |
-| `score_unit` 매개변수 6개, `build_match_table` 중첩 4단계 | `Heard`를 받고, 블록 훑기를 `best_cell`로 | 기존 테스트(동작 변화 없음) |
+| `score_unit` 매개변수 6개, `build_match_table` 중첩 4단계 | `Heard`를 받고, 블록 훑기를 `best_cell`로. 508줄이 된 `consistency.cpp`에서 목록 검출을 `lists.cpp`로 | 기존 테스트(동작 변화 없음) |
 | 숫자 뒤 단어 "3 시작"이 `3시작` | 단위어(또는 단위어+조사)일 때만 붙인다 | `TermsTest.ANumberJoinsOnlyACounterAfterIt` |
 | 명사 측면, 주문서가 서술어로 빠짐 | 받침(ㄹ 제외) 뒤 `-면`, 받침 뒤 `-서`(`면서` 제외)는 명사 | `TermsTest.AFinalConsonantBeforeMyeonOrSeoMarksANoun` |
 | 실패한 실행이 이전 분석의 `analyze.json`, `script.txt`를 남김 | 파이프라인 실행이 로그를 비울 때 둘을 지운다 | `SessionDirTest.RemovedAnalyzeInputsDoNotReadBack` |
