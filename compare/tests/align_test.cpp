@@ -69,6 +69,67 @@ std::vector<std::string> differences(const ScriptAlignment& a) {
   return out;
 }
 
+struct EvalRow {
+  const char* script;
+  const char* whisper;  // whisper large-v3-turbo transcript of the spoken column
+  std::vector<std::string> expected;
+};
+
+// eval/synthetic/asr/sentences.tsv scripts against what whisper wrote for the spoken column.
+TEST(AlignScriptTest, EvalSentencesGiveExactlyTheExpectedDiffs) {
+  const std::vector<EvalRow> rows{
+      {
+          .script = "급가속이 2회 감지됐어요.",
+          .whisper = "극가속이 두 번 감지됐어요.",
+          .expected = {},
+      },
+      {.script = "배터리는 78% 남았어요.", .whisper = "배터리는 78% 남았어요.", .expected = {}},
+      {
+          .script = "첫 주문에서 3,000원을 할인해 드려요.",
+          .whisper = "첫 주문에서 3,000원을 할인해 드려요.",
+          .expected = {},
+      },
+      {
+          .script = "오후 3시 12분에 출발해요.",
+          .whisper = "오후 3시 12분에 출발해요.",
+          .expected = {},
+      },
+      {
+          .script = "포롱이 자주 가는 목적지를 먼저 추천해 줘요.",
+          .whisper = "포롱이 자주 가는 목적지를 나중에 추천해줘요.",
+          .expected = {label("substituted", "먼저", "나중에")},
+      },
+      {
+          .script = "가까운 쉼터를 찾아서 잠깐 쉬어 가자고 제안해요.",
+          .whisper = "쉼터를 찾아서 쉬어가자고 제안해요.",
+          .expected = {label("missing", "가까운", ""), label("missing", "잠깐", "")},
+      },
+      {
+          .script = "운전 점수를 카드로 정리해요.",
+          .whisper = "오늘 운전 점수를 카드로 깔끔하게 정리해요.",
+          .expected = {label("inserted", "", "오늘"), label("inserted", "", "깔끔하게")},
+      },
+      {
+          .script = "급가속이 2회 감지됐어요.",
+          .whisper = "급가속이 3번 감지됐어요.",
+          .expected = {label("substituted", "2회", "3번")},
+      },
+      {
+          .script = "남은 거리는 12킬로미터예요.",
+          .whisper = "남은 거리는 21km예요.",
+          .expected = {label("substituted", "12킬로미터예요", "21킬로미터예요")},
+      },
+      {
+          .script = "설정 창에서 화면 밝기를 바꿀 수 있어요.",
+          .whisper = "설정 창에서 화면 밝기를 바꿀 수 있어요.",
+          .expected = {},
+      },
+  };
+  for (const EvalRow& row : rows) {
+    EXPECT_EQ(differences(align(row.script, row.whisper)), row.expected) << row.script;
+  }
+}
+
 TEST(AlignScriptTest, SpacingOnlyDifferenceIsNoDiff) {
   EXPECT_TRUE(differences(align("추천해 줘요 받아 보세요", "추천해줘요 받아보세요")).empty());
   EXPECT_TRUE(differences(align("추천해줘요", "추천 해 줘 요")).empty());
@@ -93,6 +154,39 @@ TEST(AlignScriptTest, DeletionIsMissingAtTheHeadInsideAndAtTheTail) {
                                       label("missing", "제안해요", "")}));
   EXPECT_EQ(a.diffs.at(0).t_ms, 0);            // before the first heard word
   EXPECT_EQ(a.diffs.at(3).t_ms, 2 * kWordMs);  // after "찾아서"
+}
+
+TEST(AlignScriptTest, InsertionIsFlaggedIncludingALeadingWordOfTheSameUtterance) {
+  const ScriptAlignment a =
+      align("운전 점수를 카드로 정리해요", "오늘 운전 점수를 카드로 깔끔하게 정리해요");
+  ASSERT_FALSE(a.diffs.empty());
+  EXPECT_EQ(a.diffs.front().kind, DiffKind::kInserted);
+  EXPECT_EQ(a.diffs.front().heard, "오늘");
+  EXPECT_EQ(a.diffs.front().t_ms, 0);
+  EXPECT_EQ(differences(a), (std::vector<std::string>{label("inserted", "", "오늘"),
+                                                      label("inserted", "", "깔끔하게")}));
+}
+
+TEST(AlignScriptTest, NeighbouringUtterancesAtEitherEndAreNotInsertions) {
+  const std::vector<Utterance> finals{
+      utterance(0, "배터리는 78% 남았어요."),
+      utterance(5000, "남은 거리는 21km예요."),
+      utterance(10000, "설정 창에서 화면 밝기를 바꿀 수 있어요."),
+  };
+  const ScriptAlignment a = align("남은 거리는 21킬로미터예요.", finals);
+  EXPECT_TRUE(differences(a).empty());
+  EXPECT_EQ(a.actual_start_ms, 5000);
+  EXPECT_EQ(a.actual_end_ms, 5000 + (3 * kWordMs));
+}
+
+TEST(AlignScriptTest, UnalignedUtteranceInsideTheScriptIsInserted) {
+  const std::vector<Utterance> finals{
+      utterance(0, "운전 점수를"),
+      utterance(2000, "음"),
+      utterance(4000, "카드로 정리해요."),
+  };
+  EXPECT_EQ(differences(align("운전 점수를 카드로 정리해요.", finals)),
+            (std::vector<std::string>{label("inserted", "", "음")}));
 }
 
 TEST(AlignScriptTest, SentenceSplitAcrossTwoUtterancesMatches) {
@@ -139,6 +233,17 @@ TEST(AlignScriptTest, AsrSpellingSlipsMatchAtTWordButNotWhenStrict) {
     EXPECT_EQ(differences(align(script, heard, kStrictThresholds)),
               (std::vector<std::string>{label("substituted", script, heard)}));
   }
+}
+
+TEST(AlignScriptTest, CountsWerAndCoverage) {
+  const ScriptAlignment a =
+      align("가까운 쉼터를 찾아서 잠깐 쉬어 가자고", "쉼터를 찾아서 쉬어 가자고 오늘");
+  EXPECT_EQ(a.matched, 4);
+  EXPECT_EQ(a.missing, 2);
+  EXPECT_EQ(a.substituted, 0);
+  EXPECT_EQ(a.inserted, 1);
+  EXPECT_DOUBLE_EQ(a.wer, 3.0 / 6.0);
+  EXPECT_DOUBLE_EQ(a.coverage, 4.0 / 6.0);
 }
 
 TEST(AlignScriptTest, EmptyScriptOrHypothesis) {

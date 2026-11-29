@@ -244,6 +244,37 @@ Layout make_layout(const NormText& script, const NormText& heard, std::size_t sc
   return out;
 }
 
+struct Inserted {
+  std::size_t position;  // first heard char, to order it among the script words
+  std::uint32_t word;
+};
+
+// Unaligned heard words inside the aligned stretch, or in an utterance that has aligned words
+// ("오늘" opening the same sentence, skipped for free by the fitting alignment). Unaligned
+// utterances are neighbouring sentences in the window, not insertions.
+std::vector<Inserted> inserted_words(const NormText& heard_norm, const Heard& heard,
+                                     const std::vector<bool>& aligned) {
+  const auto first = std::ranges::find(aligned, true) - aligned.begin();
+  const auto last = aligned.rend() - std::ranges::find(aligned.rbegin(), aligned.rend(), true) - 1;
+  std::vector<bool> utterance_aligned(heard.utterance.empty() ? 0 : heard.utterance.back() + 1);
+  for (std::size_t h = 0; h < aligned.size(); ++h) {
+    if (aligned.at(h)) {
+      utterance_aligned.at(heard.utterance.at(h)) = true;
+    }
+  }
+  std::vector<Inserted> out;
+  for (std::size_t k = 0; k < heard_norm.src.size(); ++k) {
+    const std::uint32_t h = heard_norm.src.at(k);
+    const auto index = static_cast<std::ptrdiff_t>(h);
+    const bool word_start = k == 0 || heard_norm.src.at(k - 1) != h;
+    const bool inside = first < index && index < last;
+    if (word_start && !aligned.at(h) && (inside || utterance_aligned.at(heard.utterance.at(h)))) {
+      out.push_back({.position = k, .word = h});
+    }
+  }
+  return out;
+}
+
 std::string join_heard(const Heard& heard, std::span<const std::uint32_t> words) {
   std::string out;
   for (const std::uint32_t h : words) {
@@ -276,6 +307,21 @@ WordDiff script_row(const std::string& intended, std::u32string_view intended_ch
   };
 }
 
+void count_rows(ScriptAlignment& out) {
+  const auto count = [&](DiffKind kind) {
+    return static_cast<int>(std::ranges::count(out.diffs, kind, &WordDiff::kind));
+  };
+  out.matched = count(DiffKind::kMatch);
+  out.substituted = count(DiffKind::kSubstituted);
+  out.missing = count(DiffKind::kMissing);
+  out.inserted = count(DiffKind::kInserted);
+  const int words = out.matched + out.substituted + out.missing;
+  if (words > 0) {
+    out.wer = static_cast<double>(out.substituted + out.missing + out.inserted) / words;
+    out.coverage = static_cast<double>(out.matched) / words;
+  }
+}
+
 }  // namespace
 
 ScriptAlignment align_script(std::string_view script_text, std::span<const Utterance> finals,
@@ -285,6 +331,7 @@ ScriptAlignment align_script(std::string_view script_text, std::span<const Utter
   const Heard heard = flatten(finals);
   const NormText heard_norm = normalize(heard.texts);
   const Layout layout = make_layout(script, heard_norm, script_words.size(), heard);
+  const std::vector<Inserted> inserted = inserted_words(heard_norm, heard, layout.aligned);
 
   std::vector<std::u32string> script_chars(script_words.size());
   for (std::size_t k = 0; k < script.chars.size(); ++k) {
@@ -298,11 +345,28 @@ ScriptAlignment align_script(std::string_view script_text, std::span<const Utter
     out.actual_end_ms = heard.words.at(layout.aligned.rend() - last - 1)->t_end_ms;
   }
   std::int64_t heard_end_ms = out.actual_start_ms.value_or(0);
+  auto next = inserted.begin();
+  const auto add_inserted_before = [&](std::size_t position) {
+    for (; next != inserted.end() && next->position < position; ++next) {
+      const Word& w = *heard.words.at(next->word);
+      out.diffs.push_back({
+          .kind = DiffKind::kInserted,
+          .intended = {},
+          .heard = w.text,
+          .t_ms = w.t_start_ms,
+          .similarity = 0,
+      });
+      heard_end_ms = w.t_end_ms;
+    }
+  };
   for (std::size_t w = 0; w < script_words.size(); ++w) {
     if (script_chars.at(w).empty()) {
       continue;  // punctuation only, or digits merged into the previous word ("2만 5천")
     }
     const Span& span = layout.spans.at(w);
+    if (span.first_char) {
+      add_inserted_before(*span.first_char);
+    }
     WordDiff row =
         script_row(script_words.at(w), script_chars.at(w), span, heard, thresholds.word_match_sim);
     if (row.kind == DiffKind::kMissing) {
@@ -312,17 +376,8 @@ ScriptAlignment align_script(std::string_view script_text, std::span<const Utter
     }
     out.diffs.push_back(std::move(row));
   }
-  const auto count = [&](DiffKind kind) {
-    return static_cast<int>(std::ranges::count(out.diffs, kind, &WordDiff::kind));
-  };
-  out.matched = count(DiffKind::kMatch);
-  out.substituted = count(DiffKind::kSubstituted);
-  out.missing = count(DiffKind::kMissing);
-  const int words = out.matched + out.substituted + out.missing;
-  if (words > 0) {
-    out.wer = static_cast<double>(out.substituted + out.missing + out.inserted) / words;
-    out.coverage = static_cast<double>(out.matched) / words;
-  }
+  add_inserted_before(heard_norm.chars.size());
+  count_rows(out);
   return out;
 }
 
