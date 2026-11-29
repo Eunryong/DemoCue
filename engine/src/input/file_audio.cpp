@@ -5,6 +5,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
 #include <libavutil/channel_layout.h>
+#include <libavutil/error.h>
 #include <libavutil/frame.h>
 #include <libavutil/log.h>
 #include <libavutil/samplefmt.h>
@@ -109,11 +110,15 @@ class AudioDecoder {
 
   std::vector<float> decode_all() {
     const Packet packet(av_packet_alloc());
-    while (av_read_frame(format_.get(), packet.get()) >= 0) {
+    int read = 0;
+    while ((read = av_read_frame(format_.get(), packet.get())) >= 0) {
       if (packet->stream_index == stream_) {
         send(packet.get());
       }
       av_packet_unref(packet.get());
+    }
+    if (read != AVERROR_EOF) {
+      fail(file_, "read error before the end of the file");
     }
     send(nullptr);
     append(nullptr);
