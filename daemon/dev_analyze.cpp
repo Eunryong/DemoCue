@@ -1,0 +1,50 @@
+#include "dev_analyze.h"
+
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+
+#include "democue/compare/report.h"
+#include "democue/compare/session_dir.h"
+#include "dev_run.h"
+
+namespace democue::dev {
+
+void run_dev_analyze(const DevAnalyzeArgs& args) {
+  run_dev_run({
+      .input = args.video,
+      .audio = args.tts_audio,
+      .audio_offset_ms = args.tts_offset_ms,
+      .speed = std::nullopt,
+      .log_dir = args.out,
+      .models = args.ocr,
+      .model = args.whisper,
+      .intents = {},  // offline comparison 1 runs on the whole script in compare, not on T5
+  });
+  compare::write_analyze_inputs(args.out,
+                                {
+                                    .video = args.video.string(),
+                                    .tts_audio = args.tts_audio.has_value(),
+                                    .tts_offset_ms = args.tts_offset_ms,
+                                },
+                                args.script);
+  write_report(args.out, compare::kThresholds, args.include_ok);
+}
+
+void write_report(const std::filesystem::path& dir, const compare::Thresholds& thresholds,
+                  bool include_ok) {
+  const compare::SessionDir session = compare::read_session_dir(dir);
+  const compare::Report report = compare::analyze(session.snapshot, session.script, thresholds);
+  const std::filesystem::path file = dir / "report.json";
+  std::ofstream out(file);
+  out << compare::report_json(session, report, thresholds, include_ok) << '\n';
+  if (!out) {
+    throw std::runtime_error("cannot write " + file.string());
+  }
+  std::cout << "report\t" << file.string() << '\n';
+}
+
+}  // namespace democue::dev

@@ -16,7 +16,10 @@
 #include <utility>
 #include <vector>
 
+#include "democue/compare/report.h"
+#include "democue/compare/session_dir.h"
 #include "democue/speech.h"
+#include "dev_analyze.h"
 #include "dev_bench.h"
 #include "dev_eval.h"
 #include "dev_ocr.h"
@@ -35,20 +38,27 @@ struct DevCommand {
   std::string_view usage;
   std::span<const std::string_view> required;
   std::span<const std::string_view> optional;
-  bool (*run)(const Flags&);  // false if a flag value is invalid
+  std::span<const std::string_view> switches;  // flags without a value; present maps to ""
+  bool (*run)(const Flags&);                   // false if a flag value is invalid
 };
 
 std::optional<Flags> parse_flags(std::span<const std::string_view> args, const DevCommand& cmd) {
   Flags flags;
-  for (; args.size() >= 2; args = args.subspan(2)) {
-    if (!args.front().starts_with("--") ||
-        !flags.emplace(args.front(), args.subspan(1).front()).second) {
+  while (!args.empty()) {
+    const bool is_switch = std::ranges::find(cmd.switches, args.front()) != cmd.switches.end();
+    if (!is_switch && args.size() < 2) {
       return std::nullopt;
     }
+    const std::string_view value = is_switch ? std::string_view() : args.subspan(1).front();
+    if (!args.front().starts_with("--") || !flags.emplace(args.front(), value).second) {
+      return std::nullopt;
+    }
+    args = args.subspan(is_switch ? 1 : 2);
   }
   const auto known = [&](const auto& entry) {
     return std::ranges::find(cmd.required, entry.first) != cmd.required.end() ||
-           std::ranges::find(cmd.optional, entry.first) != cmd.optional.end();
+           std::ranges::find(cmd.optional, entry.first) != cmd.optional.end() ||
+           std::ranges::find(cmd.switches, entry.first) != cmd.switches.end();
   };
   const auto present = [&](std::string_view flag) { return flags.contains(flag); };
   if (!args.empty() || !std::ranges::all_of(flags, known) ||
@@ -157,6 +167,43 @@ bool run_bench(const Flags& flags) {
   return true;
 }
 
+std::optional<std::filesystem::path> path_of(const Flags& flags, std::string_view flag) {
+  const auto value = get(flags, flag);
+  return value ? std::optional<std::filesystem::path>(*value) : std::nullopt;
+}
+
+bool run_analyze(const Flags& flags) {
+  const auto offset = parse_ms(get(flags, "--tts-offset-ms"));
+  if (!offset || (!flags.contains("--tts-audio") && flags.contains("--tts-offset-ms"))) {
+    return false;
+  }
+  democue::dev::run_dev_analyze({
+      .video = flags.at("--video"),
+      .tts_audio = path_of(flags, "--tts-audio"),
+      .tts_offset_ms = *offset,
+      .script = path_of(flags, "--script-file"),
+      .out = flags.at("--out"),
+      .ocr =
+          {
+              .detector = flags.at("--det"),
+              .recognizer = flags.at("--rec"),
+              .dictionary = flags.at("--dict"),
+          },
+      .whisper = flags.at("--model"),
+      .include_ok = flags.contains("--include-ok"),
+  });
+  return true;
+}
+
+bool run_report(const Flags& flags) {
+  const auto thresholds = path_of(flags, "--thresholds");
+  democue::dev::write_report(
+      flags.at("--log-dir"),
+      thresholds ? democue::compare::read_thresholds(*thresholds) : democue::compare::kThresholds,
+      flags.contains("--include-ok"));
+  return true;
+}
+
 bool run_eval(const Flags& flags) {
   democue::dev::run_dev_eval(flags.at("--runs"));
   return true;
@@ -175,14 +222,26 @@ constexpr std::array<std::string_view, 5> kRunOptional{
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 3> kBenchOptional{"--labels", "--script", "--audio"};
 constexpr std::array<std::string_view, 1> kEvalRequired{"--runs"};
+constexpr std::array<std::string_view, 6> kAnalyzeRequired{
+    "--video", "--out", "--det", "--rec", "--dict", "--model",
+};
+constexpr std::array<std::string_view, 3> kAnalyzeOptional{
+    "--tts-audio",
+    "--tts-offset-ms",
+    "--script-file",
+};
+constexpr std::array<std::string_view, 1> kReportRequired{"--log-dir"};
+constexpr std::array<std::string_view, 1> kReportOptional{"--thresholds"};
+constexpr std::array<std::string_view, 1> kIncludeOk{"--include-ok"};
 
-constexpr std::array<DevCommand, 4> kCommands{{
+constexpr std::array<DevCommand, 6> kCommands{{
     {
         .name = "ocr",
         .usage = "democued dev ocr --images <dir> --labels <dir> --det <onnx> --rec <onnx> "
                  "--dict <txt> [--dump <dir>]",
         .required = kOcrRequired,
         .optional = kOcrOptional,
+        .switches = {},
         .run = run_ocr,
     },
     {
@@ -192,6 +251,7 @@ constexpr std::array<DevCommand, 4> kCommands{{
                  "<timeline.json>] [--audio <media> [--audio-offset-ms <ms>]]]",
         .required = kRunRequired,
         .optional = kRunOptional,
+        .switches = {},
         .run = run_run,
     },
     {
@@ -200,6 +260,7 @@ constexpr std::array<DevCommand, 4> kCommands{{
                  "[--script <timeline.json> [--audio <media>]]",
         .required = kBenchRequired,
         .optional = kBenchOptional,
+        .switches = {},
         .run = run_bench,
     },
     {
@@ -207,7 +268,27 @@ constexpr std::array<DevCommand, 4> kCommands{{
         .usage = "democued dev eval --runs <tsv of labels.json<TAB>report.json>",
         .required = kEvalRequired,
         .optional = {},
+        .switches = {},
         .run = run_eval,
+    },
+    {
+        .name = "analyze",
+        .usage =
+            "democued dev analyze --video <media> [--tts-audio <media> [--tts-offset-ms <ms>]] "
+            "[--script-file <txt>] --out <dir> --det <onnx> --rec <onnx> --dict <txt> "
+            "--model <ggml.bin> [--include-ok]",
+        .required = kAnalyzeRequired,
+        .optional = kAnalyzeOptional,
+        .switches = kIncludeOk,
+        .run = run_analyze,
+    },
+    {
+        .name = "report",
+        .usage = "democued dev report --log-dir <dir> [--thresholds <json>] [--include-ok]",
+        .required = kReportRequired,
+        .optional = kReportOptional,
+        .switches = kIncludeOk,
+        .run = run_report,
     },
 }};  // NOLINT(readability-trailing-comma): the outer braces are std::array's own aggregate
 

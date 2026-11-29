@@ -24,11 +24,11 @@ target_link_libraries(democued_dev_bench PUBLIC democued_asr_eval democued_ocr_e
 target_compile_options(democued_dev_bench PRIVATE ${DEMOCUE_WARNINGS})
 
 # The daemon and dev commands; the only executable that links the engine (docs/decisions/D-23-democued.md).
-add_executable(democued main.cpp dev_ocr.cpp dev_run.cpp)
+add_executable(democued main.cpp dev_analyze.cpp dev_ocr.cpp dev_run.cpp)
 # videoio is named before imgcodecs, which it depends on, so the static imgcodecs is linked once.
 target_link_libraries(democued PRIVATE
   democued_dev_bench democued_report_eval democued_asr_eval democued_ocr_eval democued_scene_eval
-  democue_engine
+  democue_report democue_engine
   opencv_videoio opencv_imgcodecs)
 target_compile_options(democued PRIVATE ${DEMOCUE_WARNINGS})
 
