@@ -11,6 +11,7 @@
 
 #include "democue/compare/normalize.h"
 #include "democue/speech.h"
+#include "hangul.h"
 
 namespace democue::compare {
 namespace {
@@ -85,6 +86,7 @@ constexpr auto kCounters = std::to_array<std::u32string_view>({
 });
 
 constexpr std::size_t kMinTermChars = 2;
+constexpr int kTailRieul = 8;  // ㄹ in the Unicode tail order (hangul.h)
 
 bool ends_with_any(std::u32string_view word, std::span<const std::u32string_view> endings) {
   return std::ranges::any_of(endings, [&](std::u32string_view e) { return word.ends_with(e); });
@@ -104,6 +106,20 @@ bool is_counter_word(std::u32string_view word) {
     return word.starts_with(c) &&
            (word.size() == c.size() || contains(kParticles, word.substr(c.size())));
   });
+}
+
+// "-면" follows a vowel or a ㄹ stem ("만들면"; other stems take "-으면"), and "-서" follows
+// "-아/어" or "-면" ("보면서"). After any other final consonant the word is a noun: 측면, 주문서.
+bool final_consonant_rules_out_predicate(std::u32string_view word) {
+  if (word.size() < kMinTermChars || !is_syllable(word.at(word.size() - 2))) {
+    return false;
+  }
+  const char32_t before = word.at(word.size() - 2);
+  const int tail = decompose(before).tail;
+  if (word.ends_with(U'면')) {
+    return tail != 0 && tail != kTailRieul;
+  }
+  return word.ends_with(U'서') && tail != 0 && before != U'면';
 }
 
 bool is_number(std::u32string_view word) {
@@ -141,7 +157,8 @@ std::u32string term_of(std::u32string word) {
   });
   if (long_particle != kParticles.end()) {
     word.resize(word.size() - long_particle->size());
-  } else if (ends_with_any(word, kPredicateEndings) && !contains(kPredicateLookalikes, word)) {
+  } else if (ends_with_any(word, kPredicateEndings) && !contains(kPredicateLookalikes, word) &&
+             !final_consonant_rules_out_predicate(word)) {
     return {};
   }
   word = strip_particle(std::move(word));

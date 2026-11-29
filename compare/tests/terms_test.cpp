@@ -58,6 +58,13 @@ TEST(TermsTest, NounsWithPredicateLikeEndingsStay) {
             (std::vector<std::string>{"어제", "회원", "보고서", "필요"}));
 }
 
+// "-면" follows a vowel or ㄹ ("만들면"; else "-으면") and "-서" follows "-아/어" or "-면", so the
+// same ending after another final consonant ends a noun.
+TEST(TermsTest, AFinalConsonantBeforeMyeonOrSeoMarksANoun) {
+  EXPECT_EQ(terms("측면 주문서 만들면 보면서 있어서"),
+            (std::vector<std::string>{"측면", "주문서"}));
+}
+
 TEST(TermsTest, ANumberJoinsOnlyACounterAfterIt) {
   EXPECT_EQ(terms("모두 3 건이 남았어요"), (std::vector<std::string>{"모두", "3건"}));
   EXPECT_EQ(terms("3 있어요"), (std::vector<std::string>{"3"}));
