@@ -101,12 +101,11 @@ class AudioPath {
   AudioPath(const DevRunArgs& args, WhisperModel& model, SessionLog& log, PipelineMetrics& metrics)
       : ring_(args.speed ? AudioBackpressure::kDrop : AudioBackpressure::kBlock),
         source_(args.input, args.speed),
-        worker_(
-            ring_, log, metrics,
-            [&model](std::span<const float> pcm, std::int64_t origin_ms) {
-              return model.transcribe(pcm, origin_ms);
-            },
-            args.speed) {}
+        worker_(ring_, log, metrics,
+                [&model](std::span<const float> pcm, std::int64_t origin_ms) {
+                  return model.transcribe(pcm, origin_ms);
+                },
+                {.speed = args.speed, .intents = {}}) {}
 
   void start(PipelineMetrics& metrics, SessionClock& clock) {
     asr_ = std::jthread([this, &clock] { worker_.run(clock); });

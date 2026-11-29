@@ -11,6 +11,7 @@
 
 #include "democue/asr.h"
 #include "democue/audio_ring.h"
+#include "democue/compare/align.h"
 #include "democue/metrics.h"
 #include "democue/session_clock.h"
 #include "democue/session_log.h"
@@ -42,8 +43,13 @@ void fill_text(Utterance& u) {
 }  // namespace
 
 AsrWorker::AsrWorker(AudioRing& ring, SessionLog& log, PipelineMetrics& metrics,
-                     Transcribe transcribe, std::optional<double> speed)
-    : ring_(ring), log_(log), metrics_(metrics), transcribe_(std::move(transcribe)), speed_(speed) {
+                     Transcribe transcribe, AsrOptions options)
+    : ring_(ring),
+      log_(log),
+      metrics_(metrics),
+      transcribe_(std::move(transcribe)),
+      speed_(options.speed),
+      intents_(std::move(options.intents)) {
   decode_buffer_.reserve(kAudioRingSamples);
 }
 
@@ -107,15 +113,25 @@ void AsrWorker::decode(const DecodeRequest& request, const SessionClock& clock) 
       .final = std::nullopt,
   };
   fill_text(u);
-  if (request.kind == DecodeKind::kFinal) {
-    const SessionTime now = clock.now();
-    u.final = FinalInfo{
-        .asr_latency_ms = latency_ms(request.speech_end_sample, now),
-        .decode_ms = to_ms(now - started),
-    };
-    degraded_ = false;
+  if (request.kind == DecodeKind::kPartial) {
+    log_.record(u);
+    return;
   }
+  u.final = FinalInfo{.asr_latency_ms = std::nullopt, .decode_ms = to_ms(clock.now() - started)};
+  degraded_ = false;
+  finals_.push_back(u);
+  std::vector<compare::IntentAlignment> alignments;
+  for (const NarrationIntent& intent : intents_) {
+    if (compare::in_comparison_window(intent, u)) {
+      alignments.push_back(compare::align_intent(intent, finals_));
+    }
+  }
+  // The latency ends once comparison 1 is ready (design.md 9.4 P3), so alignment is inside it.
+  u.final->asr_latency_ms = latency_ms(request.speech_end_sample, clock.now());
   log_.record(u);
+  for (const compare::IntentAlignment& a : alignments) {
+    log_.record(a);
+  }
 }
 
 void AsrWorker::skip_backlog(std::int64_t live_edge) {

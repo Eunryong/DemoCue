@@ -16,6 +16,7 @@
 #include <utility>
 #include <variant>
 
+#include "democue/compare/align.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
@@ -161,6 +162,44 @@ std::string json(const Utterance& u) {
       words, u.avg_prob, u.degraded, json_or_null(latency), json_or_null(decode));
 }
 
+std::string_view diff_kind(compare::DiffKind kind) {
+  switch (kind) {
+    case compare::DiffKind::kMatch:
+      return "match";
+    case compare::DiffKind::kSubstituted:
+      return "substituted";
+    case compare::DiffKind::kMissing:
+      return "missing";
+    case compare::DiffKind::kInserted:
+      return "inserted";
+  }
+  return "";
+}
+
+// Matches are left out: the counts carry them and the diffs are what comparison 1 reports.
+std::string json(const compare::IntentAlignment& a) {
+  const compare::ScriptAlignment& s = a.alignment;
+  std::string ids;
+  for (const std::int64_t id : a.utterance_ids) {
+    ids += std::format("{}{}", ids.empty() ? "" : ",", id);
+  }
+  std::string diffs;
+  for (const compare::WordDiff& d : s.diffs) {
+    if (d.kind != compare::DiffKind::kMatch) {
+      diffs +=
+          std::format(R"({}{{"kind":"{}","intended":{},"heard":{},"t_ms":{},"similarity":{:.3f}}})",
+                      diffs.empty() ? "" : ",", diff_kind(d.kind), json_string(d.intended),
+                      json_string(d.heard), d.t_ms, d.similarity);
+    }
+  }
+  return std::format(
+      R"({{"event":"alignment","intent_id":{},"utterance_ids":[{}],"wer":{:.4f},)"
+      R"("coverage":{:.4f},"actual_start_ms":{},"delay_ms":{},"matched":{},"substituted":{},)"
+      R"("missing":{},"inserted":{},"diffs":[{}]}})",
+      a.intent_id, ids, s.wer, s.coverage, json_or_null(s.actual_start_ms),
+      json_or_null(a.delay_ms), s.matched, s.substituted, s.missing, s.inserted, diffs);
+}
+
 std::ofstream open_for_writing(const fs::path& file) {
   std::ofstream out(file);
   if (!out) {
@@ -187,10 +226,11 @@ SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics)
   metrics_file_ = open_for_writing(dir / "metrics.jsonl");
   scenes_file_ = open_for_writing(dir / "scenes.jsonl");
   utterances_file_ = open_for_writing(dir / "utterances.jsonl");
+  alignments_file_ = open_for_writing(dir / "alignments.jsonl");
   pending_.reserve(kSessionLogCapacity);
   writing_.reserve(kSessionLogCapacity);
-  pending_utterances_.reserve(kSessionLogCapacity);
-  writing_utterances_.reserve(kSessionLogCapacity);
+  pending_asr_.reserve(kSessionLogCapacity);
+  writing_asr_.reserve(kSessionLogCapacity);
 }
 
 void SessionLog::queue(Event event, bool may_wait) {
@@ -216,27 +256,40 @@ void SessionLog::record(const SceneEvent& event) {
 void SessionLog::record(OcrReady result) { queue(std::move(result), true); }
 
 void SessionLog::record(const OcrDropped& drop) { queue(drop, false); }
-void SessionLog::record(const Utterance& utterance) {
-  const std::scoped_lock lock(utterances_mutex_);
-  if (pending_utterances_.size() == kSessionLogCapacity) {
+
+void SessionLog::record(const Utterance& utterance) { queue_asr(utterance); }
+
+void SessionLog::record(const compare::IntentAlignment& alignment) { queue_asr(alignment); }
+
+// T5 may wait here: the writer holds the lock only to swap the vectors, and a final or alignment
+// is worth the wait (CONTRIBUTING.md 4 forbids waits in T2 and T4 only).
+void SessionLog::queue_asr(AsrRecord record) {
+  const std::scoped_lock lock(asr_mutex_);
+  if (pending_asr_.size() == kSessionLogCapacity) {
     metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
     return;
   }
-  pending_utterances_.push_back(utterance);
+  pending_asr_.push_back(std::move(record));
 }
 
-void SessionLog::write_utterances() {
+void SessionLog::write_asr_records() {
   {
-    const std::scoped_lock lock(utterances_mutex_);
-    pending_utterances_.swap(writing_utterances_);
+    const std::scoped_lock lock(asr_mutex_);
+    pending_asr_.swap(writing_asr_);
   }
-  for (const Utterance& u : writing_utterances_) {
-    utterances_file_ << json(u) << '\n';
-    ++(u.final ? finals_written_ : partials_written_);
+  for (const AsrRecord& record : writing_asr_) {
+    if (const auto* u = std::get_if<Utterance>(&record)) {
+      utterances_file_ << json(*u) << '\n';
+      ++(u->final ? finals_written_ : partials_written_);
+    } else {
+      alignments_file_ << json(std::get<compare::IntentAlignment>(record)) << '\n';
+    }
   }
-  writing_utterances_.clear();
+  writing_asr_.clear();
   utterances_file_.flush();
+  alignments_file_.flush();
   check(utterances_file_, dir_ / "utterances.jsonl");
+  check(alignments_file_, dir_ / "alignments.jsonl");
 }
 
 void SessionLog::write_events() {
@@ -255,7 +308,7 @@ void SessionLog::write_events() {
 void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
                                std::size_t ocr_queue_depth) {
   write_events();
-  write_utterances();
+  write_asr_records();
   const double seconds = std::chrono::duration<double>(now - last_time_).count();
   const std::uint64_t in = metrics_.frames_in.load(std::memory_order_relaxed);
   const std::uint64_t processed = metrics_.frames_processed.load(std::memory_order_relaxed);

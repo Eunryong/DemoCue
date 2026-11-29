@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <opencv2/core.hpp>
-#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -25,6 +24,8 @@ using std::chrono::milliseconds;
 
 constexpr float kSpeechLevel = 0.1F;  // -20 dBFS, well above the VAD threshold
 constexpr milliseconds kDecodeTime{250};
+
+AsrOptions real_time() { return {.speed = 1.0, .intents = {}}; }
 
 void write_ms(AudioRing& ring, std::int64_t ms, float level) {
   ring.write(std::vector<float>(static_cast<std::size_t>(ms * kSamplesPerMs), level));
@@ -74,11 +75,12 @@ class FakeAsr {
   std::vector<Call> calls_;
 };
 
-// Every SessionLog line of utterances.jsonl so far.
-std::vector<cv::FileStorage> logged(SessionLog& log, const test::TempDir& dir) {
+// Every line of one SessionLog file so far.
+std::vector<cv::FileStorage> logged(SessionLog& log, const test::TempDir& dir,
+                                    const char* file = "utterances.jsonl") {
   log.write_metrics(SessionTime{0}, 0, 0);
   std::vector<cv::FileStorage> out;
-  for (const std::string& line : test::read_lines(dir.path() / "utterances.jsonl")) {
+  for (const std::string& line : test::read_lines(dir.path() / file)) {
     out.push_back(test::parse(line));
   }
   return out;
@@ -98,7 +100,7 @@ TEST_F(AsrWorkerTest, FinalLatencyRunsFromTheEnergySilenceStart) {
   AudioRing ring(AudioBackpressure::kDrop);
   write_one_sentence(ring);
   clock_.advance(kAllPlayed);
-  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), 1.0);
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), real_time());
   EXPECT_TRUE(worker.drain(clock_));  // not closed: more audio may come
 
   const auto lines = logged(log_, dir_);
@@ -119,7 +121,7 @@ TEST_F(AsrWorkerTest, FinalLatencyRunsFromTheEnergySilenceStart) {
 TEST_F(AsrWorkerTest, PartialsFarBehindTheLiveEdgeAreSkippedButTheFinalIsNot) {
   AudioRing ring(AudioBackpressure::kDrop);
   write_one_sentence(ring);
-  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), 1.0);
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), real_time());
   worker.drain(clock_);
   EXPECT_EQ(metrics_.asr_partial_skipped.load(), 2U);  // due at 800 and 1300 ms, read at 1900
   EXPECT_EQ(logged(log_, dir_).size(), 1U);
@@ -143,7 +145,7 @@ TEST_F(AsrWorkerTest, PartialsFollowLiveAudioThatIsKeptUpWith) {
   constexpr int kSpeechChunks = 10;
   constexpr int kTailChunks = 6;
   AudioRing ring(AudioBackpressure::kDrop);
-  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), 1.0);
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), real_time());
   for (int i = 0; i < kSpeechChunks + kTailChunks; ++i) {
     write_ms(ring, kChunkMs, i < kSpeechChunks ? kSpeechLevel : 0);
     clock_.advance(milliseconds(kChunkMs));
@@ -164,7 +166,7 @@ TEST_F(AsrWorkerTest, OfflineRunsDecodeFinalsOnlyAndLogNoLatency) {
   AudioRing ring(AudioBackpressure::kBlock);
   write_one_sentence(ring);
   ring.close();
-  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), std::nullopt);
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), {});
   EXPECT_FALSE(worker.drain(clock_));
   const auto lines = logged(log_, dir_);
   ASSERT_EQ(lines.size(), 1U);
@@ -181,7 +183,7 @@ TEST_F(AsrWorkerTest, EndOfStreamFinalizesSpeechStillOpen) {
   write_ms(ring, kLead, 0);
   write_ms(ring, kSpeech, kSpeechLevel);
   ring.close();
-  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), std::nullopt);
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), {});
   worker.run(clock_);
   const auto lines = logged(log_, dir_);
   ASSERT_EQ(lines.size(), 1U);
@@ -191,7 +193,7 @@ TEST_F(AsrWorkerTest, EndOfStreamFinalizesSpeechStillOpen) {
 TEST_F(AsrWorkerTest, ABacklogOverEightyPercentIsSkippedAndMarksTheNextUtterance) {
   constexpr std::int64_t kBacklogMs = 25'000;
   AudioRing ring(AudioBackpressure::kDrop);
-  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), 1.0);
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), real_time());
   write_ms(ring, kBacklogMs, kSpeechLevel);
   worker.drain(clock_);
   EXPECT_EQ(metrics_.asr_audio_skipped_ms.load(), 25'000U);
@@ -206,6 +208,32 @@ TEST_F(AsrWorkerTest, ABacklogOverEightyPercentIsSkippedAndMarksTheNextUtterance
   EXPECT_EQ(static_cast<int>(lines.at(0)["degraded"]), 1);
   EXPECT_EQ(static_cast<int>(lines.at(0)["t_start_ms"]), 25'300);  // indexes stay play times
   EXPECT_EQ(static_cast<int>(lines.at(1)["degraded"]), 0);
+}
+
+TEST_F(AsrWorkerTest, EachFinalRealignsTheIntentsWhoseWindowHoldsIt) {
+  const std::vector<NarrationIntent> intents{
+      {.intent_id = 0, .text = "말 말", .t_start_ms = 300, .t_end_ms = 4'000},
+      {.intent_id = 1, .text = "말", .t_start_ms = 60'000, .t_end_ms = 61'000},
+  };
+  AudioRing ring(AudioBackpressure::kDrop);
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), {.speed = 1.0, .intents = intents});
+  write_one_sentence(ring);
+  worker.drain(clock_);
+  write_one_sentence(ring);
+  worker.drain(clock_);
+
+  const auto lines = logged(log_, dir_, "alignments.jsonl");
+  ASSERT_EQ(lines.size(), 2U);
+  const cv::FileStorage& first = lines.at(0);
+  EXPECT_EQ(static_cast<int>(first["intent_id"]), 0);
+  EXPECT_EQ(first["utterance_ids"].size(), 1U);
+  EXPECT_EQ(static_cast<int>(first["missing"]), 1);
+  EXPECT_EQ(static_cast<std::string>(first["diffs"][0]["kind"]), "missing");
+  EXPECT_EQ(static_cast<int>(first["delay_ms"]), 100 - 300);  // heard word starts at pre-roll
+  const cv::FileStorage& second = lines.at(1);
+  EXPECT_EQ(static_cast<int>(second["utterance_ids"][1]), 1);
+  EXPECT_EQ(static_cast<int>(second["matched"]), 2);
+  EXPECT_EQ(second["diffs"].size(), 0U);
 }
 
 }  // namespace

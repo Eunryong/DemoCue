@@ -8,6 +8,7 @@
 #include <variant>
 #include <vector>
 
+#include "democue/compare/align.h"
 #include "democue/metrics.h"
 #include "democue/ocr_worker.h"
 #include "democue/session_clock.h"
@@ -40,6 +41,9 @@ class SessionLog {
   // When the queue is full the utterance is dropped and counted in metrics.log_dropped.
   void record(const Utterance& utterance);
 
+  // Queues a comparison 1 result for alignments.jsonl, on the utterance queue (T5 writes both).
+  void record(const compare::IntentAlignment& alignment);
+
   // Writes the queued events and one metrics.jsonl line for the time since the previous line.
   // Throws std::runtime_error on a write failure.
   void write_metrics(SessionTime now, std::size_t frame_queue_depth, std::size_t ocr_queue_depth);
@@ -50,24 +54,27 @@ class SessionLog {
 
  private:
   using Event = std::variant<SceneStart, SceneStable, OcrReady, OcrDropped>;
+  using AsrRecord = std::variant<Utterance, compare::IntentAlignment>;
 
   void queue(Event event, bool may_wait);
   void write_events();
-  void write_utterances();
+  void queue_asr(AsrRecord record);
+  void write_asr_records();
 
   std::filesystem::path dir_;
   PipelineMetrics& metrics_;
   std::ofstream metrics_file_;
   std::ofstream scenes_file_;
   std::ofstream utterances_file_;
+  std::ofstream alignments_file_;
   // Guards pending_.
   std::mutex pending_mutex_;
   std::vector<Event> pending_;  // capacity reserved, so record never allocates
   std::vector<Event> writing_;
-  // Guards pending_utterances_.
-  std::mutex utterances_mutex_;
-  std::vector<Utterance> pending_utterances_;
-  std::vector<Utterance> writing_utterances_;
+  // Guards pending_asr_.
+  std::mutex asr_mutex_;
+  std::vector<AsrRecord> pending_asr_;
+  std::vector<AsrRecord> writing_asr_;
   std::uint64_t finals_written_ = 0;  // touched only by the writing thread
   std::uint64_t partials_written_ = 0;
   // Values at the previous metrics line; touched only by the writing thread.
