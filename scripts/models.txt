@@ -9,4 +9,4 @@ cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b korean_PP-OCRv5
 a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7 ppocrv5_korean_dict.txt https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/paddle/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile/ppocrv5_korean_dict.txt
 b6558500138b43b46a4941957fb8c918546dae5fb0e71718536f1883acc80faf korean_mobile_v2.0_rec_infer.onnx https://huggingface.co/SWHL/RapidOCR/resolve/1cfba2e90fc938db55889873735088de210cc173/PP-OCRv1/korean_mobile_v2.0_rec_infer.onnx
 # whisper.cpp ggml model for stage 4 ASR (D-5): Hugging Face ggerganov/whisper.cpp at commit 5359861.
-1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69 ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin
+394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2 ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin
