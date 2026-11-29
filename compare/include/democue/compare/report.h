@@ -23,23 +23,18 @@ struct Thresholds {
   double heard_line;       // a script line under this coverage was not spoken
   double ocr_confidence;   // T_conf in w_conf(b) = min(1, conf / T_conf) (5.4, 7.6)
   std::int64_t window_ms;  // 7.4 row `none`: pre = post
-  // Measurement only: true matches each term in its own window, false uses one window for the
-  // whole unit (design.md 7.6 as written). The losing branch is deleted after the first
-  // measurement.
-  bool per_term_window;
   std::int64_t dtw_report_ms;  // T_shift (7.7): offsets at least this large are reported
   double dtw_lambda_per_s;     // lambda (7.7): cost per second between unit and scene centres
 };
 
 inline constexpr Thresholds kThresholds{
     .term_match = 0.8,      // T_word (7.2 draft); a term is a word
-    .sync = 0.5,            // draft, D-8
+    .sync = 0.65,           // D-8: Youden J on the car tune set, docs/decisions/compare-stage5.md
     .coverage = 1.0,        // draft: any missing word fails (7.6 "coverage < T_cov")
     .heard_line = 0.5,      // draft
     .ocr_confidence = 0.5,  // T_conf draft (5.4)
     .window_ms = 1000,      // 7.4 draft
-    .per_term_window = true,
-    .dtw_report_ms = 3000,     // 7.7 draft
+    .dtw_report_ms = 3000,  // 7.7 draft
     .dtw_lambda_per_s = 0.05,  // draft: 20 s apart costs as much as no match
 };
 

@@ -49,17 +49,19 @@ struct Scored {
   std::vector<TermBest> best;  // per term
 };
 
-Scored score_at(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t1_ms,
-                std::int64_t shift_ms, const MatchTable& table, const Screens& screens,
-                const Thresholds& thresholds) {
+// Each term is matched against the screens visible when it was heard, not one window for the
+// whole unit (design.md 7.6): with 6 s scenes a whole-sentence window keeps the right scene in view
+// for a 3 or 5 s shift. First measurement: Youden J 0.56 per term vs 0.29 per unit on the car
+// tune set (docs/decisions/compare-stage5.md).
+Scored score_at(const UnitTerms& unit, std::int64_t shift_ms, const MatchTable& table,
+                const Screens& screens, const Thresholds& thresholds) {
   Scored out;
   double total = 0;
   for (std::size_t j = 0; j < unit.terms.size(); ++j) {
     const Term& term = unit.terms.at(j);
-    const std::int64_t a = thresholds.per_term_window ? term.t_start_ms : t0_ms;
-    const std::int64_t b = thresholds.per_term_window ? term.t_end_ms : t1_ms;
     TermBest best;
-    for (const std::size_t i : visible(screens, a + shift_ms, b + shift_ms, thresholds)) {
+    for (const std::size_t i :
+         visible(screens, term.t_start_ms + shift_ms, term.t_end_ms + shift_ms, thresholds)) {
       const Cell& cell = cell_at(table, unit.rows.at(j), i);
       if (cell.value >= thresholds.term_match && cell.value > best.cell.value) {
         best = {.screen = i, .cell = cell};
@@ -137,11 +139,11 @@ std::vector<TermEvidence> evidence(const UnitTerms& unit, const Scored& scored,
   return out;
 }
 
-ShiftProbe probe(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t1_ms,
-                 const MatchTable& table, const Screens& screens, const Thresholds& thresholds) {
+ShiftProbe probe(const UnitTerms& unit, const MatchTable& table, const Screens& screens,
+                 const Thresholds& thresholds) {
   ShiftProbe best;
   for (const std::int64_t shift : kShiftProbeMs) {
-    const double score = score_at(unit, t0_ms, t1_ms, shift, table, screens, thresholds).score;
+    const double score = score_at(unit, shift, table, screens, thresholds).score;
     const bool closer =
         score == best.score_at_best && std::abs(shift) < std::abs(best.best_shift_ms);
     if (score > best.score_at_best || closer) {
@@ -204,7 +206,7 @@ ContentSync score_unit(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t
   if (const auto reason = not_comparable(unit, t0_ms, t1_ms, screens, thresholds)) {
     return *reason;
   }
-  const Scored scored = score_at(unit, t0_ms, t1_ms, 0, table, screens, thresholds);
+  const Scored scored = score_at(unit, 0, table, screens, thresholds);
   SyncScore out{
       .score = scored.score,
       .ok = scored.score >= thresholds.sync,
@@ -213,7 +215,7 @@ ContentSync score_unit(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t
       .shift = std::nullopt,
   };
   if (!out.ok) {
-    out.shift = probe(unit, t0_ms, t1_ms, table, screens, thresholds);
+    out.shift = probe(unit, table, screens, thresholds);
   }
   return out;
 }

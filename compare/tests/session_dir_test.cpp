@@ -185,11 +185,9 @@ Thresholds thresholds_from(const std::string& json) {
 }
 
 TEST(ThresholdsTest, ReplacesOnlyTheGivenFields) {
-  const Thresholds t =
-      thresholds_from(R"({"sync": 0.6, "window_ms": 2000, "per_term_window": false})");
+  const Thresholds t = thresholds_from(R"({"sync": 0.6, "window_ms": 2000})");
   EXPECT_DOUBLE_EQ(t.sync, 0.6);
   EXPECT_EQ(t.window_ms, 2000);
-  EXPECT_FALSE(t.per_term_window);
   EXPECT_DOUBLE_EQ(t.term_match, kThresholds.term_match);
   EXPECT_EQ(t.dtw_report_ms, kThresholds.dtw_report_ms);
 }
@@ -203,7 +201,6 @@ TEST(ThresholdsTest, RejectsAnUnknownKey) {
 }
 
 TEST(ThresholdsTest, RejectsAWrongType) {
-  EXPECT_THROW(thresholds_from(R"({"per_term_window": 1})"), std::runtime_error);
   EXPECT_THROW(thresholds_from(R"({"window_ms": 1.5})"), std::runtime_error);
   EXPECT_THROW(thresholds_from(R"({"sync": "0.6"})"), std::runtime_error);
   EXPECT_THROW(thresholds_from(R"([0.6])"), std::runtime_error);

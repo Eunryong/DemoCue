@@ -342,10 +342,9 @@ TEST(ReportJsonTest, EchoesEveryThresholdByItsCppName) {
   Thresholds tuned = kThresholds;
   tuned.sync = kTunedSync;
   const json echoed = json::parse(report_json(session(), report(), tuned, false)).at("thresholds");
-  EXPECT_EQ(echoed.size(), 9U);
+  EXPECT_EQ(echoed.size(), 8U);
   EXPECT_DOUBLE_EQ(echoed.at("sync").get<double>(), kTunedSync);
   EXPECT_EQ(echoed.at("window_ms"), kThresholds.window_ms);
-  EXPECT_EQ(echoed.at("per_term_window"), kThresholds.per_term_window);
   EXPECT_DOUBLE_EQ(echoed.at("dtw_lambda_per_s").get<double>(), kThresholds.dtw_lambda_per_s);
 }
 
