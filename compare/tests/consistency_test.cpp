@@ -251,6 +251,15 @@ TEST(ConsistencyTest, StatesInsideSentencesOrLabelsAreSilent) {
   EXPECT_TRUE(check(blocks).empty());
 }
 
+// 도착지 is a word with 도착 inside, not the state 도착 with a bullet read as a letter.
+TEST(ConsistencyTest, WordHoldingAStateIsNotTheState) {
+  const std::vector<ScreenBlock> blocks{
+      block("도착지", {.x = 459, .y = 186, .w = 59, .h = 24}),
+      block("• 주행 중", {.x = 558, .y = 185, .w = 77, .h = 26}),
+  };
+  EXPECT_TRUE(check(blocks).empty());
+}
+
 TEST(ConsistencyTest, ArrivedAndParkedAgree) {
   const std::vector<ScreenBlock> blocks{
       block("• 도착", {.x = 459, .y = 186, .w = 59, .h = 24}),

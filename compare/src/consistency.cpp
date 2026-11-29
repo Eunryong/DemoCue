@@ -17,6 +17,7 @@
 #include "democue/compare/normalize.h"
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
+#include "hangul.h"
 #include "jamo.h"
 #include "screen.h"
 
@@ -36,7 +37,8 @@ constexpr double kPitchTolerance = 0.2;
 constexpr double kHeightRatio = 1.3;
 constexpr double kRowOverlap = 0.5;  // same row: overlap at least half the shorter box
 // A state block may hold one more char than the state: a bullet or an icon read as a letter. Two
-// would read the label "도착 예정" as the state 도착.
+// would read the label "도착 예정" as the state 도착. The extra char is never a syllable: "도착지"
+// is a word, not the state 도착.
 constexpr std::size_t kStateSlack = 1;
 // Short labels one syllable apart are other words (급가속, 급감속, 급제동 side by side in a driving
 // app), yet one jamo apart is within T_term for them: up to 3 chars only the exact text matches.
@@ -441,7 +443,10 @@ std::optional<std::u32string_view> state_of(const Context& c, const TextBlock& b
   double best_similarity = c.term_match;
   for (const std::u32string_view state : group) {
     const double similarity = substring_similarity(state, block.norm);
-    if (block.norm.size() <= state.size() + kStateSlack && similarity >= best_similarity) {
+    const bool whole =
+        block.norm.size() <= state.size() + kStateSlack &&
+        std::cmp_less_equal(std::ranges::count_if(block.norm, is_syllable), state.size());
+    if (whole && similarity >= best_similarity) {
       best = state;
       best_similarity = similarity;
     }
