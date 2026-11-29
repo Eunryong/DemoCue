@@ -1,6 +1,6 @@
 # 5단계 비교 계층과 오프라인 분석: D-8, D-10, D-15, D-16, D-18
 
-측정일: 2026-11-29. 판정: **10.2 지표 첫 측정 완료(기준선), 요구사항의 두 예시 재현 테스트 통과, `dev analyze`가 완성 영상 입력과 별도 TTS 입력 모두에서 `dropped_total = 0`으로 리포트 출력.** D-18에 따라 목표 수치는 두지 않고 아래 수치를 기준선으로 보고한다.
+측정일: 2026-11-29, 리뷰 후속 재채점 2026-11-30. 판정: **10.2 지표 첫 측정 완료(기준선), 요구사항의 두 예시 재현 테스트 통과, `dev analyze`가 완성 영상 입력과 별도 TTS 입력 모두에서 `dropped_total = 0`으로 리포트 출력.** D-18에 따라 목표 수치는 두지 않고 아래 수치를 기준선으로 보고한다.
 
 ## 요약
 
@@ -16,10 +16,11 @@
 | E3 검출률 | 1.00 (9/9), 원인 정확도 1.00(전부 `tts`), 단어 차이 11/11 정밀도·재현율 1.00 |
 | 정밀도(문제 항목 중 정답과 맞은 비율) | E0~E3 전체 0.80 (평가 분할 0.79, car 0.81) |
 | 원인 정확도(맞게 검출한 항목 중) | 전체 0.80. E1 0.76, E2 1.00, E3 1.00 |
-| E4 규칙별 정밀도 / 재현율 | count_mismatch 0.05 / 0.80, exclusive_states 1.00 / 0.33, value_mismatch 1.00 / 0.25 (아래 "E4"에 원인) |
+| E4 규칙별 정밀도 / 재현율 | count_mismatch 0.05 / 0.80(기본 리포트에서는 꺼짐, `{"count_mismatch": true}`로 켜고 잰 값), exclusive_states 1.00 / 0.33, value_mismatch 1.00 / 0.25 (아래 "E4"에 원인) |
+| 기본 리포트의 정합성 오탐 | 0건(E0~E3 30개 실행). count_mismatch를 켜면 73건 |
 | 비교 대상 아님 정확도 | 측정 못 함. 라벨된 인트로 구간이 데이터에 없다 |
 
-- 수치가 나쁜 곳은 원인별로 나눴다: E0 오탐 6건 중 5건은 화면에 글자로 나오지 않는 내용어, 1건은 whisper 오인식. E1 +3 s 미검출은 장면이 내레이션보다 1 s 길고 허용 범위가 ±1 s라 단어 대부분이 여전히 같은 장면에 걸리기 때문. count_mismatch 오탐 83건은 서로 다른 화면 8장의 반복이고, 원인은 "총계 vs 일부 목록"을 구분하지 못하는 규칙이다.
+- 수치가 나쁜 곳은 원인별로 나눴다: E0 오탐 6건 중 5건은 화면에 글자로 나오지 않는 내용어, 1건은 whisper 오인식. E1 +3 s 미검출은 장면이 내레이션보다 1 s 길고 허용 범위가 ±1 s라 단어 대부분이 여전히 같은 장면에 걸리기 때문. count_mismatch 오탐 73건은 서로 다른 화면 8장의 반복이고, 원인은 "총계 vs 일부 목록"을 구분하지 못하는 규칙이다. 그래서 소유자 결정으로 기본 리포트에서 껐다(아래).
 
 ## 소유자 결정 (이번 단계에서 받음)
 
@@ -31,16 +32,12 @@
 | D-15 | 자막이 있으면 찾고, 없으면 쓸 것이 없다. 자막 블록은 `role=subtitle`로 비교 ②에서 뺀다. ASR 증거로 쓰지 않는다 | `compare/src/screen.cpp`. 아래 "자막 검출" |
 | 오프라인 모드 | `speed=max`에서는 T2가 OCR 큐 자리를 기다려 아무것도 버리지 않는다. 실시간은 버리고 센다 | `OcrRequestQueue`와 `SessionLog`가 `Backpressure`를 받는다. CONTRIBUTING.md 4에 오프라인 예외를 같은 커밋에서 적었다 |
 | D-18 | 목표 수치 없음. 첫 측정을 기준선으로 보고 | 이 문서 |
+| count_mismatch (2026-11-30) | 코드는 두고 기본 리포트에서 끈다. `--thresholds`로 켤 수 있다. 앱별 규칙(D-10 B/C)이나 새 화면으로 정밀도가 오른 뒤에 다시 켠다 | `Thresholds::count_mismatch`(기본 `false`). `dev report --thresholds <json>`에 `{"count_mismatch": true}`. 리포트의 `thresholds`에 찍힌다. 요구사항 예시 테스트는 켜고 돈다 |
+| D-26 평가 도구 | B. 합성은 셸 + ffmpeg + `say`(`eval/compare/build.sh`), 지표는 C++ `democued dev eval` | 확정(2026-11-30). 2~4단계와 같은 방식 |
+| D-27 대본 형식 | A. 한 줄에 한 문장, 시각 없음 | 확정(2026-11-30). 오프라인에서는 `delay_ms`가 없고 `tts(timing)` 원인도 없다(8.9) |
+| D-28 별도 TTS 형식 | A. 파일 하나 + 오프셋 | 확정(2026-11-30). `FileAudioSource`가 오프셋만큼 무음을 붙이거나 앞을 잘라 샘플 번호 = 세션 시각을 지킨다(5.2). 오프셋은 ±1시간까지(아래 "리뷰 후속 수정") |
+| D-29 실행 방식 | A. 동기 실행 | 확정(2026-11-30). 데몬은 6단계. 60 s 영상이 3.7~21 s에 끝난다(아래) |
 | 의존성 | nlohmann-json 승인 | vcpkg `nlohmann-json` 3.12.0#2, `overrides`로 고정. `democue_report`(로그 읽기, 리포트 쓰기)와 `dev eval`만 PRIVATE로 쓴다 |
-
-### 소유자가 아직 정하지 않은 것: 가장 작은 선택지로 진행
-
-| ID | 택한 것 | 이유 | 바꾸려면 |
-|----|---------|------|----------|
-| D-26 평가 도구 | B. 합성은 셸 + ffmpeg + `say`(`eval/compare/build.sh`), 지표는 C++ `democued dev eval` | 2~4단계와 같은 방식. ±1 s 매칭과 원인 집계는 테스트가 필요한 로직이다 | 소유자가 다른 선택지를 고르면 `eval/compare/`만 바뀐다 |
-| D-27 대본 형식 | A. 한 줄에 한 문장, 시각 없음 | 합성 세트가 모두 이 형식으로 충분하다. 그래서 오프라인에서는 `delay_ms`가 없고 `tts(timing)` 원인도 없다(8.9) | B(줄마다 시각)를 고르면 `units_from_script`가 의도 창(7.2)을 쓴다 |
-| D-28 별도 TTS 형식 | A. 파일 하나 + 오프셋 | `FileAudioSource`가 오프셋만큼 무음을 붙이거나 앞을 잘라 샘플 번호 = 세션 시각을 지킨다(5.2) | |
-| D-29 실행 방식 | A. 동기 실행 | 데몬은 6단계. 60 s 영상이 3.7~21 s에 끝난다(아래) | |
 
 ## 구성
 
@@ -87,10 +84,10 @@
 
 | 방식 | car(튜닝) Youden J | work + food(평가) Youden J |
 |------|--------------------|----------------------------|
-| 단어별 창 | **0.56** (T 0.65) | 0.61 (T 0.60) |
+| 단어별 창 | **0.56** (T 0.65) | 0.54 (T 0.60) |
 | 발화 전체 창(7.6) | 0.29 (T 0.60) | 0.31 (T 0.65) |
 
-음성 = E0 문장(car 10, 평가 20), 양성 = E1 + E2 문장(car 58, 평가 114). 튜닝 분할에서 고르고 평가 분할이 같은 방향인지 확인했다. 단어별 창만 남기고 7.6 방식은 지웠다.
+음성 = E0 문장(car 10, 평가 20), 양성 = E1 + E2 문장(car 58, 평가 114). 튜닝 분할에서 고르고 평가 분할이 같은 방향인지 확인했다. 단어별 창 수치는 리뷰 수정 뒤 `--thresholds`로 `sync`를 바꿔 다시 쟀다. car J는 T 0.55/0.60/0.65/0.70에서 0.43/0.52/0.56/0.53, 평가 분할 J는 0.53/0.54/0.53/0.32다. 평가 분할의 최댓값은 0.60이지만 0.65와 0.015 차이다. car 음성이 10문장뿐이라 FPR이 0.1 단위로 움직이므로 0.60과 0.65 사이의 선택은 문장 하나로 바뀔 수 있다. 단어별 창만 남기고 7.6 방식은 지웠다.
 
 ### 임계값 (D-8)
 
@@ -103,6 +100,7 @@
 | `T_conf` | 0.5 | 5.4 초안 |
 | 창 | ±1,000 ms | 7.4 `none` 초안 |
 | DTW `T_shift`, λ | 3,000 ms, 0.05/s | 7.7 초안, λ는 초안(20 s 떨어지면 불일치 하나와 같은 비용) |
+| `count_mismatch` | `false` | 소유자 결정(2026-11-30). 임계값이 아니라 규칙 스위치지만 같은 `--thresholds` 경로로 켠다 |
 
 모든 임계값은 `compare::kThresholds` 한곳에 있고, 리포트의 `thresholds`에 그대로 찍힌다.
 
@@ -141,13 +139,13 @@ E0 7개 실행은 같은 오디오 3편의 반복이라 고유 문장 30개 기�
 
 | 규칙 | 맞음 | 오탐 | 놓침 | 정밀도 | 재현율 |
 |------|------|------|------|--------|--------|
-| count_mismatch | 4 | 83 | 1 | 0.05 | 0.80 |
+| count_mismatch (켜고 잰 값) | 4 | 73 | 1 | 0.05 | 0.80 |
 | exclusive_states | 1 | 0 | 2 | 1.00 | 0.33 |
 | value_mismatch | 1 | 0 | 3 | 1.00 | 0.25 |
 
-car(튜닝)는 4/4, 오탐 0이다. 평가 분할의 원인:
+이 표는 E0~E4 34개 실행 전체의 정합성 항목을 E4 라벨과 맞춘 것이다(E0~E3 화면에는 모순이 없으므로 그 화면의 발견은 모두 오탐). E4 실행만 보면 count_mismatch는 4/3/1(정밀도 0.57)이다. 기본 리포트(count_mismatch 꺼짐)에서는 count_mismatch 0/0/5다. car(튜닝)는 4/4, 오탐 0이다. 평가 분할의 원인:
 
-- count_mismatch 오탐 83건은 서로 다른 화면 8장(E0 work 4장 6건, food 2장 2건, E4 work·food 3건)이 E0~E3 변형마다 반복된 것이다. 원인: "멤버 12명", "작업 14개", "가게 24곳"처럼 전체 수를 말하는 요약 옆의 목록이 그 라벨을 한두 번 언급하면(`하위작업 3/5`, `멤버 초대`) 수가 다르다고 본다. 범용 규칙(D-10 A)은 "총계"와 "이 목록의 항목 수"를 구분하지 못한다. food E4의 오탐 2건은 목록 행 안의 "참치김밥 외 1개"를 요약으로 읽었다.
+- count_mismatch 오탐 73건은 서로 다른 화면 8장(E0 work 3장 5건, food 2장 2건이 E0~E3 변형 10개씩에서 반복, E4 work 2장·food 1장 3건)이다. 첫 측정은 83건, 9장이었다. 짧은 라벨을 정확히만 맞추게 바꾼 뒤(아래 "리뷰 후속 수정") work 화면 05의 OCR 오독 "엠버 12명"이 목록 행 "멤버 초대"와 더 이상 짝지어지지 않아 10건이 빠졌다. 원인: "멤버 12명", "작업 14개", "가게 24곳"처럼 전체 수를 말하는 요약 옆의 목록이 그 라벨을 한두 번 언급하면(`하위작업 3/5`, `멤버 초대`) 수가 다르다고 본다. 범용 규칙(D-10 A)은 "총계"와 "이 목록의 항목 수"를 구분하지 못한다. food E4의 오탐 1건은 목록 행 안의 "참치김밥 외 1개"를 요약으로 읽었다. work E4의 2건은 "멤버12명"과 "작업 15개"(총계)다.
 - exclusive_states 놓침 2건: 상태어 사전이 주행 상태(주행 중/정차 중/도착 …)만 안다. work `완료`/`진행 중`, food `조리 중`/`픽업 완료`는 사전에 없다. D-10 A가 예상한 한계다.
 - value_mismatch 놓침 3건: work `총 25건 중 1-8 표시`(단위 뒤에 글이 더 있어 수량으로 읽지 않음), food `19,400원`/`18,400원`(값만 있는 블록이 다른 라벨과 짝지어짐), food `주문번호 1072`/`1027`(단위 없는 수).
 - count_mismatch 놓침 1건: work `검토 대기 3`(단위 없는 수).
@@ -162,7 +160,7 @@ car(튜닝)는 4/4, 오탐 0이다. 평가 분할의 원인:
 | 버린 프레임 / OCR 요청 / 오디오 | 0 / 0 / 0 (15개 모두) | 0 / 0 / 0 |
 | 건너뛴 부분 디코딩 | 1회(1개 실행) | 해당 없음 |
 | 리포트 항목(종류, 원인, 문장) | 15개 변형 모두 오프라인과 같다 | |
-| E0 오탐률 / E1 ±5 s 검출률 / E2 / E3 | 0.20 / 0.56, 0.89 / 1.00 / 1.00 | 같음 |
+| E0 오탐률 / E1 ±5 s 검출률 / E2 / E3 | 0.20 / 0.59, 0.89 / 1.00 / 1.00 | 같음 |
 
 - 실시간에서 아무것도 버리지 않았으므로 두 모드의 차이가 생길 곳이 없었다. 백프레셔로 놓친 불일치(10.4의 질문)는 이 데이터에서 0건이다. 합성 영상은 10장짜리 60 s라 OCR 큐가 찰 일이 적다.
 - 유효성: 덮개 열림, AC 전원, `caffeinate -dimsu`. 그러나 15개 중 5개 실행(e0_car, e0_food, e0_work, e2_car, e2_work) 전후의 1분 load average가 8을 넘었다(최대 27.7, 다른 프로그램). 지연 측정이었다면 무효인 실행이다. 여기서 보는 것은 "버림이 생겼는가"이고, 부하가 높을수록 버림이 생기기 쉬우므로 부하 아래에서도 0이었다는 결과는 그대로 쓴다. 지연(P2, P3)은 이번에 다시 재지 않았다.
@@ -174,7 +172,7 @@ car(튜닝)는 4/4, 오탐 0이다. 평가 분할의 원인:
 ## 요구사항의 두 예시 (12장 완료 기준)
 
 - 도착 내레이션: `AnalyzeTest.ArrivalNarrationOverDrivingScreenIsAContentMismatch`. "도착 후에는 점수만 남기지 않습니다"를 "정차 중 / 잠깐 멈췄어요 / 아직 미정 / 가는 길" 화면 위에서 들으면 점수 0, 못 찾은 내용어 [도착, 점수, 남기], 원인 `content`, `content_sync` 항목 하나. `SyncTest.NothingOnTheScreenMatchesTheArrivalNarration`, `TermsTest.ArrivalNarrationKeepsTheThreeContentWords`도 같은 예시다.
-- 급가속 2회: `AnalyzeTest.SummaryCountMissingFromTheEventListIsReported`(요약 "급가속 2회", 같은 화면 이벤트 목록에 급가속 없음 → count_mismatch 2 vs 0, 장면 시작 시각의 항목). 목록에 급가속이 3개인 경우(2 vs 3)와 2개인 경우(발견 없음)는 `ConsistencyTest`가 확인한다. E4 car의 실제 OCR에서도 둘 다 나왔다.
+- 급가속 2회: `AnalyzeTest.SummaryCountMissingFromTheEventListIsReported`(요약 "급가속 2회", 같은 화면 이벤트 목록에 급가속 없음 → count_mismatch 2 vs 0, 장면 시작 시각의 항목). count_mismatch는 기본으로 꺼져 있으므로 이 테스트는 켜고 돌고, 기본 임계값으로는 발견이 없다는 것도 확인한다. 목록에 급가속 대신 급감속이 있는 변형은 `ConsistencyTest.ListItemsOneSyllableApartAreOtherEvents`가 확인한다. 목록에 급가속이 3개인 경우(2 vs 3)와 2개인 경우(발견 없음)는 `ConsistencyTest`가 확인한다. E4 car의 실제 OCR에서도 둘 다 나왔다.
 
 ## design.md와 다른 것
 
@@ -191,19 +189,45 @@ design.md 본문은 9.7 한 줄(T2 대기) 외에는 이 PR에서 고치지 않�
 | 7.4 지시 표현 | `past`/`future` 창 | `none` 창만 | 평가 데이터에 지시 표현이 없어 잴 수 없다. R1 실제 사례에서 다시 본다 |
 | 7.5 #1 힌트 | `comparable_hint = none`이면 비교 대상 아님 | 없음 | 오프라인 대본(D-27 A)에 힌트 자리가 없다. 6단계 `check`의 의도와 함께 |
 | 7.6 원인 `tts(timing)` | ① 지연만 큼 | 없음 | 오프라인 대본에 의도 시각이 없다(8.9가 이미 그렇게 적었다) |
-| 6.8 `pipeline_gap` 항목 | 버린 OCR·오디오 구간 | OCR이 버려진 장면이 창에 있으면 해당 문장이 `cause = unknown`. 별도 항목은 없다 | 오프라인은 버리지 않는다. 실시간 리포트는 6단계 |
+| 6.8 `pipeline_gap` 항목 | 버린 OCR·오디오 구간 | 한 번도 OCR되지 않은 장면(버림, 불안정)이 창에 있고 비교 ②가 `T_sync`에 못 미치면 그 문장은 비교 대상 아님(`no_ocr`), `cause = unknown`. 읽은 장면만으로 통과하면 통과다. 별도 항목은 없다 | 7.6 "판정 근거 부족 → unknown". 오프라인은 버리지 않는다. 실시간 리포트는 6단계 |
+| 6.6 `not_comparable_reason` | `no_content_terms`, `no_screen_text`(7.5) | `no_ocr` 값을 더했다 | 위 줄. "글자 없음"과 "읽지 못함"을 구분한다 |
+| 8.8 `data` | 최상위 필드 목록 | 최상위 `thresholds`(이 실행의 `Thresholds` 전체)를 더했다 | `--thresholds`로 다시 채점한 리포트가 어떤 값으로 나왔는지 리포트만 보고 알 수 있게 |
+| 7.8 수량 vs 목록 | 규칙 켜짐 | 기본 꺼짐, `count_mismatch: true`로 켬 | 소유자 결정(2026-11-30), 정밀도 0.05 |
+| 7.8 라벨 비교 | `T_term` 퍼지 매칭 | 3글자 이하 라벨은 정확히 같을 때만, 상태어 블록의 덤 한 글자는 음절이 아닐 때만 | 아래 "리뷰 후속 수정" |
 | 8.9 `--profile`, `--types`, `--min-severity`, `--limit` | 리포트 필터 | `--include-ok`만 | 에이전트 CLI(6단계) 옵션 |
 | 8.10 `ConsistencyFinding.rule_id` | 규칙 이름 | 종류(`kind`)와 같다 | 범용 규칙만(D-10 A) |
 | 9.3 로그 큐 | 장면 레코드 50 ms 대기 후 버림 | 실시간은 `try_lock` 실패 시 버리고 셈(2단계 결정 유지), 오프라인은 락을 기다림 | 9.7 |
 
+## 리뷰 후속 수정 (두 번째 독립 검증, 2026-11-30)
+
+| 결함 | 고친 것 | 테스트 |
+|------|---------|--------|
+| 화면의 "총 99999999999건"을 `int`로 바꾸며 미정의 동작 | 정수이고 `int`에 들어가는 값만 요약 수로 본다 | `ConsistencyTest.SummaryCountTooLargeForACountIsSilent` |
+| 장면 0이 없는 로그에서 증거 장면을 0으로 내 debug abort, release end 역참조 | 증거 장면은 `optional`. 아무것도 맞지 않고 재생 중인 장면도 없으면 `scene_id`, `best_scene_id`가 `null` | `ReportJsonTest.SentenceHeardBeforeTheFirstSceneNamesNoScene` |
+| 급가속과 급감속이 한 라벨(자모 유사도 0.889 ≥ `T_term`) | 3글자 이하 라벨은 정확히 같을 때만 같은 라벨, 목록 항목 매칭도 정확한 부분 문자열 | `ConsistencyTest.ListItemsOneSyllableApartAreOtherEvents`, `LabelsOneSyllableApartAreNotOneLabel` |
+| "도착지"를 상태어 "도착"으로 읽음 | 상태어 블록의 덤 한 글자는 한글 음절이 아닐 때만(글머리표, 아이콘) | `ConsistencyTest.WordHoldingAStateIsNotTheState` |
+| 장면 0 OCR됨 + 장면 1 버려짐이면 `cause=content` | 위 "design.md와 다른 것" 6.8 줄 | `AnalyzeTest.FailedMatchBesideAnUnreadSceneCannotBeChecked`, `MatchBesideAnUnreadSceneStillPasses` |
+| `score_unit` 매개변수 6개, `build_match_table` 중첩 4단계 | `Heard`를 받고, 블록 훑기를 `best_cell`로 | 기존 테스트(동작 변화 없음) |
+| 숫자 뒤 단어 "3 시작"이 `3시작` | 단위어(또는 단위어+조사)일 때만 붙인다 | `TermsTest.ANumberJoinsOnlyACounterAfterIt` |
+| 명사 측면, 주문서가 서술어로 빠짐 | 받침(ㄹ 제외) 뒤 `-면`, 받침 뒤 `-서`(`면서` 제외)는 명사 | `TermsTest.AFinalConsonantBeforeMyeonOrSeoMarksANoun` |
+| 실패한 실행이 이전 분석의 `analyze.json`, `script.txt`를 남김 | 파이프라인 실행이 로그를 비울 때 둘을 지운다 | `SessionDirTest.RemovedAnalyzeInputsDoNotReadBack` |
+| UTF-8이 아닌 대본이 파이프라인 뒤에 파일 이름 없이 실패하고 `report.json`을 0바이트로 | 파이프라인 전에 파일과 줄을 밝혀 실패, 리포트 문자열을 만든 뒤에 파일을 연다 | `SessionDirTest.NonUtf8ScriptLineIsNamedByFileAndLine` |
+| `--log-dir .`의 session_id가 `"."` | 절대 경로로 정규화한 디렉터리 이름 | `SessionDirTest.SessionIdIsTheDirectoryADotPathStandsFor` |
+| `--tts-offset-ms` 범위 없음(큰 값이면 그만큼 무음 할당) | `--tts-offset-ms`, `--audio-offset-ms`는 ±1시간(P4 최장 세션 30분보다 길고 앞 무음이 250 MB 미만)을 넘으면 인자 오류(종료 코드 2) | `DemocuedArgsTest.OffsetBeyondAnHourIsAnArgumentError` |
+
+- 수치 영향: 같은 로그(`sessions/stage5-final2`, `stage5-rt`의 복사본)를 `dev report`로 다시 채점했다. E0~E3의 문장·항목 수치(E0 오탐, E1, E2, E3, 정밀도, 원인 정확도)는 바이트까지 같다. 바뀐 것은 정합성 항목뿐이다. 켜고 잰 count_mismatch 오탐이 83→73(위 "E4"), 기본 리포트의 정합성 오탐이 0이다. 내용어 규칙 두 개(측면·주문서, "3 시작")는 이 데이터의 내레이션에 해당 단어가 없어 수치를 바꾸지 않았다. 버린 장면이 없는 데이터라 6.8 수정도 수치를 바꾸지 않는다.
+- 기본 리포트의 오탐(깨끗한 work 영상 `e0_work`, 62 s): 첫 측정은 내용 오탐 3건 + count_mismatch 6건이었다. 지금은 내용 오탐 3건뿐이다(위 "E0 오탐"의 work 2, 5, 7).
+- 실시간 `stage5-rt`의 이전 채점 파일은 첫 리뷰 수정 전 바이너리로 만든 것이었다. 다시 채점하면 E1 +5 s가 0.59(16/27)로 오프라인과 같다.
+
 ## 남은 위험과 못 한 것
 
-- **정합성 규칙은 튜닝 앱 밖에서 오탐이 많다**(count_mismatch 정밀도 0.05). "총계 vs 목록" 구분이 범용 규칙으로 안 된다. 다음 선택지: (1) 요약 수가 목록 행 수보다 크고 목록이 잘렸거나 페이지 표시가 있으면 끄기, (2) D-10 B/C 앱별 규칙 파일. 평가 분할을 이미 봤으므로 고친 뒤에는 새 화면으로 다시 재야 한다.
+- **정합성 규칙은 튜닝 앱 밖에서 오탐이 많다**(count_mismatch 정밀도 0.05). "총계 vs 목록" 구분이 범용 규칙으로 안 된다. 그래서 기본 리포트에서 껐다. 다시 켜기 전의 선택지: (1) 요약 수가 목록 행 수보다 크고 목록이 잘렸거나 페이지 표시가 있으면 끄기, (2) D-10 B/C 앱별 규칙 파일. 평가 분할을 이미 봤으므로 고친 뒤에는 새 화면으로 다시 재야 한다.
 - 상태어 사전은 주행 앱 어휘뿐이다. 다른 앱의 배타 상태는 못 찾는다.
 - E4 짝 화면이 장면 하나로 묶여 정합성 오탐을 그 화면에서 재지 못했다. 같은 장면 안의 숫자 변화(변화 영역 재OCR, 5.3)가 아직 없다.
 - E0 오탐의 주원인은 화면을 그림·숫자로 보여 주는 내레이션이다(R-8, R-13). 내용어 추출에서 용언이 새는 것도 고칠 수 있다. 형태소 분석기는 D-7 결정이 필요하다.
 - 합성 데이터만 쟀다. 한 목소리, 세 앱, 문장마다 장면 하나, 배경음 없음. 소유자 녹화(R1)와 실시간 입력은 7단계.
 - 처리 시간은 부하가 있는 기기에서 잰 참고값이다. D-29 처리 속도 목표는 정하지 않았다.
-- 전체 `ctest`가 드물게 테스트 하나에서 실패했다(약 27회 중 2회). 한 번은 `AsrWorkerTest.ABacklogOverEightyPercentIsSkippedAndMarksTheNextUtterance`(이 PR에서 로그 정책 인자만 바뀐 테스트)였고, 다른 한 번은 어느 테스트인지 기록하지 못했다. 단독 반복(OCR 테스트 200회, ASR 테스트 300회)과 이후 전체 실행에서는 다시 나오지 않았다. 여러 worktree가 같은 시스템 임시 폴더 이름(`democue_log_<테스트 이름>`)으로 동시에 테스트를 돌린 탓으로 보지만 확인하지 않았다(추정).
-- 리뷰에서 나왔지만 고치지 않은 것: 실시간 로그에서 `scene_start`가 버려지면(`log_dropped > 0`) `dev report`가 그 장면의 OCR을 "모르는 장면"으로 보고 실패한다. 말하지 않은 대본 줄이 `no_content_terms`로 세어져 `checks_not_comparable`에 들어간다. 시간 이동 탐색이 아무것도 못 찾으면 이동량 0을 낸다. 증거 장면을 못 찾으면 장면 번호 0을 낸다(0도 실제 번호다). `--thresholds`와 `--tts-offset-ms`의 범위를 검사하지 않는다. `dev eval`은 한 문장에 겹친 항목을 모두 정답으로 센다. `dropped_total`은 단위가 다른 카운터의 합이라 0인지만 뜻이 있다. 리포트 필드 이름 일부가 6.6과 다르다(`diffs`/`word_diffs`, `ok`/`fidelity_ok`, `window`·`scenes` 없음).
+- 이 PR의 `DevEvalTest`는 모든 테스트가 같은 임시 폴더를 만들고 지워서, ctest가 테스트를 병렬 프로세스로 돌리면 서로의 폴더를 지웠다(`ctest -j 18 -R DevEval` 실패). 처음에 기존 테스트 도구 탓으로 추정한 것은 틀렸다. 이제 모든 테스트 임시 경로에 suite 이름, 테스트 이름, pid가 붙는다(`test_support/democue_test/temp_path.h`). 테스트 이름만 쓰던 기존 도구(`democue_log_<테스트 이름>` 등)도 같이 바꿨다. 첫 측정 때 본 `AsrWorkerTest` 실패는 여러 worktree가 그 이름을 함께 쓴 탓으로 보인다(추정). 수정 뒤 `ctest -j 18 --repeat until-fail:20`이 debug와 release 모두 통과했다.
+- 리뷰에서 나왔지만 고치지 않은 것: 실시간 로그에서 `scene_start`가 버려지면(`log_dropped > 0`) `dev report`가 그 장면의 OCR을 "모르는 장면"으로 보고 실패한다. 말하지 않은 대본 줄이 `no_content_terms`로 세어져 `checks_not_comparable`에 들어간다. 시간 이동 탐색이 아무것도 못 찾으면 이동량 0을 낸다. `--thresholds`의 값 범위를 검사하지 않는다(키와 타입만 검사). `dev eval`은 한 문장에 겹친 항목을 모두 정답으로 센다. `dropped_total`은 단위가 다른 카운터의 합이라 0인지만 뜻이 있다. 리포트 필드 이름 일부가 6.6과 다르다(`diffs`/`word_diffs`, `ok`/`fidelity_ok`, `window`·`scenes` 없음).
+- 고치지 않은 것(두 번째 리뷰): `-고`, `-다`, `-라면`으로 끝나는 명사(경고, 바다, 라면)는 여전히 내용어에서 빠진다. 이 어미들은 어떤 어간 뒤에도 붙어 형태소 분석기 없이(D-7) 가를 규칙이 없다. 실패한 실행은 이전 실행의 `summary.json`과 `report.json`을 남긴다(`SessionLog`가 jsonl만 비우고 summary는 끝에 쓴다). 상태어(3~4글자)에는 짧은 라벨의 정확 일치 규칙을 넣지 않았다. 사전의 상태어끼리, 그리고 흔한 이웃 말(주행 후, 정차 전 등)과 자모 유사도가 이미 `T_term` 아래여서 오탐 사례가 없다.
 - 4단계 후속 과제 중 이 단계에서 고치지 않은 것: `dev bench`의 `ocr_latency_from_stable_ms`가 speed 1.0에서만 맞다는 경고, `DevBenchTest`의 `cout` 복원, design.md R-2의 장면 시작 기준, 오디오만 있는 `dev run`의 `--det/--rec/--dict` 필수, `주요/필요/중요`처럼 `요`로 끝나는 명사가 들은 문장을 자르는 문제(`align.cpp`). 마지막 것은 이번 세트의 내레이션에 `요`로 끝나는 명사 단어가 없다.
