@@ -200,6 +200,12 @@ TEST(ThresholdsTest, ReplacesOnlyTheGivenFields) {
   EXPECT_EQ(t.dtw_report_ms, kThresholds.dtw_report_ms);
 }
 
+TEST(ThresholdsTest, TurnsOnCountMismatch) {
+  EXPECT_FALSE(kThresholds.count_mismatch);
+  EXPECT_TRUE(thresholds_from(R"({"count_mismatch": true})").count_mismatch);
+  EXPECT_THROW(thresholds_from(R"({"count_mismatch": 1})"), std::runtime_error);
+}
+
 TEST(ThresholdsTest, AcceptsAnIntegerForAFractionalField) {
   EXPECT_DOUBLE_EQ(thresholds_from(R"({"coverage": 1})").coverage, 1.0);
 }

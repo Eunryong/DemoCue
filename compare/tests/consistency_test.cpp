@@ -51,9 +51,17 @@ void add_event_list(std::vector<ScreenBlock>& blocks, const std::vector<std::str
   }
 }
 
-std::vector<ConsistencyFinding> check(std::vector<ScreenBlock> blocks) {
+// count_mismatch is off by default (compare-stage5.md); these tests check the rule itself.
+constexpr Thresholds kWithCountMismatch = [] {
+  Thresholds t = kThresholds;
+  t.count_mismatch = true;
+  return t;
+}();
+
+std::vector<ConsistencyFinding> check(std::vector<ScreenBlock> blocks,
+                                      const Thresholds& thresholds = kWithCountMismatch) {
   const OcrResult ocr{.image_w = kWidth, .image_h = kHeight, .blocks = std::move(blocks)};
-  return check_consistency(read_screen(kScene, ocr), kThresholds);
+  return check_consistency(read_screen(kScene, ocr), thresholds);
 }
 
 std::vector<std::size_t> evidence_blocks(const ConsistencyFinding& finding) {
@@ -88,6 +96,16 @@ TEST(ConsistencyTest, SummaryCountWithNoMatchingListItem) {
   EXPECT_FALSE(mismatch->list_truncated);
   EXPECT_EQ(findings.at(0).scene_id, kScene);
   EXPECT_TRUE(cites(findings.at(0), 0));
+}
+
+// Precision 0.05 on the eval screens: the rule cannot tell a total ("멤버 12명") from a list.
+TEST(ConsistencyTest, CountMismatchIsOffByDefault) {
+  std::vector<ScreenBlock> blocks{
+      block("급가속 2회", kSummaryBox),
+      block("급제동 1회", kSecondSummaryBox),
+  };
+  add_event_list(blocks, {"급제동", "과속 경고", "차선 이탈 경고"});
+  EXPECT_TRUE(check(blocks, kThresholds).empty());
 }
 
 TEST(ConsistencyTest, SummaryCountBelowListItems) {

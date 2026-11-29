@@ -25,6 +25,7 @@ struct Thresholds {
   std::int64_t window_ms;  // 7.4 row `none`: pre = post
   std::int64_t dtw_report_ms;  // T_shift (7.7): offsets at least this large are reported
   double dtw_lambda_per_s;     // lambda (7.7): cost per second between unit and scene centres
+  bool count_mismatch;         // report the summary count vs list items rule (7.8)
 };
 
 inline constexpr Thresholds kThresholds{
@@ -36,6 +37,9 @@ inline constexpr Thresholds kThresholds{
     .window_ms = 1000,      // 7.4 draft
     .dtw_report_ms = 3000,  // 7.7 draft
     .dtw_lambda_per_s = 0.05,  // draft: 20 s apart costs as much as no match
+    // Off: precision 0.05 on the eval screens, it cannot tell a total ("멤버 12명") from a list
+    // (owner decision, docs/decisions/compare-stage5.md). On again after D-10 B/C or new screens.
+    .count_mismatch = false,
 };
 
 // design.md 7.6 shift probe offsets (draft, matching the E1 shifts).

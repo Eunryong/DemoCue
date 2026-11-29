@@ -496,7 +496,7 @@ std::vector<ConsistencyFinding> check_consistency(const ScreenText& screen,
   }
   std::vector<ConsistencyFinding> out;
   for (const Quantity& q : c.quantities) {
-    if (is_summary_count(c, q)) {
+    if (thresholds.count_mismatch && is_summary_count(c, q)) {
       check_count(c, q, out);
     }
   }

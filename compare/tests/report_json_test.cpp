@@ -344,10 +344,11 @@ TEST(ReportJsonTest, EchoesEveryThresholdByItsCppName) {
   Thresholds tuned = kThresholds;
   tuned.sync = kTunedSync;
   const json echoed = json::parse(report_json(session(), report(), tuned, false)).at("thresholds");
-  EXPECT_EQ(echoed.size(), 8U);
+  EXPECT_EQ(echoed.size(), 9U);
   EXPECT_DOUBLE_EQ(echoed.at("sync").get<double>(), kTunedSync);
   EXPECT_EQ(echoed.at("window_ms"), kThresholds.window_ms);
   EXPECT_DOUBLE_EQ(echoed.at("dtw_lambda_per_s").get<double>(), kThresholds.dtw_lambda_per_s);
+  EXPECT_EQ(echoed.at("count_mismatch"), false);
 }
 
 // Scene ids need not start at 0: the first scene here starts after the sentence ends, so no scene

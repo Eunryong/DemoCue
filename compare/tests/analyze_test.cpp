@@ -301,8 +301,6 @@ TEST(AnalyzeTest, ScreenWithoutTextIsNotComparable) {
   EXPECT_TRUE(report.items.empty());
 }
 
-// Requirement example 2 (design.md 1.1): the summary says 급가속 2회 and the event list on the same
-// screen has no 급가속 item. The report places the finding at its scene.
 // A block in a grid of kColumnWidth columns and kRowHeight rows.
 ScreenBlock block_at(std::string text, int column, int row) {
   return {
@@ -318,6 +316,9 @@ ScreenBlock block_at(std::string text, int column, int row) {
   };
 }
 
+// Requirement example 2 (design.md 1.1): the summary says 급가속 2회 and the event list on the same
+// screen has no 급가속 item. The report places the finding at its scene. count_mismatch is off by
+// default (compare-stage5.md) and turned on here.
 TEST(AnalyzeTest, SummaryCountMissingFromTheEventListIsReported) {
   constexpr int kListRow = 4;  // the event list starts below the summary row
   OcrResult ocr{
@@ -336,7 +337,10 @@ TEST(AnalyzeTest, SummaryCountMissingFromTheEventListIsReported) {
       .scenes = {{.scene_id = 3, .t_start_ms = 2000, .t_end_ms = 8000, .ocr = std::move(ocr)}},
       .finals = {},
   };
-  const Report report = analyze(snapshot, {}, kThresholds);
+  Thresholds with_count_mismatch = kThresholds;
+  with_count_mismatch.count_mismatch = true;
+  EXPECT_TRUE(analyze(snapshot, {}, kThresholds).findings.empty());
+  const Report report = analyze(snapshot, {}, with_count_mismatch);
   ASSERT_EQ(report.findings.size(), 1U);
   const auto& mismatch = std::get<CountMismatch>(report.findings.at(0).what);
   EXPECT_EQ(mismatch.label, "급가속");
