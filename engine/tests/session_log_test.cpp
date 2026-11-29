@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -11,8 +12,10 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
@@ -52,7 +55,7 @@ TEST(SessionLogTest, WritesSceneEventsInOrderAsJsonLines) {
   };
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(SceneStart{.scene_id = 0, .t_ms = 0, .transition = Transition::kStart});
   log.record(stable);
   log.record(gradual);
@@ -82,7 +85,7 @@ TEST(SessionLogTest, EachMetricsLineCoversTheTimeSinceThePreviousOne) {
   constexpr milliseconds kSecondLine{1500};
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   add_frames(metrics, kFirstFrames, kFirstTime);
   log.write_metrics(kSecond, kQueueDepth, 1);
   add_frames(metrics, kSecondFrames, kSecondTime);
@@ -122,7 +125,7 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
   };
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(ready);
   log.record(OcrDropped{.scene_id = 4, .reason = OcrDropReason::kSuperseded});
   log.write_metrics(kSecond, 0, 0);
@@ -149,7 +152,7 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
 TEST(SessionLogTest, LeavesOutTheLatencyWhenTheSceneStartIsUnknown) {
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   OcrReady ready;
   ready.latency_ms = std::nullopt;
   log.record(ready);
@@ -169,7 +172,7 @@ TEST(SessionLogTest, SummaryCoversTheWholeSession) {
   constexpr milliseconds kEnd{1400};
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   add_frames(metrics, kFirstFrames, kFirstTime);
   log.write_metrics(kSecond, 0, 0);
   add_frames(metrics, kLaterFrames, kLaterTime);
@@ -188,7 +191,7 @@ TEST(SessionLogTest, AudioPlaybackLatenessAndDropsAreLogged) {
   constexpr milliseconds kEnd{1200};
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   metrics.audio_late.record(kLate);
   metrics.audio_dropped_samples += kDroppedSamples;
   log.write_metrics(kSecond, 0, 0);
@@ -206,13 +209,54 @@ TEST(SessionLogTest, FullEventQueueDropsAndCountsInsteadOfWaiting) {
   constexpr std::size_t kOverflow = 3;
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   for (std::size_t i = 0; i < kSessionLogCapacity + kOverflow; ++i) {
     log.record(SceneStart{.scene_id = static_cast<std::int64_t>(i)});
   }
   EXPECT_EQ(metrics.log_dropped.load(), kOverflow);
   log.write_metrics(kSecond, 0, 0);
   EXPECT_EQ(read_lines(dir.path() / "scenes.jsonl").size(), kSessionLogCapacity);
+}
+
+// The writer takes the event lock once per write_metrics. Offline (kBlock), T2 waits for it
+// instead of dropping, so a writer running flat out loses no scene event.
+TEST(SessionLogTest, BlockingLogKeepsEverySceneEventWhileTheWriterRuns) {
+  constexpr int kRounds = 20;
+  constexpr std::size_t kBatch = kSessionLogCapacity - 1;  // the queue never fills
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kBlock);
+  std::atomic<int> writes{0};
+  std::atomic<bool> done{false};
+  std::jthread writer([&] {
+    while (!done.load()) {
+      log.write_metrics(kSecond, 0, 0);
+      writes.fetch_add(1);
+    }
+  });
+  for (int round = 0; round < kRounds; ++round) {
+    for (std::size_t i = 0; i < kBatch; ++i) {
+      log.record(SceneStart{.scene_id = static_cast<std::int64_t>(i)});
+    }
+    // Two more writes guarantee one whole swap after the batch, so the next batch starts empty.
+    const int seen = writes.load();
+    while (writes.load() < seen + 2) {
+    }
+  }
+  done.store(true);
+  writer.join();
+  EXPECT_EQ(metrics.log_dropped.load(), 0U);
+  EXPECT_EQ(read_lines(dir.path() / "scenes.jsonl").size(), kRounds * kBatch);
+}
+
+TEST(SessionLogTest, BlockingLogStillDropsWhenTheQueueIsFull) {
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kBlock);
+  for (std::size_t i = 0; i <= kSessionLogCapacity; ++i) {
+    log.record(SceneStart{.scene_id = static_cast<std::int64_t>(i)});
+  }
+  EXPECT_EQ(metrics.log_dropped.load(), 1U);
 }
 
 constexpr std::int64_t kLatencyMs = 812;
@@ -249,7 +293,7 @@ TEST(SessionLogTest, WritesUtterancesAsJsonLines) {
   };
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(partial);
   log.record(final_utterance());
   log.write_metrics(kSecond, 0, 0);
@@ -278,7 +322,7 @@ TEST(SessionLogTest, UnknownLatencyIsNull) {
   offline.final = FinalInfo{.asr_latency_ms = std::nullopt, .decode_ms = kDecodeMs};
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(offline);
   log.write_metrics(kSecond, 0, 0);
   const cv::FileStorage line = parse(read_lines(dir.path() / "utterances.jsonl").at(0));
@@ -291,7 +335,7 @@ TEST(SessionLogTest, ControlCharactersAndBackslashesAreEscaped) {
   odd.text = "a\\b\nc\td";
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(odd);
   log.write_metrics(kSecond, 0, 0);
   const auto lines = read_lines(dir.path() / "utterances.jsonl");
@@ -302,7 +346,7 @@ TEST(SessionLogTest, ControlCharactersAndBackslashesAreEscaped) {
 TEST(SessionLogTest, SummaryCountsFinalAndPartialUtterances) {
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(Utterance{});
   log.record(final_utterance());
   log.record(final_utterance());
@@ -317,7 +361,7 @@ TEST(SessionLogTest, FullUtteranceQueueDropsAndCountsInsteadOfWaiting) {
   constexpr std::size_t kOverflow = 2;
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   for (std::size_t i = 0; i < kSessionLogCapacity + kOverflow; ++i) {
     log.record(Utterance{});
   }
@@ -329,7 +373,7 @@ TEST(SessionLogTest, AsrSkipsAreLogged) {
   constexpr std::uint64_t kSkippedMs = 24500;
   const TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   metrics.asr_partial_skipped += kPartials;
   metrics.asr_audio_skipped_ms += kSkippedMs;
   log.write_metrics(kSecond, 0, 0);
@@ -347,7 +391,8 @@ TEST(SessionLogTest, ThrowsWhenTheDirectoryCannotBeCreated) {
   fs::create_directories(dir.path());
   std::ofstream(dir.path() / "file") << "x";
   PipelineMetrics metrics;
-  EXPECT_THROW(SessionLog(dir.path() / "file" / "logs", metrics), std::runtime_error);
+  EXPECT_THROW(SessionLog(dir.path() / "file" / "logs", metrics, Backpressure::kDropOldest),
+               std::runtime_error);
 }
 
 }  // namespace

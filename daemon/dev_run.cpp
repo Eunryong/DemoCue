@@ -171,7 +171,9 @@ void run_dev_run(const DevRunArgs& args) {
   if (args.model) {
     model.emplace(*args.model);
   }
-  SessionLog log(args.log_dir, metrics);
+  // speed=max must not lose a scene record, so T2 waits for the log lock (design.md 9.7).
+  SessionLog log(args.log_dir, metrics,
+                 args.speed ? Backpressure::kDropOldest : Backpressure::kBlock);
   std::optional<VideoPath> video;
   if (!model || has_video(args.input)) {
     video.emplace(args, log, metrics);

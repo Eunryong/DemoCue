@@ -17,6 +17,7 @@
 #include <variant>
 
 #include "democue/compare/align.h"
+#include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
@@ -217,8 +218,8 @@ void check(const std::ofstream& out, const fs::path& file) {
 
 }  // namespace
 
-SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics)
-    : dir_(dir), metrics_(metrics) {
+SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics, Backpressure policy)
+    : dir_(dir), metrics_(metrics), policy_(policy) {
   std::error_code error;
   fs::create_directories(dir, error);
   if (error) {
@@ -239,8 +240,8 @@ void SessionLog::queue(Event event, bool may_wait) {
   if (may_wait) {
     lock.lock();
   } else {
-    // T2 never waits (CONTRIBUTING.md 4): if the writer holds the lock for its swap, drop and
-    // count.
+    // T2 waits only offline (CONTRIBUTING.md 4): if the writer holds the lock for its swap, drop
+    // and count.
     static_cast<void>(lock.try_lock());
   }
   if (!lock.owns_lock() || pending_.size() == kSessionLogCapacity) {
@@ -251,12 +252,13 @@ void SessionLog::queue(Event event, bool may_wait) {
 }
 
 void SessionLog::record(const SceneEvent& event) {
-  queue(std::visit([](const auto& e) -> Event { return e; }, event), false);
+  queue(std::visit([](const auto& e) -> Event { return e; }, event),
+        policy_ == Backpressure::kBlock);
 }
 
 void SessionLog::record(OcrReady result) { queue(std::move(result), true); }
 
-void SessionLog::record(const OcrDropped& drop) { queue(drop, false); }
+void SessionLog::record(const OcrDropped& drop) { queue(drop, policy_ == Backpressure::kBlock); }
 
 void SessionLog::record(const Utterance& utterance) { queue_asr(utterance); }
 

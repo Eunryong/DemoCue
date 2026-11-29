@@ -111,7 +111,7 @@ class Rig {
   test::TempDir dir_;
   test::FakeClock clock_;
   PipelineMetrics metrics_;
-  SessionLog log_{dir_.path(), metrics_};
+  SessionLog log_{dir_.path(), metrics_, Backpressure::kDropOldest};
   OcrRequestQueue queue_;
   GatedOcr ocr_{clock_};
   std::jthread worker_;  // last, so it is joined first
@@ -218,7 +218,7 @@ TEST(OcrRequesterTest, NewSceneCancelsAndStableSceneQueuesItsSessionStartTime) {
   constexpr SceneStable kSecondStable{.scene_id = 2, .t_ms = 3400, .keyframe = {.t_ms = 3300}};
   const test::TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   OcrRequestQueue queue(log, metrics, Backpressure::kDropOldest);
   OcrRequester requester(queue, kDoubleSpeed);
   VisionWorker worker;
@@ -239,7 +239,7 @@ TEST(OcrRequesterTest, NewSceneCancelsAndStableSceneQueuesItsSessionStartTime) {
 TEST(OcrRequesterTest, SpeedMaxLeavesTheSceneStartUnknown) {
   const test::TempDir dir;
   PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics);
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   OcrRequestQueue queue(log, metrics, Backpressure::kDropOldest);
   OcrRequester requester(queue, std::nullopt);
   VisionWorker worker;
