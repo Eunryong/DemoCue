@@ -156,6 +156,17 @@ TEST(SessionDirTest, AnalysisWithoutAScriptDropsAnEarlierScript) {
   EXPECT_TRUE(read_session_dir(session.path()).script.empty());
 }
 
+// A pipeline run rewrites the logs, so a later report must not read an earlier analysis's inputs,
+// even when the run fails before it saves its own. Removing twice is not an error.
+TEST(SessionDirTest, RemovedAnalyzeInputsDoNotReadBack) {
+  const SessionCopy session;
+  remove_analyze_inputs(session.path());
+  remove_analyze_inputs(session.path());
+  const SessionDir read = read_session_dir(session.path());
+  EXPECT_FALSE(read.input.has_value());
+  EXPECT_TRUE(read.script.empty());
+}
+
 TEST(SessionDirTest, MalformedLineIsNamedByFileAndLine) {
   const SessionCopy session;
   session.write("scenes.jsonl", "{\"event\":\"scene_start\",\"scene_id\":0,\"t_ms\":0}\n{oops\n");

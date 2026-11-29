@@ -40,6 +40,10 @@ SessionDir read_session_dir(const std::filesystem::path& dir);
 void write_analyze_inputs(const std::filesystem::path& dir, const AnalyzeInput& input,
                           const std::optional<std::filesystem::path>& script);
 
+// Removes analyze.json and script.txt from `dir` if they exist, so a run that rewrites the logs
+// leaves none of an earlier analysis's inputs behind. Throws on a removal failure.
+void remove_analyze_inputs(const std::filesystem::path& dir);
+
 // kThresholds with the fields present in the JSON object in `file` replaced. Throws
 // std::runtime_error naming the file for an unknown key, a wrong type or malformed JSON.
 Thresholds read_thresholds(const std::filesystem::path& file);

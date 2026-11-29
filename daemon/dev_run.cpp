@@ -15,6 +15,7 @@
 
 #include "democue/asr.h"
 #include "democue/audio_ring.h"
+#include "democue/compare/session_dir.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
@@ -177,6 +178,9 @@ void run_dev_run(const DevRunArgs& args) {
   // speed=max must not lose a scene record, so T2 waits for the log lock (design.md 9.7).
   SessionLog log(args.log_dir, metrics,
                  args.speed ? Backpressure::kDropOldest : Backpressure::kBlock);
+  // The logs were just truncated; a failed run must not leave an earlier analysis's inputs for
+  // `dev report` to pair with them.
+  compare::remove_analyze_inputs(args.log_dir);
   std::optional<VideoPath> video;
   if (!model || has_video(args.input)) {
     video.emplace(args, log, metrics);

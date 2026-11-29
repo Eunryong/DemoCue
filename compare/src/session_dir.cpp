@@ -257,6 +257,11 @@ void write_analyze_inputs(const fs::path& dir, const AnalyzeInput& input,
   }
 }
 
+void remove_analyze_inputs(const fs::path& dir) {
+  fs::remove(dir / "analyze.json");
+  fs::remove(dir / "script.txt");
+}
+
 Thresholds read_thresholds(const fs::path& file) {
   const json given = read_json(file);
   return located(file.string(), [&] {
