@@ -2,14 +2,19 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <iostream>
 #include <mutex>
 #include <opencv2/core.hpp>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <thread>
 
+#include "democue/asr.h"
+#include "democue/audio_ring.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
@@ -39,24 +44,6 @@ void run_vision(FrameQueue& frames, OcrRequester& ocr, SessionLog& log, Pipeline
   }
 }
 
-// T6: the only thread that writes log files. Stopping wakes it at once, so the summary's duration
-// ends with the input rather than at the next tick.
-void run_metrics(const std::stop_token& stop, SessionLog& log, const FrameQueue& frames,
-                 const OcrRequestQueue& ocr, const SessionClock& clock) {
-  // Only for tick's wait; it guards no data.
-  std::mutex mutex;
-  std::condition_variable_any tick;
-  std::unique_lock lock(mutex);
-  for (;;) {
-    const SessionTime now = clock.now();
-    tick.wait_for(lock, stop, next_metrics_tick(now) - now, [] { return false; });
-    if (stop.stop_requested()) {
-      return;
-    }
-    log.write_metrics(clock.now(), frames.size(), ocr.size());
-  }
-}
-
 // Runs `body` and keeps its exception for the caller to rethrow once the pipeline has stopped.
 template <class Body>
 void keep_error(std::exception_ptr& error, Body body) {
@@ -67,35 +54,140 @@ void keep_error(std::exception_ptr& error, Body body) {
   }
 }
 
+// T1, T2 and T3.
+class VideoPath {
+ public:
+  VideoPath(const DevRunArgs& args, SessionLog& log, PipelineMetrics& metrics)
+      : source_(args.input, args.speed),
+        // speed=max must not lose frames, so the decoder waits instead (design.md 9.7).
+        frames_(kFrameQueueCapacity, args.speed ? Backpressure::kDropOldest : Backpressure::kBlock,
+                source_.frame_size()),
+        engine_(args.models),
+        ocr_(log, metrics),
+        requester_(ocr_, args.speed) {
+    // The first detection allocates the network's buffers; keep that out of the first scene.
+    engine_.detect(cv::Mat::zeros(source_.frame_size(), CV_8UC3));
+  }
+
+  void start(SessionLog& log, PipelineMetrics& metrics, SessionClock& clock,
+             std::exception_ptr& ocr_error) {
+    ocr_thread_ = std::jthread(
+        [&] { keep_error(ocr_error, [&] { run_ocr_worker(ocr_, engine_, clock, log); }); });
+    vision_ = std::jthread([&] { run_vision(frames_, requester_, log, metrics, clock); });
+    source_.start(frames_, clock, metrics);
+  }
+  // Returns once every frame has been analysed and every OCR request answered.
+  void join() {
+    vision_.join();
+    ocr_.close();
+    ocr_thread_.join();
+  }
+  [[nodiscard]] std::size_t frame_queue_depth() const { return frames_.size(); }
+  [[nodiscard]] std::size_t ocr_queue_depth() const { return ocr_.size(); }
+
+ private:
+  FileVideoSource source_;
+  FrameQueue frames_;
+  OnnxRuntimeOcrEngine engine_;
+  OcrRequestQueue ocr_;
+  OcrRequester requester_;
+  std::jthread ocr_thread_;
+  std::jthread vision_;
+};
+
+// T4 and T5. The source comes after the ring, so its thread is joined before the ring goes.
+class AudioPath {
+ public:
+  AudioPath(const DevRunArgs& args, WhisperModel& model, SessionLog& log, PipelineMetrics& metrics)
+      : ring_(args.speed ? AudioBackpressure::kDrop : AudioBackpressure::kBlock),
+        source_(args.input, args.speed),
+        worker_(
+            ring_, log, metrics,
+            [&model](std::span<const float> pcm, std::int64_t origin_ms) {
+              return model.transcribe(pcm, origin_ms);
+            },
+            args.speed) {}
+
+  void start(PipelineMetrics& metrics, SessionClock& clock) {
+    asr_ = std::jthread([this, &clock] { worker_.run(clock); });
+    source_.start(ring_, clock, metrics);
+  }
+  // Returns once every utterance has been decoded and logged.
+  void join() { asr_.join(); }
+
+ private:
+  AudioRing ring_;
+  FileAudioSource source_;
+  AsrWorker worker_;
+  std::jthread asr_;
+};
+
+void write_metrics(SessionLog& log, const std::optional<VideoPath>& video, SessionTime now) {
+  log.write_metrics(now, video ? video->frame_queue_depth() : 0,
+                    video ? video->ocr_queue_depth() : 0);
+}
+
+// T6: the only thread that writes log files. Stopping wakes it at once, so the summary's duration
+// ends with the input rather than at the next tick.
+void run_metrics(const std::stop_token& stop, SessionLog& log,
+                 const std::optional<VideoPath>& video, const SessionClock& clock) {
+  // Only for tick's wait; it guards no data.
+  std::mutex mutex;
+  std::condition_variable_any tick;
+  std::unique_lock lock(mutex);
+  for (;;) {
+    const SessionTime now = clock.now();
+    tick.wait_for(lock, stop, next_metrics_tick(now) - now, [] { return false; });
+    if (stop.stop_requested()) {
+      return;
+    }
+    write_metrics(log, video, clock.now());
+  }
+}
+
+// Runs the paths that exist until every input has been processed.
+void play(std::optional<VideoPath>& video, std::optional<AudioPath>& audio, SessionLog& log,
+          PipelineMetrics& metrics, SessionClock& clock, std::exception_ptr& ocr_error) {
+  if (video) {
+    video->start(log, metrics, clock, ocr_error);
+  }
+  if (audio) {
+    audio->start(metrics, clock);
+  }
+  if (video) {
+    video->join();
+  }
+  if (audio) {
+    audio->join();
+  }
+}
+
 }  // namespace
 
 void run_dev_run(const DevRunArgs& args) {
   PipelineMetrics metrics;
-  FileVideoSource source(args.input, args.speed);
-  // speed=max must not lose frames, so the decoder waits instead (design.md 9.7).
-  FrameQueue frames(kFrameQueueCapacity,
-                    args.speed ? Backpressure::kDropOldest : Backpressure::kBlock,
-                    source.frame_size());
-  OnnxRuntimeOcrEngine engine(args.models);
-  // The first detection allocates the network's buffers; keep that out of the first scene.
-  engine.detect(cv::Mat::zeros(source.frame_size(), CV_8UC3));
+  // Loaded before the session clock starts: loading takes seconds.
+  std::optional<WhisperModel> model;
+  if (args.model) {
+    model.emplace(*args.model);
+  }
   SessionLog log(args.log_dir, metrics);
-  OcrRequestQueue ocr(log, metrics);
-  OcrRequester requester(ocr, args.speed);
+  std::optional<VideoPath> video;
+  if (!model || has_video(args.input)) {
+    video.emplace(args, log, metrics);
+  }
+  std::optional<AudioPath> audio;
+  if (model) {
+    audio.emplace(args, *model, log, metrics);
+  }
   SteadySessionClock clock;
   std::exception_ptr log_error;
   std::exception_ptr ocr_error;
   {
     const std::jthread metrics_thread([&](const std::stop_token& stop) {
-      keep_error(log_error, [&] { run_metrics(stop, log, frames, ocr, clock); });
+      keep_error(log_error, [&] { run_metrics(stop, log, video, clock); });
     });
-    std::jthread ocr_thread(
-        [&] { keep_error(ocr_error, [&] { run_ocr_worker(ocr, engine, clock, log); }); });
-    std::jthread vision_thread([&] { run_vision(frames, requester, log, metrics, clock); });
-    source.start(frames, clock, metrics);
-    vision_thread.join();
-    ocr.close();
-    ocr_thread.join();
+    play(video, audio, log, metrics, clock, ocr_error);
   }
   for (const std::exception_ptr& error : {log_error, ocr_error}) {
     if (error) {
@@ -103,12 +195,15 @@ void run_dev_run(const DevRunArgs& args) {
     }
   }
   const SessionTime end = clock.now();
-  log.write_metrics(end, frames.size(), ocr.size());
+  write_metrics(log, video, end);
   log.write_summary(end);
   std::cout << "frames_processed\t" << metrics.frames_processed.load() << "\nframes_dropped\t"
             << metrics.frames_dropped_queue_full.load() << "\nocr_dropped\t"
             << metrics.ocr_dropped_queue_full.load() + metrics.ocr_dropped_superseded.load()
-            << "\nlog_dir\t" << args.log_dir.string() << '\n';
+            << "\naudio_dropped_samples\t" << metrics.audio_dropped_samples.load()
+            << "\nasr_partial_skipped\t" << metrics.asr_partial_skipped.load()
+            << "\nasr_audio_skipped_ms\t" << metrics.asr_audio_skipped_ms.load() << "\nlog_dir\t"
+            << args.log_dir.string() << '\n';
 }
 
 }  // namespace democue::dev

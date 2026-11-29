@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -93,6 +94,7 @@ bool run_run(const Flags& flags) {
   if (!speed) {
     return false;
   }
+  const auto model = get(flags, "--model");
   democue::dev::run_dev_run({
       .input = flags.at("--input"),
       .speed = *speed,
@@ -103,6 +105,7 @@ bool run_run(const Flags& flags) {
               .recognizer = flags.at("--rec"),
               .dictionary = flags.at("--dict"),
           },
+      .model = model ? std::optional<std::filesystem::path>(*model) : std::nullopt,
   });
   return true;
 }
@@ -119,7 +122,7 @@ constexpr std::array<std::string_view, 1> kOcrOptional{"--dump"};
 constexpr std::array<std::string_view, 5> kRunRequired{
     "--input", "--log-dir", "--det", "--rec", "--dict",
 };
-constexpr std::array<std::string_view, 1> kRunOptional{"--speed"};
+constexpr std::array<std::string_view, 2> kRunOptional{"--speed", "--model"};
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 1> kBenchOptional{"--labels"};
 
@@ -134,8 +137,8 @@ constexpr std::array<DevCommand, 3> kCommands{{
     },
     {
         .name = "run",
-        .usage = "democued dev run --input <video> [--speed <rate>|max] --log-dir <dir> "
-                 "--det <onnx> --rec <onnx> --dict <txt>",
+        .usage = "democued dev run --input <media> [--speed <rate>|max] --log-dir <dir> "
+                 "--det <onnx> --rec <onnx> --dict <txt> [--model <ggml.bin>]",
         .required = kRunRequired,
         .optional = kRunOptional,
         .run = run_run,
