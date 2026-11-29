@@ -65,4 +65,43 @@ struct Report {
 RunLabels parse_run_labels(std::string_view text);
 Report parse_report(std::string_view text);
 
+struct KindScore {
+  std::size_t true_pos = 0;
+  std::size_t false_pos = 0;
+  std::size_t false_neg = 0;
+};
+
+struct UnmatchedFinding {
+  std::string variant;
+  std::int64_t t_ms = 0;
+  std::string kind;
+  std::string shot;  // the scene that owns t_ms; empty when none does
+};
+
+// Counts that add up across runs; the ratios are computed from the sums.
+struct RunScore {
+  std::size_t problem_units = 0;  // detectable, not excluded
+  std::size_t detected = 0;       // a problem item of the same type is matched to it
+  std::size_t confused = 0;       // not detected, but a problem item of the other type is
+  std::size_t cause_ok = 0;       // detected, and the nearest same-type item's cause is expected
+  std::size_t undetectable = 0;
+  std::size_t undetectable_detected = 0;
+  std::size_t excluded = 0;
+  std::size_t none_units = 0;
+  std::size_t none_flagged = 0;  // a problem item is matched to it
+  std::size_t problem_items = 0;
+  std::size_t items_true = 0;     // matched to a problem unit of the same type
+  std::size_t items_ignored = 0;  // matched to an excluded unit; left out of precision
+  KindScore diffs;                // over detected units with expected diffs
+  std::map<std::string, KindScore> consistency;
+  std::vector<UnmatchedFinding> unmatched;
+};
+
+RunScore& operator+=(RunScore& sum, const RunScore& run);
+
+// Matches the report to the labels (design.md 10.2): each problem item goes to the nearest unit
+// whose [t_start_ms - 1 s, t_end_ms + 1 s] holds it; each finding goes to the scene that owns its
+// time and takes an unmatched expected finding of its kind there.
+RunScore score_run(const RunLabels& labels, const Report& report);
+
 }  // namespace democue::dev
