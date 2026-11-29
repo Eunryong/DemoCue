@@ -230,9 +230,12 @@ TEST_F(AsrWorkerTest, EachFinalRealignsTheIntentsWhoseWindowHoldsIt) {
   EXPECT_EQ(static_cast<int>(first["missing"]), 1);
   EXPECT_EQ(static_cast<std::string>(first["diffs"][0]["kind"]), "missing");
   EXPECT_EQ(static_cast<int>(first["delay_ms"]), 100 - 300);  // heard word starts at pre-roll
+  EXPECT_EQ(static_cast<int>(first["actual_start_ms"]), 100);
+  EXPECT_EQ(static_cast<int>(first["actual_end_ms"]), 200);
   const cv::FileStorage& second = lines.at(1);
   EXPECT_EQ(static_cast<int>(second["utterance_ids"][1]), 1);
   EXPECT_EQ(static_cast<int>(second["matched"]), 2);
+  EXPECT_EQ(static_cast<int>(second["actual_end_ms"]), 2'100);  // the second final's word
   EXPECT_EQ(second["diffs"].size(), 0U);
 }
 

@@ -194,10 +194,11 @@ std::string json(const compare::IntentAlignment& a) {
   }
   return std::format(
       R"({{"event":"alignment","intent_id":{},"utterance_ids":[{}],"wer":{:.4f},)"
-      R"("coverage":{:.4f},"actual_start_ms":{},"delay_ms":{},"matched":{},"substituted":{},)"
-      R"("missing":{},"inserted":{},"diffs":[{}]}})",
+      R"("coverage":{:.4f},"actual_start_ms":{},"actual_end_ms":{},"delay_ms":{},"matched":{},)"
+      R"("substituted":{},"missing":{},"inserted":{},"diffs":[{}]}})",
       a.intent_id, ids, s.wer, s.coverage, json_or_null(s.actual_start_ms),
-      json_or_null(a.delay_ms), s.matched, s.substituted, s.missing, s.inserted, diffs);
+      json_or_null(s.actual_end_ms), json_or_null(a.delay_ms), s.matched, s.substituted, s.missing,
+      s.inserted, diffs);
 }
 
 std::ofstream open_for_writing(const fs::path& file) {
