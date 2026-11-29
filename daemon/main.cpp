@@ -3,6 +3,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -91,11 +92,28 @@ std::optional<std::optional<double>> parse_speed(std::optional<std::string_view>
   return std::optional(speed);
 }
 
+std::optional<std::int64_t> parse_ms(std::optional<std::string_view> text) {
+  if (!text) {
+    return 0;
+  }
+  std::int64_t ms = 0;
+  const char* last = std::to_address(text->end());
+  const auto [end, error] = std::from_chars(std::to_address(text->begin()), last, ms);
+  if (error != std::errc() || end != last) {
+    return std::nullopt;
+  }
+  return ms;
+}
+
 bool run_run(const Flags& flags) {
   const auto speed = parse_speed(get(flags, "--speed"));
   const auto model = get(flags, "--model");
-  if (!speed || (!model && flags.contains("--script"))) {
-    return false;  // the script is compared with ASR output, which needs the model
+  const auto audio = get(flags, "--audio");
+  const auto offset = parse_ms(get(flags, "--audio-offset-ms"));
+  // The script is compared with ASR output, which needs the model; so is a separate audio file.
+  if (!speed || !offset || (!model && (flags.contains("--script") || audio)) ||
+      (!audio && flags.contains("--audio-offset-ms"))) {
+    return false;
   }
   std::vector<democue::NarrationIntent> intents;
   if (const auto script = get(flags, "--script")) {
@@ -105,6 +123,8 @@ bool run_run(const Flags& flags) {
   }
   democue::dev::run_dev_run({
       .input = flags.at("--input"),
+      .audio = audio ? std::optional<std::filesystem::path>(*audio) : std::nullopt,
+      .audio_offset_ms = *offset,
       .speed = *speed,
       .log_dir = flags.at("--log-dir"),
       .models =
@@ -143,7 +163,9 @@ constexpr std::array<std::string_view, 1> kOcrOptional{"--dump"};
 constexpr std::array<std::string_view, 5> kRunRequired{
     "--input", "--log-dir", "--det", "--rec", "--dict",
 };
-constexpr std::array<std::string_view, 3> kRunOptional{"--speed", "--model", "--script"};
+constexpr std::array<std::string_view, 5> kRunOptional{
+    "--speed", "--model", "--script", "--audio", "--audio-offset-ms",
+};
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 3> kBenchOptional{"--labels", "--script", "--audio"};
 
@@ -160,7 +182,7 @@ constexpr std::array<DevCommand, 3> kCommands{{
         .name = "run",
         .usage = "democued dev run --input <media> [--speed <rate>|max] --log-dir <dir> "
                  "--det <onnx> --rec <onnx> --dict <txt> [--model <ggml.bin> [--script "
-                 "<timeline.json>]]",
+                 "<timeline.json>] [--audio <media> [--audio-offset-ms <ms>]]]",
         .required = kRunRequired,
         .optional = kRunOptional,
         .run = run_run,

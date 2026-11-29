@@ -101,7 +101,7 @@ class AudioPath {
  public:
   AudioPath(const DevRunArgs& args, WhisperModel& model, SessionLog& log, PipelineMetrics& metrics)
       : ring_(args.speed ? AudioBackpressure::kDrop : AudioBackpressure::kBlock),
-        source_(args.input, args.speed),
+        source_(args.audio.value_or(args.input), args.speed, args.audio_offset_ms),
         worker_(ring_, log, metrics,
                 [&model](std::span<const float> pcm, std::int64_t origin_ms) {
                   return model.transcribe(pcm, origin_ms);

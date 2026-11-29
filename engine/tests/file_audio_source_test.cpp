@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -113,10 +114,10 @@ struct Played {
 };
 
 Played play(const fs::path& file, std::optional<double> speed, test::FakeClock& clock,
-            PipelineMetrics& metrics) {
+            PipelineMetrics& metrics, std::int64_t offset_ms = 0) {
   AudioRing ring(AudioBackpressure::kBlock);
   {
-    FileAudioSource source(file, speed);
+    FileAudioSource source(file, speed, offset_ms);
     source.start(ring, clock, metrics);
   }
   Played out{
@@ -184,6 +185,24 @@ TEST(FileAudioSourceTest, MaxSpeedNeverWaits) {
   EXPECT_EQ(played.samples.size(), kDecodedSamples);
 }
 
+TEST(FileAudioSourceTest, OffsetPlacesTheFileOnTheSessionTimeline) {
+  constexpr std::int64_t kOffsetMs = 250;
+  constexpr std::size_t kOffsetSamples = 4000;  // 250 ms at 16 kHz
+  const TempFile wav(".wav");
+  write_wav(wav.path());
+  const std::vector<float> track = decode_audio_file(wav.path());
+  test::FakeClock clock;
+  PipelineMetrics metrics;
+
+  const Played late = play(wav.path(), std::nullopt, clock, metrics, kOffsetMs);
+  ASSERT_EQ(late.samples.size(), kOffsetSamples + track.size());
+  EXPECT_EQ(rms(std::span(late.samples).first(kOffsetSamples)), 0);
+  EXPECT_TRUE(std::equal(track.begin(), track.end(), late.samples.begin() + kOffsetSamples));
+
+  const Played early = play(wav.path(), std::nullopt, clock, metrics, -kOffsetMs);
+  EXPECT_TRUE(std::ranges::equal(early.samples, std::span(track).subspan(kOffsetSamples)));
+}
+
 TEST(FileAudioSourceTest, TellsVideoFromAudioOnlyFiles) {
   constexpr int kSide = 16;
   constexpr double kFps = 30;
@@ -198,13 +217,13 @@ TEST(FileAudioSourceTest, TellsVideoFromAudioOnlyFiles) {
   }
   EXPECT_FALSE(has_video(wav.path()));
   EXPECT_TRUE(has_video(avi.path()));
-  EXPECT_THROW(FileAudioSource(avi.path(), 1.0), std::runtime_error);  // video without audio
+  EXPECT_THROW(FileAudioSource(avi.path(), 1.0, 0), std::runtime_error);  // video without audio
 }
 
 TEST(FileAudioSourceTest, ThrowsForAFileThatIsNotMedia) {
   const TempFile text(".txt");
   std::ofstream(text.path()) << "not audio";
-  EXPECT_THROW(FileAudioSource(text.path(), 1.0), std::runtime_error);
+  EXPECT_THROW(FileAudioSource(text.path(), 1.0, 0), std::runtime_error);
   EXPECT_THROW(has_video(text.path()), std::runtime_error);
 }
 

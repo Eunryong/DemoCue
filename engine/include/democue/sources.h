@@ -52,8 +52,11 @@ std::vector<float> decode_audio_file(const std::filesystem::path& file);
 class FileAudioSource {
  public:
   // Decodes the whole track of `file` up front, so T4 does no I/O. `speed` as FileVideoSource.
+  // `offset_ms` is the session time of the file's first sample (design.md 5.2: a separate TTS file
+  // whose 0 s plays at that video time); a negative offset drops the samples before session 0.
   // Throws std::runtime_error if the file has no decodable audio.
-  FileAudioSource(const std::filesystem::path& file, std::optional<double> speed);
+  FileAudioSource(const std::filesystem::path& file, std::optional<double> speed,
+                  std::int64_t offset_ms);
 
   // Starts T4. Writes 20 ms blocks; each waits until the clock reaches the end of the block divided
   // by the speed, as a capture device delivers a block once it has been played. Lateness goes to
