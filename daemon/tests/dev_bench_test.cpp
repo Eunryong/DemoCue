@@ -9,6 +9,8 @@
 #include <sstream>
 #include <string>
 
+#include "democue_test/temp_path.h"
+
 namespace democue::dev {
 namespace {
 
@@ -17,7 +19,7 @@ namespace fs = std::filesystem;
 class DevBenchTest : public testing::Test {
  protected:
   void SetUp() override {
-    dir_ = fs::path(testing::TempDir()) / "democue_dev_bench";
+    dir_ = test::unique_temp_path("dev_bench");
     fs::remove_all(dir_);
     fs::create_directories(dir_);
     write("summary.json",

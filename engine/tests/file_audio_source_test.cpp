@@ -22,6 +22,7 @@
 #include "democue/audio_ring.h"
 #include "democue/metrics.h"
 #include "democue/sources.h"
+#include "democue_test/temp_path.h"
 #include "fake_clock.h"
 
 namespace democue {
@@ -43,8 +44,7 @@ constexpr double kInt16Full = 32767;
 constexpr std::size_t kDecodedSamples = 16000;  // 1 s at 16 kHz
 
 fs::path temp_path(const std::string& extension) {
-  const auto* info = testing::UnitTest::GetInstance()->current_test_info();
-  return fs::temp_directory_path() / (std::string("democue_audio_") + info->name() + extension);
+  return test::unique_temp_path("audio") += extension;
 }
 
 void put_tag(std::ofstream& out, std::string_view tag) {

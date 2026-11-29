@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "democue/ocr.h"
+#include "democue_test/temp_path.h"
 
 TEST(OcrEngine, RejectsMissingModelFile) {
   const democue::OcrModelPaths paths{
@@ -16,8 +17,7 @@ TEST(OcrEngine, RejectsMissingModelFile) {
 }
 
 TEST(OcrEngine, RejectsModelFileThatIsNotOnnx) {
-  const std::filesystem::path model =
-      std::filesystem::path(testing::TempDir()) / "democue_not_onnx.onnx";
+  const std::filesystem::path model = democue::test::unique_temp_path("not_onnx") += ".onnx";
   std::ofstream(model) << "not a model";
   const democue::OcrModelPaths paths{
       .detector = model,

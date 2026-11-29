@@ -13,6 +13,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "democue/speech.h"
+#include "democue_test/temp_path.h"
 
 namespace democue::compare {
 namespace {
@@ -25,8 +26,7 @@ fs::path fixture() { return fs::path(DEMOCUE_FIXTURES) / "a-20261128-123600"; }
 class SessionCopy {
  public:
   SessionCopy() {
-    const auto* info = testing::UnitTest::GetInstance()->current_test_info();
-    path_ = fs::temp_directory_path() / (std::string("democue_session_") + info->name());
+    path_ = test::unique_temp_path("session");
     fs::remove_all(path_);
     fs::copy(fixture(), path_);
   }
@@ -180,9 +180,7 @@ TEST(SessionDirTest, MissingFileIsNamed) {
 
 // read_thresholds of a file holding `json`, named after the running test and removed afterwards.
 Thresholds thresholds_from(const std::string& json) {
-  const fs::path file = fs::temp_directory_path() /
-                        (std::string("democue_thresholds_") +
-                         testing::UnitTest::GetInstance()->current_test_info()->name() + ".json");
+  const fs::path file = test::unique_temp_path("thresholds") += ".json";
   std::ofstream(file) << json;
   try {
     const Thresholds t = read_thresholds(file);
