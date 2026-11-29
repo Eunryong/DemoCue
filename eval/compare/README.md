@@ -10,6 +10,7 @@
 | `e3_edits.tsv` | E3에서 다시 합성한 문장과 나와야 할 차이 |
 | `e4/<app>/shotNN.html`, `scenes.json` | E4 화면과 화면별 정답 모순 |
 | `labels/<variant>.json` | 변형 하나의 정답. `build.sh`가 위 파일들에서 만든다 |
+| `run.sh` | 모든 변형(또는 glob에 맞는 변형)을 `democued dev analyze`로 분석하고 `dev eval`로 채점한다. `run.sh <출력 폴더> [glob]` |
 
 필요한 것: headless Google Chrome, ffmpeg/ffprobe, jq, macOS `say`(목소리 Yuna). `say` 출력과 Chrome 렌더링이 바뀌면 E3 길이와 E4 PNG가 달라질 수 있다. 그래서 E3는 다시 합성한 문장이 다음 문장 0.3 s 전에 끝나는지 매번 검사하고, 안 맞으면 멈춘다.
 
