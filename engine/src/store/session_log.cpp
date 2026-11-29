@@ -129,9 +129,10 @@ std::string json(const OcrReady& r) {
   const std::string latency =
       r.latency_ms ? std::format(R"("ocr_latency_ms":{},)", *r.latency_ms) : "";
   return std::format(R"({{"event":"scene_ocr","scene_id":{},"ocr_status":"ready","t_ms":{},)"
-                     R"("keyframe_t_ms":{},{}"detect_ms":{},"recognize_ms":{},"blocks":[{}]}})",
-                     r.scene_id, r.t_ms, r.keyframe_t_ms, latency, r.detect_ms, r.recognize_ms,
-                     blocks);
+                     R"("keyframe_t_ms":{},"image":[{},{}],{}"detect_ms":{},"recognize_ms":{},)"
+                     R"("blocks":[{}]}})",
+                     r.scene_id, r.t_ms, r.keyframe_t_ms, r.image.width, r.image.height, latency,
+                     r.detect_ms, r.recognize_ms, blocks);
 }
 
 std::string json(const OcrDropped& d) {

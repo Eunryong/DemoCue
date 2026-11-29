@@ -36,6 +36,7 @@ struct OcrRequest {
 struct OcrReady {
   std::int64_t scene_id = 0;
   std::int64_t keyframe_t_ms = 0;
+  cv::Size image;                          // keyframe size the boxes refer to
   std::int64_t t_ms = 0;                   // session time when the result was ready
   std::optional<std::int64_t> latency_ms;  // t_ms minus the scene start, when that is known
   std::int64_t detect_ms = 0;

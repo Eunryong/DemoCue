@@ -79,10 +79,11 @@ class Rig {
     ocr_.release_all();
   }
 
-  void push(std::int64_t scene_id, std::int64_t scene_start_ms) {
+  void push(std::int64_t scene_id, std::int64_t scene_start_ms, cv::Size keyframe = {}) {
     OcrRequest r;
     r.scene_id = scene_id;
     r.scene_start_ms = scene_start_ms;
+    r.bgr.create(keyframe, CV_8UC3);
     queue_.push(r);
   }
   void cancel_before(std::int64_t scene_id) { queue_.cancel_before(scene_id); }
@@ -153,6 +154,19 @@ TEST(OcrWorkerTest, NewSceneCancelsTheRequestWaitingBehindASlowOcr) {
   EXPECT_EQ(static_cast<int>(lines.at(2)["scene_id"]), 2);
   EXPECT_EQ(static_cast<int>(lines.at(2)["ocr_latency_ms"]), 700);
   EXPECT_EQ(static_cast<int>(lines.at(2)["t_ms"]), 1900);
+}
+
+TEST(OcrWorkerTest, ResultCarriesTheKeyframeSizeItsBoxesReferTo) {
+  constexpr int kWidth = 64;
+  constexpr int kHeight = 48;
+  Rig rig;
+  rig.push(0, 0, cv::Size(kWidth, kHeight));
+  rig.start_worker();
+  rig.ocr().finish_next();
+  const std::vector<cv::FileStorage> lines = rig.finish_and_read();
+  ASSERT_EQ(lines.size(), 1U);
+  EXPECT_EQ(static_cast<int>(lines.at(0)["image"][0]), kWidth);
+  EXPECT_EQ(static_cast<int>(lines.at(0)["image"][1]), kHeight);
 }
 
 TEST(OcrWorkerTest, FullQueueDropsItsOldestRequestWithoutWaiting) {

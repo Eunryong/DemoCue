@@ -124,6 +124,7 @@ void run_ocr_worker(OcrRequestQueue& queue, OcrEngine& engine, const SessionCloc
     log.record(OcrReady{
         .scene_id = request.scene_id,
         .keyframe_t_ms = request.keyframe_t_ms,
+        .image = request.bgr.size(),
         .t_ms = to_ms(done),
         .latency_ms = request.scene_start_ms ? std::optional(to_ms(done) - *request.scene_start_ms)
                                              : std::nullopt,

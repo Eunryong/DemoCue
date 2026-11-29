@@ -117,6 +117,7 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
   const OcrReady ready{
       .scene_id = 3,
       .keyframe_t_ms = 7233,
+      .image = cv::Size(1280, 720),
       .t_ms = 7650,
       .latency_ms = 1150,
       .detect_ms = 90,
@@ -138,6 +139,8 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
   EXPECT_EQ(static_cast<int>(result["scene_id"]), 3);
   EXPECT_EQ(static_cast<int>(result["ocr_latency_ms"]), 1150);
   EXPECT_EQ(static_cast<int>(result["keyframe_t_ms"]), 7233);
+  EXPECT_EQ(static_cast<int>(result["image"][0]), 1280);
+  EXPECT_EQ(static_cast<int>(result["image"][1]), 720);
   const cv::FileNode block = result["blocks"][0];
   EXPECT_EQ(static_cast<std::string>(block["text"]), "도착 \"5분\" \\\t");
   EXPECT_NEAR(static_cast<double>(block["confidence"]), 0.981, 1e-3);
