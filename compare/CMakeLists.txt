@@ -8,6 +8,7 @@ add_library(democue_compare STATIC
   src/sync.cpp
   src/dtw.cpp
   src/analyze.cpp
+  src/lists.cpp
   src/consistency.cpp)
 target_include_directories(democue_compare PUBLIC include)
 target_link_libraries(democue_compare PUBLIC democue_speech)
