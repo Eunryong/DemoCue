@@ -381,4 +381,39 @@ ScriptAlignment align_script(std::string_view script_text, std::span<const Utter
   return out;
 }
 
+bool in_comparison_window(const NarrationIntent& intent, const Utterance& final) {
+  // 2 s before and T_late = 5 s after the intent (design.md 7.2 drafts): a TTS start can lag by
+  // seconds, and half of the largest eval shift (10 s) still counts as the same sentence.
+  constexpr std::int64_t kLeadMs = 2000;
+  constexpr std::int64_t kLateMs = 5000;
+  const bool overlaps = final.t_start_ms <= intent.t_end_ms && final.t_end_ms >= intent.t_start_ms;
+  return overlaps || (final.t_start_ms >= intent.t_start_ms - kLeadMs &&
+                      final.t_start_ms <= intent.t_end_ms + kLateMs);
+}
+
+IntentAlignment align_intent(const NarrationIntent& intent, std::span<const Utterance> finals) {
+  std::vector<Utterance> window;
+  IntentAlignment out;
+  out.intent_id = intent.intent_id;
+  for (const Utterance& u : finals) {
+    if (in_comparison_window(intent, u)) {
+      window.push_back(u);
+      out.utterance_ids.push_back(u.utterance_id);
+    }
+  }
+  out.alignment = align_script(intent.text, window, kComparisonThresholds);
+  if (out.alignment.matched == 0) {
+    // The fitting alignment must place every script word, so an unspoken intent would otherwise
+    // be substituted onto the next sentence in its window. With no word matching, nothing in the
+    // window is this intent: every word is missing.
+    window.clear();
+    out.utterance_ids.clear();
+    out.alignment = align_script(intent.text, window, kComparisonThresholds);
+  }
+  if (out.alignment.actual_start_ms) {
+    out.delay_ms = *out.alignment.actual_start_ms - intent.t_start_ms;
+  }
+  return out;
+}
+
 }  // namespace democue::compare

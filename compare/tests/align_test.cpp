@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -257,6 +258,64 @@ TEST(AlignScriptTest, EmptyScriptOrHypothesis) {
   EXPECT_DOUBLE_EQ(no_heard.wer, 1.0);
   EXPECT_DOUBLE_EQ(no_heard.coverage, 0.0);
   EXPECT_FALSE(no_heard.actual_start_ms.has_value());
+}
+
+constexpr std::int64_t kIntentId = 7;
+
+NarrationIntent intent(std::int64_t t_start_ms, std::int64_t t_end_ms, std::string_view text) {
+  return {
+      .intent_id = kIntentId,
+      .text = std::string(text),
+      .t_start_ms = t_start_ms,
+      .t_end_ms = t_end_ms,
+  };
+}
+
+Utterance final_at(std::int64_t id, std::int64_t t_start_ms, std::string_view text) {
+  Utterance u = utterance(t_start_ms, text);
+  u.utterance_id = id;
+  return u;
+}
+
+TEST(IntentAlignmentTest, WindowIsOverlapOrAStartFromTwoSecondsBeforeToFiveSecondsAfter) {
+  const NarrationIntent i = intent(10'000, 12'000, "운전 점수를");
+  EXPECT_TRUE(in_comparison_window(
+      i, final_at(0, 7'000, "아주 긴 문장이 이어져서 결국 의도와 서로 겹쳐요")));
+  EXPECT_FALSE(in_comparison_window(i, final_at(0, 7'000, "짧은 말")));
+  EXPECT_TRUE(in_comparison_window(i, final_at(0, 8'000, "짧은 말")));
+  EXPECT_TRUE(in_comparison_window(i, final_at(0, 17'000, "늦은 말")));
+  EXPECT_FALSE(in_comparison_window(i, final_at(0, 17'001, "늦은 말")));
+}
+
+TEST(IntentAlignmentTest, AlignsOnlyTheFinalsInTheWindowAndMeasuresTheDelay) {
+  const std::vector<Utterance> finals{
+      final_at(3, 1'000, "운전 점수를"), final_at(4, 10'500, "오늘 운전 점수를"),
+      final_at(5, 12'000, "카드로"),     final_at(6, 13'000, "다음 문장이에요"),
+      final_at(7, 30'000, "카드로"),
+  };
+  const IntentAlignment a = align_intent(intent(10'000, 12'000, "운전 점수를 카드로"), finals);
+  EXPECT_EQ(a.intent_id, kIntentId);
+  EXPECT_EQ(a.utterance_ids, (std::vector<std::int64_t>{4, 5, 6}));
+  EXPECT_EQ(differences(a.alignment), std::vector<std::string>{label("inserted", "", "오늘")});
+  EXPECT_EQ(a.delay_ms, std::optional<std::int64_t>(10'500 + kWordMs - 10'000));
+}
+
+TEST(IntentAlignmentTest, NoFinalInTheWindowLeavesEveryWordMissingAndNoDelay) {
+  const std::vector<Utterance> finals{final_at(0, 30'000, "운전 점수를")};
+  const IntentAlignment a = align_intent(intent(0, 2'000, "운전 점수를"), finals);
+  EXPECT_TRUE(a.utterance_ids.empty());
+  EXPECT_EQ(a.alignment.missing, 2);
+  EXPECT_FALSE(a.delay_ms.has_value());
+}
+
+TEST(IntentAlignmentTest, AnUnspokenIntentIsMissingNotSubstitutedOntoTheNextSentence) {
+  const std::vector<Utterance> finals{final_at(0, 36'500, "운전 점수를 카드로 정리해요.")};
+  const IntentAlignment a = align_intent(
+      intent(30'500, 33'100, "가까운 쉼터를 찾아서 잠깐 쉬어 가자고 제안해요."), finals);
+  EXPECT_EQ(a.alignment.missing, 7);
+  EXPECT_EQ(a.alignment.substituted, 0);
+  EXPECT_TRUE(a.utterance_ids.empty());
+  EXPECT_FALSE(a.delay_ms.has_value());
 }
 
 }  // namespace

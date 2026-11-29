@@ -49,4 +49,19 @@ struct ScriptAlignment {
 ScriptAlignment align_script(std::string_view script_text, std::span<const Utterance> finals,
                              const AlignThresholds& thresholds);
 
+// Comparison 1 of one intent against the finals in its window (design.md 7.2).
+struct IntentAlignment {
+  std::int64_t intent_id = 0;
+  std::vector<std::int64_t> utterance_ids;  // the finals in the window, in time order
+  ScriptAlignment alignment;
+  std::optional<std::int64_t> delay_ms;  // actual_start_ms - intent t_start_ms
+};
+
+// True if `final` overlaps the intent or starts within [s - 2 s, e + T_late] (design.md 7.2).
+bool in_comparison_window(const NarrationIntent& intent, const Utterance& final);
+
+// Aligns the intent text against those of `finals` (time order) that are in its window, at the
+// comparison threshold T_word.
+IntentAlignment align_intent(const NarrationIntent& intent, std::span<const Utterance> finals);
+
 }  // namespace democue::compare
