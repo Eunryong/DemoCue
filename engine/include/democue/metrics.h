@@ -58,6 +58,8 @@ struct PipelineMetrics {
   std::atomic<std::uint64_t> ocr_dropped_queue_full{0};
   std::atomic<std::uint64_t> ocr_dropped_superseded{0};
   std::atomic<std::uint64_t> audio_dropped_samples{0};
+  std::atomic<std::uint64_t> asr_partial_skipped{0};
+  std::atomic<std::uint64_t> asr_audio_skipped_ms{0};
   LatencyHistogram vision;       // T2 processing time per frame
   LatencyHistogram decode_late;  // T1 behind the presentation schedule, file playback only
   LatencyHistogram audio_late;   // T4 behind the playback schedule, file playback only

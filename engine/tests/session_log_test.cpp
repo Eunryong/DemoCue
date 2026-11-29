@@ -324,6 +324,24 @@ TEST(SessionLogTest, FullUtteranceQueueDropsAndCountsInsteadOfWaiting) {
   EXPECT_EQ(metrics.log_dropped.load(), kOverflow);
 }
 
+TEST(SessionLogTest, AsrSkipsAreLogged) {
+  constexpr std::uint64_t kPartials = 2;
+  constexpr std::uint64_t kSkippedMs = 24500;
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  metrics.asr_partial_skipped += kPartials;
+  metrics.asr_audio_skipped_ms += kSkippedMs;
+  log.write_metrics(kSecond, 0, 0);
+  log.write_summary(kSecond);
+  const cv::FileStorage line = parse(read_lines(dir.path() / "metrics.jsonl").at(0));
+  EXPECT_EQ(static_cast<int>(line["dropped"]["asr_partial_skipped"]), 2);
+  EXPECT_EQ(static_cast<int>(line["dropped"]["asr_audio_skipped_ms"]), 24500);
+  const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
+  EXPECT_EQ(static_cast<int>(summary["counts"]["asr_partial_skipped"]), 2);
+  EXPECT_EQ(static_cast<int>(summary["counts"]["asr_audio_skipped_ms"]), 24500);
+}
+
 TEST(SessionLogTest, ThrowsWhenTheDirectoryCannotBeCreated) {
   const TempDir dir;
   fs::create_directories(dir.path());

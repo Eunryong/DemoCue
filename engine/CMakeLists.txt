@@ -4,6 +4,7 @@ target_include_directories(democue_speech INTERFACE include)
 
 add_library(democue_engine STATIC
   src/version.cpp
+  src/asr/asr_worker.cpp
   src/asr/group_words.cpp
   src/asr/speech_segmenter.cpp
   src/asr/whisper_model.cpp

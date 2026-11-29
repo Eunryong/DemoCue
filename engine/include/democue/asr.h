@@ -1,13 +1,21 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
+#include "democue/audio_ring.h"
+#include "democue/metrics.h"
+#include "democue/session_clock.h"
+#include "democue/session_log.h"
 #include "democue/speech.h"
+#include "democue/speech_segmenter.h"
 
 struct whisper_context;  // whisper.h stays out of public headers
 
@@ -46,6 +54,50 @@ class WhisperModel {
   std::unique_ptr<whisper_context, Free> ctx_;
   std::vector<float> padded_;  // short input copied and padded with silence
   std::vector<RawToken> tokens_;
+};
+
+// Transcribes 16 kHz mono audio whose first sample plays at the given ms: WhisperModel in
+// production, a fake in tests (the model is the mock boundary, CONTRIBUTING.md 5).
+using Transcribe = std::function<std::vector<Word>(std::span<const float>, std::int64_t)>;
+
+// T5 (design.md 4.1, 5.5): reads the ring in 10 ms frames, runs the SpeechSegmenter and the
+// decodes it asks for, and logs every partial and final utterance.
+class AsrWorker {
+ public:
+  // `speed` is the playback rate of the source; nullopt (speed=max) decodes finals only, never
+  // skips audio and logs no latency (design.md 9.7).
+  AsrWorker(AudioRing& ring, SessionLog& log, PipelineMetrics& metrics, Transcribe transcribe,
+            std::optional<double> speed);
+  AsrWorker(const AsrWorker&) = delete;
+  AsrWorker& operator=(const AsrWorker&) = delete;
+  AsrWorker(AsrWorker&&) = delete;
+  AsrWorker& operator=(AsrWorker&&) = delete;
+  ~AsrWorker() = default;
+
+  // Processes every complete frame now in the ring, running decodes inline. Returns false once
+  // the ring is closed and drained, after the final of any speech still open.
+  bool drain(const SessionClock& clock);
+
+  // Drains every 10 ms until the end of the stream.
+  void run(SessionClock& clock);
+
+ private:
+  void handle(const DecodeRequest& request, const SessionClock& clock);
+  void decode(const DecodeRequest& request, const SessionClock& clock);
+  void skip_backlog(std::int64_t live_edge);
+  [[nodiscard]] std::optional<std::int64_t> latency_ms(std::int64_t speech_end_sample,
+                                                       SessionTime now) const;
+
+  AudioRing& ring_;
+  SessionLog& log_;
+  PipelineMetrics& metrics_;
+  Transcribe transcribe_;
+  std::optional<double> speed_;
+  SpeechSegmenter segmenter_;
+  std::int64_t position_ = 0;  // next sample to read
+  bool degraded_ = false;      // audio was skipped; set on the next utterance
+  std::array<float, kVadFrameSamples> frame_{};
+  std::vector<float> decode_buffer_;  // reserved for the longest request once
 };
 
 }  // namespace democue
