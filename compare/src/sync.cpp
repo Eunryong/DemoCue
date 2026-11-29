@@ -117,12 +117,13 @@ std::optional<NotComparable> not_comparable(const UnitTerms& unit, std::int64_t 
       return std::nullopt;
     }
   }
-  const bool dropped = std::ranges::any_of(screens.scenes, [&](const Scene& s) {
-    const auto* none = std::get_if<NoOcr>(&s.ocr);
-    return none != nullptr && *none == NoOcr::kDropped &&
+  // A scene that was never OCRed (dropped, or never stable: scrolling, animation) is unchecked,
+  // not empty: "no screen text" needs every scene in the window read.
+  const bool unread = std::ranges::any_of(screens.scenes, [&](const Scene& s) {
+    return std::holds_alternative<NoOcr>(s.ocr) &&
            overlaps(s, t0_ms - thresholds.window_ms, t1_ms + thresholds.window_ms);
   });
-  return dropped ? NotComparable::kNoOcr : NotComparable::kNoScreenText;
+  return unread ? NotComparable::kNoOcr : NotComparable::kNoScreenText;
 }
 
 // The scene holding the most matched weight, else the scene playing at t0.

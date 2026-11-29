@@ -86,7 +86,7 @@ struct SyncScore {
 enum class NotComparable : std::uint8_t {
   kNoContentTerms,  // 7.5 #2
   kNoScreenText,    // 7.5 #3: every scene in the window was OCRed and shows no UI text
-  kNoOcr,           // a scene in the window has no OCR: cannot check (cause unknown, 7.6)
+  kNoOcr,  // a scene in the window was never OCRed (dropped or unstable): cannot check (7.6)
 };
 
 using ContentSync = std::variant<NotComparable, SyncScore>;

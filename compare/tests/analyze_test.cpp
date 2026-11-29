@@ -249,6 +249,17 @@ TEST(AnalyzeTest, DroppedOcrMeansTheUnitCannotBeChecked) {
   EXPECT_EQ(report.checks.at(0).cause, Cause::kUnknown);
 }
 
+// A scene that never settled (scrolling) was not read, so the unit is unchecked, not "no text".
+TEST(AnalyzeTest, UnstableSceneMeansTheUnitCannotBeChecked) {
+  const Snapshot snapshot{
+      .scenes = {{.scene_id = 0, .t_start_ms = 0, .t_end_ms = 8000, .ocr = NoOcr::kUnstable}},
+      .finals = {final_at(1000, kArrival)},
+  };
+  const Report report = analyze(snapshot, {}, kThresholds);
+  EXPECT_EQ(std::get<NotComparable>(report.checks.at(0).screen), NotComparable::kNoOcr);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kUnknown);
+}
+
 TEST(AnalyzeTest, ScreenWithoutTextIsNotComparable) {
   const Snapshot snapshot{
       .scenes = {ready(0, 0, 8000, {"Q", "+"})},
