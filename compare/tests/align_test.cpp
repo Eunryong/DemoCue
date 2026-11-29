@@ -318,5 +318,56 @@ TEST(IntentAlignmentTest, AnUnspokenIntentIsMissingNotSubstitutedOntoTheNextSent
   EXPECT_FALSE(a.delay_ms.has_value());
 }
 
+// A pause shorter than the VAD silence keeps two scripted sentences in one final; each intent must
+// still find its own sentence instead of paying for its neighbour.
+TEST(IntentAlignmentTest, TwoScriptedSentencesInOneFinalEachMatch) {
+  const std::vector<Utterance> finals{
+      final_at(0, 0, "검색창에 목적지를 입력해요. 추천 경로가 바로 나와요."),
+  };
+  const IntentAlignment first =
+      align_intent(intent(0, 1'600, "검색창에 목적지를 입력해요."), finals);
+  const IntentAlignment second =
+      align_intent(intent(1'200, 2'800, "추천 경로가 바로 나와요."), finals);
+  EXPECT_TRUE(differences(first.alignment).empty());
+  EXPECT_TRUE(differences(second.alignment).empty());
+  EXPECT_EQ(second.alignment.actual_start_ms, 3 * kWordMs);
+}
+
+// Whisper drops sentence punctuation in long finals; the sentence endings still split them.
+TEST(IntentAlignmentTest, TwoUnpunctuatedSentencesInOneFinalEachMatch) {
+  const std::vector<Utterance> finals{
+      final_at(0, 0, "검색창에 목적지를 입력해요 추천 경로가 바로 나옵니다"),
+  };
+  const IntentAlignment first =
+      align_intent(intent(0, 1'600, "검색창에 목적지를 입력해요."), finals);
+  const IntentAlignment second =
+      align_intent(intent(1'200, 2'800, "추천 경로가 바로 나옵니다."), finals);
+  EXPECT_TRUE(differences(first.alignment).empty());
+  EXPECT_TRUE(differences(second.alignment).empty());
+}
+
+// A 25 s forced final (design.md 5.5) holds many sentences; a real slip in one of them is still the
+// only difference, and its neighbours stay clean.
+TEST(IntentAlignmentTest, SubstitutionInsideAForcedFinalIsFlaggedAndNeighboursMatch) {
+  const std::vector<Utterance> finals{
+      final_at(0, 0,
+               "출발 전에 목적지를 불러와요. 남은 거리는 21km예요. 배터리는 78% 남았어요. "
+               "설정 창에서 화면 밝기를 바꿀 수 있어요."),
+  };
+  const IntentAlignment before =
+      align_intent(intent(0, 1'600, "출발 전에 목적지를 불러와요."), finals);
+  const IntentAlignment slip =
+      align_intent(intent(1'600, 2'800, "남은 거리는 12킬로미터예요."), finals);
+  const IntentAlignment after =
+      align_intent(intent(2'800, 4'000, "배터리는 78% 남았어요."), finals);
+  const IntentAlignment last =
+      align_intent(intent(4'000, 6'400, "설정 창에서 화면 밝기를 바꿀 수 있어요."), finals);
+  EXPECT_TRUE(differences(before.alignment).empty());
+  EXPECT_EQ(differences(slip.alignment),
+            (std::vector<std::string>{label("substituted", "12킬로미터예요", "21km예요")}));
+  EXPECT_TRUE(differences(after.alignment).empty());
+  EXPECT_TRUE(differences(last.alignment).empty());
+}
+
 }  // namespace
 }  // namespace democue::compare

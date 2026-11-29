@@ -1,6 +1,7 @@
 #include "democue/compare/align.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -23,23 +24,40 @@ constexpr int kIndelCost = 3;
 
 using Owner = std::optional<std::uint32_t>;
 
-// The heard stream: every word of the finals in time order and the utterance it came from.
+// The heard stream: every word of the finals in time order and the heard sentence it belongs to.
+// A final can hold several sentences (a pause shorter than the VAD silence, or a forced cut), so a
+// sentence also ends inside a final, at a sentence end word.
 struct Heard {
   std::vector<std::string> texts;
   std::vector<const Word*> words;
-  std::vector<std::size_t> utterance;
+  std::vector<std::size_t> sentence;
 };
+
+// Whisper ends most sentences with . ? or !, but drops them in long finals (demo2's 25 s forced
+// finals). Narration is polite or formal speech, whose sentences end in one of these endings.
+constexpr std::array<std::string_view, 3> kSentenceEndings{"니다", "요", "까"};
+
+bool ends_sentence(std::string_view word) {
+  if (!word.empty() && std::string_view(".?!").find(word.back()) != std::string_view::npos) {
+    return true;
+  }
+  return std::ranges::any_of(kSentenceEndings,
+                             [&](std::string_view ending) { return word.ends_with(ending); });
+}
 
 Heard flatten(std::span<const Utterance> finals) {
   Heard heard;
-  std::size_t u = 0;
+  std::size_t sentence = 0;
   for (const Utterance& utterance : finals) {
     for (const Word& w : utterance.words) {
       heard.texts.push_back(w.text);
       heard.words.push_back(&w);
-      heard.utterance.push_back(u);
+      heard.sentence.push_back(sentence);
+      sentence += ends_sentence(w.text) ? 1 : 0;
     }
-    ++u;
+    if (!utterance.words.empty() && !ends_sentence(utterance.words.back().text)) {
+      ++sentence;
+    }
   }
   return heard;
 }
@@ -69,10 +87,10 @@ Step cheapest(int diagonal, int deletion, int insertion) {
 }
 
 // Edit-distance alignment, global over the script and fitting over the heard stream: heard
-// utterances before and after the script cost nothing, so neighbouring sentences in the window are
+// sentences before and after the script cost nothing, so neighbouring sentences in the window are
 // skipped. Plain local alignment (design.md 7.2 wording) would also drop a missing script head or
-// tail. The heard stream may only be cut at utterance boundaries (cuts[j]: before heard char j);
-// cutting anywhere lets the script end early on a cheap substitution ("정리해요" against
+// tail. The heard stream may only be cut at sentence boundaries (cuts[j]: before heard char j);
+// cutting at any word lets the script end early on a cheap substitution ("정리해요" against
 // "깔끔하게") and leave the real match in the free tail. Returns, per heard char, the script char
 // it is aligned with.
 std::vector<std::optional<std::size_t>> align_chars(std::u32string_view script,
@@ -122,7 +140,7 @@ std::vector<std::optional<std::size_t>> align_chars(std::u32string_view script,
 std::vector<Owner> heard_owners(const NormText& script, const NormText& heard, const Heard& words) {
   std::vector<bool> cuts(heard.chars.size() + 1, true);
   for (std::size_t k = 1; k < heard.chars.size(); ++k) {
-    cuts.at(k) = words.utterance.at(heard.src.at(k - 1)) != words.utterance.at(heard.src.at(k));
+    cuts.at(k) = words.sentence.at(heard.src.at(k - 1)) != words.sentence.at(heard.src.at(k));
   }
   const std::vector<std::optional<std::size_t>> pair = align_chars(script.chars, heard.chars, cuts);
   std::vector<Owner> owner(pair.size());
@@ -249,17 +267,17 @@ struct Inserted {
   std::uint32_t word;
 };
 
-// Unaligned heard words inside the aligned stretch, or in an utterance that has aligned words
-// ("오늘" opening the same sentence, skipped for free by the fitting alignment). Unaligned
-// utterances are neighbouring sentences in the window, not insertions.
+// Unaligned heard words inside the aligned stretch, or in a heard sentence that has aligned words
+// ("오늘" opening the same sentence). Unaligned sentences are neighbours in the window, not
+// insertions.
 std::vector<Inserted> inserted_words(const NormText& heard_norm, const Heard& heard,
                                      const std::vector<bool>& aligned) {
   const auto first = std::ranges::find(aligned, true) - aligned.begin();
   const auto last = aligned.rend() - std::ranges::find(aligned.rbegin(), aligned.rend(), true) - 1;
-  std::vector<bool> utterance_aligned(heard.utterance.empty() ? 0 : heard.utterance.back() + 1);
+  std::vector<bool> sentence_aligned(heard.sentence.empty() ? 0 : heard.sentence.back() + 1);
   for (std::size_t h = 0; h < aligned.size(); ++h) {
     if (aligned.at(h)) {
-      utterance_aligned.at(heard.utterance.at(h)) = true;
+      sentence_aligned.at(heard.sentence.at(h)) = true;
     }
   }
   std::vector<Inserted> out;
@@ -268,7 +286,7 @@ std::vector<Inserted> inserted_words(const NormText& heard_norm, const Heard& he
     const auto index = static_cast<std::ptrdiff_t>(h);
     const bool word_start = k == 0 || heard_norm.src.at(k - 1) != h;
     const bool inside = first < index && index < last;
-    if (word_start && !aligned.at(h) && (inside || utterance_aligned.at(heard.utterance.at(h)))) {
+    if (word_start && !aligned.at(h) && (inside || sentence_aligned.at(heard.sentence.at(h)))) {
       out.push_back({.position = k, .word = h});
     }
   }
