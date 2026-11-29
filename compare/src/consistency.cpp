@@ -38,6 +38,9 @@ constexpr double kRowOverlap = 0.5;  // same row: overlap at least half the shor
 // A state block may hold one more char than the state: a bullet or an icon read as a letter. Two
 // would read the label "도착 예정" as the state 도착.
 constexpr std::size_t kStateSlack = 1;
+// Short labels one syllable apart are other words (급가속, 급감속, 급제동 side by side in a driving
+// app), yet one jamo apart is within T_term for them: up to 3 chars only the exact text matches.
+constexpr std::size_t kExactLabelChars = 3;
 constexpr double kTruncatedFactor = 0.5;    // design.md 7.8 step 3
 constexpr char32_t kApproximately = U'약';  // "약 28분" is an estimate; estimates never contradict
 // "·" and "|" join separate facts on one line ("서울숲 가는 길·남은 거리 8.7 km").
@@ -278,6 +281,21 @@ std::vector<List> find_lists(const ScreenText& screen) {
   return lists;
 }
 
+// `label` appears in `text`.
+bool names(const Context& c, std::u32string_view label, std::u32string_view text) {
+  if (label.size() <= kExactLabelChars) {
+    return text.find(label) != std::u32string_view::npos;
+  }
+  return substring_similarity(label, text) >= c.term_match;
+}
+
+bool same_words(const Context& c, std::u32string_view a, std::u32string_view b) {
+  if (std::min(a.size(), b.size()) <= kExactLabelChars) {
+    return a == b;
+  }
+  return jamo_similarity(a, b) >= c.term_match;
+}
+
 bool is_item(const Context& c, const Quantity& q) {
   return std::ranges::any_of(q.blocks, [&](std::size_t k) { return c.in_item.at(k); });
 }
@@ -312,9 +330,8 @@ std::vector<std::size_t> matching_items(const Context& c, const List& list,
                                         std::u32string_view label) {
   std::vector<std::size_t> out;
   for (const std::vector<std::size_t>& item : list.items) {
-    const auto hit = std::ranges::find_if(item, [&](std::size_t k) {
-      return substring_similarity(label, c.screen->ui.at(k).norm) >= c.term_match;
-    });
+    const auto hit = std::ranges::find_if(
+        item, [&](std::size_t k) { return names(c, label, c.screen->ui.at(k).norm); });
     if (hit != item.end()) {
       out.push_back(*hit);
     }
@@ -327,7 +344,7 @@ std::vector<std::size_t> matching_items(const Context& c, const List& list,
 // the list is unrelated and an empty match says nothing.
 bool lists_other_summary(const Context& c, const List& list, const Quantity& q) {
   return std::ranges::any_of(c.quantities, [&](const Quantity& other) {
-    return is_summary_count(c, other) && jamo_similarity(other.label, q.label) < c.term_match &&
+    return is_summary_count(c, other) && !same_words(c, other.label, q.label) &&
            !matching_items(c, list, other.label).empty();
   });
 }
@@ -371,7 +388,7 @@ void check_count(const Context& c, const Quantity& q, std::vector<ConsistencyFin
 }
 
 bool same_label(const Context& c, const Quantity& a, const Quantity& b) {
-  return a.unit == b.unit && jamo_similarity(a.label, b.label) >= c.term_match;
+  return a.unit == b.unit && same_words(c, a.label, b.label);
 }
 
 bool above(const Context& c, const Quantity& a, const Quantity& b) {

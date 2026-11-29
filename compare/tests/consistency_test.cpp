@@ -131,6 +131,23 @@ TEST(ConsistencyTest, SummaryCountTooLargeForACountIsSilent) {
   EXPECT_TRUE(check(blocks).empty());
 }
 
+// Driving apps list 급가속, 급감속 and 급제동 side by side; one jamo apart is another event.
+TEST(ConsistencyTest, ListItemsOneSyllableApartAreOtherEvents) {
+  std::vector<ScreenBlock> blocks{
+      block("급가속 2회", kSummaryBox),
+      block("급제동 1회", kSecondSummaryBox),
+  };
+  add_event_list(blocks, {"급감속", "급감속", "급제동"});
+
+  const auto findings = check(blocks);
+  ASSERT_EQ(findings.size(), 1U);
+  const auto* mismatch = std::get_if<CountMismatch>(&findings.at(0).what);
+  ASSERT_NE(mismatch, nullptr);
+  EXPECT_EQ(mismatch->label, "급가속");
+  EXPECT_EQ(mismatch->summary_count, 2);
+  EXPECT_EQ(mismatch->list_items, 0);
+}
+
 TEST(ConsistencyTest, TruncatedListHalvesConfidence) {
   // The next row would start below the frame: the list may scroll (design.md 7.8 step 3).
   const float summary_confidence = 0.9F;
@@ -182,6 +199,14 @@ TEST(ConsistencyTest, DecimalValuesAcrossSeparatorsAndRows) {
   EXPECT_EQ(mismatch->label, "남은거리");
   EXPECT_DOUBLE_EQ(mismatch->first, 7.8);
   EXPECT_DOUBLE_EQ(mismatch->second, 8.7);
+}
+
+TEST(ConsistencyTest, LabelsOneSyllableApartAreNotOneLabel) {
+  const std::vector<ScreenBlock> blocks{
+      block("급가속 2회", kSummaryBox),
+      block("급감속 1회", kSecondSummaryBox),
+  };
+  EXPECT_TRUE(check(blocks).empty());
 }
 
 TEST(ConsistencyTest, LabelSeenThreeTimesIsARowAttribute) {
