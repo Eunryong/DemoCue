@@ -44,7 +44,10 @@ void OcrRequestQueue::push(OcrRequest& request) {
   {
     std::unique_lock lock(mutex_);
     if (policy_ == Backpressure::kBlock) {
-      not_full_.wait(lock, [&] { return count_ < slots_.size(); });
+      not_full_.wait(lock, [&] { return count_ < slots_.size() || closed_; });
+      if (closed_) {
+        return;  // the OCR worker has stopped on an error, which its caller reports
+      }
     } else if (count_ == slots_.size()) {
       drop_oldest(OcrDropReason::kQueueFull);
     }
@@ -85,6 +88,7 @@ void OcrRequestQueue::close() {
     closed_ = true;
   }
   not_empty_.notify_all();
+  not_full_.notify_all();
 }
 
 std::size_t OcrRequestQueue::size() const {

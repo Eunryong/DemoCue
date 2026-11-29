@@ -72,8 +72,11 @@ class VideoPath {
 
   void start(SessionLog& log, PipelineMetrics& metrics, SessionClock& clock,
              std::exception_ptr& ocr_error) {
-    ocr_thread_ = std::jthread(
-        [&] { keep_error(ocr_error, [&] { run_ocr_worker(ocr_, engine_, clock, log); }); });
+    // A failed OCR closes the queue, so T2 at speed=max does not wait for room forever.
+    ocr_thread_ = std::jthread([&] {
+      keep_error(ocr_error, [&] { run_ocr_worker(ocr_, engine_, clock, log); });
+      ocr_.close();
+    });
     vision_ = std::jthread([&] { run_vision(frames_, requester_, log, metrics, clock); });
     source_.start(frames_, clock, metrics);
   }

@@ -103,6 +103,7 @@ class Rig {
     return lines;
   }
 
+  void close() { queue_.close(); }
   [[nodiscard]] std::size_t pending() const { return queue_.size(); }
   [[nodiscard]] const PipelineMetrics& metrics() const { return metrics_; }
   test::FakeClock& clock() { return clock_; }
@@ -222,6 +223,18 @@ TEST(OcrWorkerTest, OfflineQueueWaitsForRoomAndKeepsEveryScene) {
     ready.push_back(static_cast<int>(line["scene_id"]));
   }
   EXPECT_EQ(ready, (std::vector<int>{0, 1, 2, 3}));
+}
+
+// When the OCR worker stops on an error the queue is closed; a T2 push waiting for room at
+// speed=max must return instead of blocking the pipeline.
+TEST(OcrWorkerTest, ClosingTheOfflineQueueReleasesAWaitingPush) {
+  Rig rig(Backpressure::kBlock);
+  rig.push(0, 0);
+  rig.push(1, 0);
+  std::jthread producer([&rig] { rig.push(2, 0); });  // waits: the queue is full, no worker
+  rig.close();
+  producer.join();
+  EXPECT_EQ(rig.pending(), 2U);
 }
 
 TEST(OcrRequesterTest, NewSceneCancelsAndStableSceneQueuesItsSessionStartTime) {

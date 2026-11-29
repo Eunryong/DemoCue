@@ -61,7 +61,8 @@ class OcrRequestQueue {
  public:
   OcrRequestQueue(SessionLog& log, PipelineMetrics& metrics, Backpressure policy);
 
-  // Takes `request` and leaves a spare buffer in it. Waits for room only under kBlock.
+  // Takes `request` and leaves a spare buffer in it. Waits for room only under kBlock; once the
+  // queue is closed the request is not taken, so T2 cannot wait on a worker that has stopped.
   void push(OcrRequest& request);
 
   // Drops the pending requests of scenes before `scene_id`; does nothing under kBlock.
@@ -70,7 +71,7 @@ class OcrRequestQueue {
   // Waits for the oldest request and swaps it into `request`. Returns false once closed and empty.
   bool pop(OcrRequest& request);
 
-  // Ends the stream; pop still returns the requests already queued.
+  // Ends the stream; pop still returns the requests already queued, push takes no more.
   void close();
 
   // Number of pending requests.
