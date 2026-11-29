@@ -165,20 +165,6 @@ std::string json(const Utterance& u) {
       words, u.avg_prob, u.degraded, json_or_null(latency), json_or_null(decode));
 }
 
-std::string_view diff_kind(compare::DiffKind kind) {
-  switch (kind) {
-    case compare::DiffKind::kMatch:
-      return "match";
-    case compare::DiffKind::kSubstituted:
-      return "substituted";
-    case compare::DiffKind::kMissing:
-      return "missing";
-    case compare::DiffKind::kInserted:
-      return "inserted";
-  }
-  return "";
-}
-
 // Matches are left out: the counts carry them and the diffs are what comparison 1 reports.
 std::string json(const compare::IntentAlignment& a) {
   const compare::ScriptAlignment& s = a.alignment;
@@ -191,7 +177,7 @@ std::string json(const compare::IntentAlignment& a) {
     if (d.kind != compare::DiffKind::kMatch) {
       diffs +=
           std::format(R"({}{{"kind":"{}","intended":{},"heard":{},"t_ms":{},"similarity":{:.3f}}})",
-                      diffs.empty() ? "" : ",", diff_kind(d.kind), json_string(d.intended),
+                      diffs.empty() ? "" : ",", compare::wire_name(d.kind), json_string(d.intended),
                       json_string(d.heard), d.t_ms, d.similarity);
     }
   }
