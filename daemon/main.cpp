@@ -120,6 +120,14 @@ std::optional<std::int64_t> parse_ms(std::optional<std::string_view> text) {
   return ms;
 }
 
+// A run clears analyze.json and script.txt in its output directory before it starts
+// (remove_analyze_inputs), so a script kept in that directory could be deleted.
+bool inside(const std::filesystem::path& file, const std::filesystem::path& dir) {
+  const auto parent =
+      std::filesystem::weakly_canonical(std::filesystem::absolute(file)).parent_path();
+  return parent == std::filesystem::weakly_canonical(std::filesystem::absolute(dir));
+}
+
 bool run_run(const Flags& flags) {
   const auto speed = parse_speed(get(flags, "--speed"));
   const auto model = get(flags, "--model");
@@ -128,6 +136,10 @@ bool run_run(const Flags& flags) {
   // The script is compared with ASR output, which needs the model; so is a separate audio file.
   if (!speed || !offset || (!model && (flags.contains("--script") || audio)) ||
       (!audio && flags.contains("--audio-offset-ms"))) {
+    return false;
+  }
+  if (const auto script = get(flags, "--script");
+      script && inside(*script, flags.at("--log-dir"))) {
     return false;
   }
   std::vector<democue::NarrationIntent> intents;
@@ -181,11 +193,15 @@ bool run_analyze(const Flags& flags) {
   if (!offset || (!flags.contains("--tts-audio") && flags.contains("--tts-offset-ms"))) {
     return false;
   }
+  const auto script = path_of(flags, "--script-file");
+  if (script && inside(*script, flags.at("--out"))) {
+    return false;
+  }
   democue::dev::run_dev_analyze({
       .video = flags.at("--video"),
       .tts_audio = path_of(flags, "--tts-audio"),
       .tts_offset_ms = *offset,
-      .script = path_of(flags, "--script-file"),
+      .script = script,
       .out = flags.at("--out"),
       .ocr =
           {

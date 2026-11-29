@@ -37,4 +37,26 @@ TEST(DemocuedArgsTest, OffsetBeyondAnHourIsAnArgumentError) {
   EXPECT_FALSE(analyze_stderr("3600000").starts_with("usage:"));
 }
 
+// A run clears <out>/script.txt before it starts, so a script given from there was deleted and
+// the copy failed only after the whole pipeline had run.
+TEST(DemocuedArgsTest, ScriptInsideTheOutputDirectoryIsAnArgumentError) {
+  const fs::path out = democue::test::unique_temp_path("out");
+  fs::create_directories(out);
+  const fs::path script = out / "script.txt";
+  std::ofstream(script) << "검색창에 목적지를 입력해요.\n";
+  const fs::path err = democue::test::unique_temp_path("stderr");
+  const std::string command =
+      std::string(DEMOCUED) + " dev analyze --video none.mp4 --script-file " + script.string() +
+      " --out " + out.string() + " --det x --rec x --dict x --model x 2> " + err.string();
+  // NOLINTNEXTLINE(bugprone-command-processor,cert-env33-c): runs democued as a user would
+  EXPECT_NE(std::system(command.c_str()), 0);
+  std::ifstream in(err);
+  const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  in.close();
+  EXPECT_TRUE(text.starts_with("usage:"));
+  EXPECT_TRUE(fs::exists(script));
+  fs::remove(err);
+  fs::remove_all(out);
+}
+
 }  // namespace
