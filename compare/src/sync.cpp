@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -37,6 +38,35 @@ std::vector<std::size_t> visible(const Screens& screens, std::int64_t t0_ms, std
     }
   }
   return out;
+}
+
+bool is_number_char(char32_t c) { return (c >= U'0' && c <= U'9') || c == U'.'; }
+
+// Maximal runs of digits (and decimal points) in normalized text.
+std::vector<std::u32string_view> number_runs(std::u32string_view text) {
+  std::vector<std::u32string_view> runs;
+  for (std::size_t k = 0; k < text.size();) {
+    if (!is_number_char(text.at(k))) {
+      ++k;
+      continue;
+    }
+    std::size_t end = k;
+    while (end < text.size() && is_number_char(text.at(end))) {
+      ++end;
+    }
+    runs.push_back(text.substr(k, end - k));
+    k = end;
+  }
+  return runs;
+}
+
+// A number never matches partially: "2회" is not in "12회" and "8.7km" is not "7.8 km", although
+// their jamo similarity is high. Every number of the term must be a whole number of the block.
+bool numbers_agree(std::u32string_view term, std::u32string_view block) {
+  const std::vector<std::u32string_view> in_block = number_runs(block);
+  return std::ranges::all_of(number_runs(term), [&](std::u32string_view run) {
+    return std::ranges::find(in_block, run) != in_block.end();
+  });
 }
 
 struct TermBest {
@@ -185,9 +215,12 @@ MatchTable build_match_table(std::span<const std::u32string> terms, const Screen
       Cell& cell = table.cells.at((t * table.screen_count) + i);
       const std::vector<TextBlock>& ui = screens.ready.at(i).ui;
       for (std::size_t b = 0; b < ui.size(); ++b) {
+        const std::u32string_view term = terms.subspan(t).front();
+        if (!numbers_agree(term, ui.at(b).norm)) {
+          continue;
+        }
         const double w_conf = std::min(1.0, ui.at(b).confidence / thresholds.ocr_confidence);
-        const auto value = static_cast<float>(
-            w_conf * substring_similarity(terms.subspan(t).front(), ui.at(b).norm));
+        const auto value = static_cast<float>(w_conf * substring_similarity(term, ui.at(b).norm));
         if (value > cell.value) {
           cell = {.value = value, .block = static_cast<std::int32_t>(b)};
         }

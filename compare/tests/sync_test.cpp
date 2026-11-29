@@ -79,6 +79,15 @@ TEST(SyncTest, OneSyllableOcrSlipStillMatches) {
   EXPECT_EQ(match_of(sync.terms.front()).ocr_text, "급가송 감지 안내");
 }
 
+// A number must match a whole number on screen; jamo similarity alone rates "2회" inside
+// "급가속 12회" at 1.0 and "8.7km" against "7.8 km" at 0.83.
+TEST(SyncTest, NumbersMatchOnlyWholeEqualNumbers) {
+  EXPECT_FALSE(score({ready(0, 0, 8000, {"급가속 12회"})}, 1000, "2회").ok);
+  EXPECT_FALSE(score({ready(0, 0, 8000, {"남은 거리 7.8 km"})}, 1000, "8.7km").ok);
+  EXPECT_FALSE(score({ready(0, 0, 8000, {"30분 남음"})}, 1000, "20분").ok);
+  EXPECT_TRUE(score({ready(0, 0, 8000, {"급가속 2회"})}, 1000, "2회").ok);
+}
+
 // Each term is checked against the screen visible when it was heard: speech that runs on after
 // its screen was replaced loses the late terms.
 TEST(SyncTest, TermsHeardAfterTheirScreenChangedDoNotMatch) {
