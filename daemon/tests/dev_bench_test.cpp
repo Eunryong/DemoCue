@@ -28,6 +28,7 @@ class DevBenchTest : public testing::Test {
           "\n");
     const std::string second = R"(,"fps":{"vision":30},"queue":{"frame":0}})";
     write("metrics.jsonl", R"({"t_ms":1000)" + second + "\n" + R"({"t_ms":2000)" + second + "\n");
+    write("utterances.jsonl", "");
   }
   void TearDown() override { fs::remove_all(dir_); }
 
@@ -38,7 +39,8 @@ class DevBenchTest : public testing::Test {
   [[nodiscard]] std::string bench() const {
     const std::ostringstream out;
     std::streambuf* const old = std::cout.rdbuf(out.rdbuf());
-    run_dev_bench({.log_dir = dir_, .labels = std::nullopt});
+    run_dev_bench(
+        {.log_dir = dir_, .labels = std::nullopt, .script = std::nullopt, .audio = std::nullopt});
     std::cout.rdbuf(old);
     return out.str();
   }

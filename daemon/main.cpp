@@ -120,7 +120,19 @@ bool run_run(const Flags& flags) {
 }
 
 bool run_bench(const Flags& flags) {
-  democue::dev::run_dev_bench({.log_dir = flags.at("--log-dir"), .labels = get(flags, "--labels")});
+  if (flags.contains("--audio") && !flags.contains("--script")) {
+    return false;  // the anchors are found per script sentence
+  }
+  const auto path = [&](std::string_view flag) {
+    const auto value = get(flags, flag);
+    return value ? std::optional<std::filesystem::path>(*value) : std::nullopt;
+  };
+  democue::dev::run_dev_bench({
+      .log_dir = flags.at("--log-dir"),
+      .labels = path("--labels"),
+      .script = path("--script"),
+      .audio = path("--audio"),
+  });
   return true;
 }
 
@@ -133,7 +145,7 @@ constexpr std::array<std::string_view, 5> kRunRequired{
 };
 constexpr std::array<std::string_view, 3> kRunOptional{"--speed", "--model", "--script"};
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
-constexpr std::array<std::string_view, 1> kBenchOptional{"--labels"};
+constexpr std::array<std::string_view, 3> kBenchOptional{"--labels", "--script", "--audio"};
 
 constexpr std::array<DevCommand, 3> kCommands{{
     {
@@ -155,7 +167,8 @@ constexpr std::array<DevCommand, 3> kCommands{{
     },
     {
         .name = "bench",
-        .usage = "democued dev bench --log-dir <dir> [--labels <json>]",
+        .usage = "democued dev bench --log-dir <dir> [--labels <json>] "
+                 "[--script <timeline.json> [--audio <media>]]",
         .required = kBenchRequired,
         .optional = kBenchOptional,
         .run = run_bench,
