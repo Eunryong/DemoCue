@@ -1,7 +1,8 @@
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 
-add_executable(democued_tests dev_bench_test.cpp ocr_eval_test.cpp scene_eval_test.cpp)
+add_executable(democued_tests asr_eval_test.cpp dev_bench_test.cpp ocr_eval_test.cpp
+  scene_eval_test.cpp)
 target_link_libraries(democued_tests PRIVATE democued_dev_bench GTest::gtest_main)
 target_compile_options(democued_tests PRIVATE ${DEMOCUE_WARNINGS})
 

@@ -16,7 +16,10 @@ enable_testing()
 
 find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc imgcodecs videoio)
 find_package(onnxruntime CONFIG REQUIRED)
+find_package(FFMPEG REQUIRED)
+find_package(whisper CONFIG REQUIRED)
 
+add_subdirectory(compare)
 add_subdirectory(engine)
 add_subdirectory(cli)
 add_subdirectory(daemon)

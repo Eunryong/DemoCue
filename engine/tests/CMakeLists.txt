@@ -4,12 +4,17 @@ include(GoogleTest)
 add_executable(democue_engine_tests
   version_test.cpp
   ocr_engine_test.cpp
+  asr_worker_test.cpp
+  audio_ring_test.cpp
   frame_queue_test.cpp
+  file_audio_source_test.cpp
+  group_words_test.cpp
   metrics_test.cpp
   file_video_source_test.cpp
   vision_worker_test.cpp
   session_log_test.cpp
-  ocr_worker_test.cpp)
+  ocr_worker_test.cpp
+  speech_segmenter_test.cpp)
 target_link_libraries(democue_engine_tests PRIVATE democue_engine GTest::gtest_main)
 target_compile_definitions(democue_engine_tests PRIVATE
   DEMOCUE_EXPECTED_VERSION="${PROJECT_VERSION}")

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -11,8 +12,10 @@
 #include <span>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
+#include "democue/speech.h"
 #include "dev_bench.h"
 #include "dev_ocr.h"
 #include "dev_run.h"
@@ -90,8 +93,15 @@ std::optional<std::optional<double>> parse_speed(std::optional<std::string_view>
 
 bool run_run(const Flags& flags) {
   const auto speed = parse_speed(get(flags, "--speed"));
-  if (!speed) {
-    return false;
+  const auto model = get(flags, "--model");
+  if (!speed || (!model && flags.contains("--script"))) {
+    return false;  // the script is compared with ASR output, which needs the model
+  }
+  std::vector<democue::NarrationIntent> intents;
+  if (const auto script = get(flags, "--script")) {
+    for (const democue::dev::TimelineEntry& e : democue::dev::read_timeline(*script)) {
+      intents.push_back(e.intent);
+    }
   }
   democue::dev::run_dev_run({
       .input = flags.at("--input"),
@@ -103,12 +113,26 @@ bool run_run(const Flags& flags) {
               .recognizer = flags.at("--rec"),
               .dictionary = flags.at("--dict"),
           },
+      .model = model ? std::optional<std::filesystem::path>(*model) : std::nullopt,
+      .intents = std::move(intents),
   });
   return true;
 }
 
 bool run_bench(const Flags& flags) {
-  democue::dev::run_dev_bench({.log_dir = flags.at("--log-dir"), .labels = get(flags, "--labels")});
+  if (flags.contains("--audio") && !flags.contains("--script")) {
+    return false;  // the anchors are found per script sentence
+  }
+  const auto path = [&](std::string_view flag) {
+    const auto value = get(flags, flag);
+    return value ? std::optional<std::filesystem::path>(*value) : std::nullopt;
+  };
+  democue::dev::run_dev_bench({
+      .log_dir = flags.at("--log-dir"),
+      .labels = path("--labels"),
+      .script = path("--script"),
+      .audio = path("--audio"),
+  });
   return true;
 }
 
@@ -119,9 +143,9 @@ constexpr std::array<std::string_view, 1> kOcrOptional{"--dump"};
 constexpr std::array<std::string_view, 5> kRunRequired{
     "--input", "--log-dir", "--det", "--rec", "--dict",
 };
-constexpr std::array<std::string_view, 1> kRunOptional{"--speed"};
+constexpr std::array<std::string_view, 3> kRunOptional{"--speed", "--model", "--script"};
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
-constexpr std::array<std::string_view, 1> kBenchOptional{"--labels"};
+constexpr std::array<std::string_view, 3> kBenchOptional{"--labels", "--script", "--audio"};
 
 constexpr std::array<DevCommand, 3> kCommands{{
     {
@@ -134,15 +158,17 @@ constexpr std::array<DevCommand, 3> kCommands{{
     },
     {
         .name = "run",
-        .usage = "democued dev run --input <video> [--speed <rate>|max] --log-dir <dir> "
-                 "--det <onnx> --rec <onnx> --dict <txt>",
+        .usage = "democued dev run --input <media> [--speed <rate>|max] --log-dir <dir> "
+                 "--det <onnx> --rec <onnx> --dict <txt> [--model <ggml.bin> [--script "
+                 "<timeline.json>]]",
         .required = kRunRequired,
         .optional = kRunOptional,
         .run = run_run,
     },
     {
         .name = "bench",
-        .usage = "democued dev bench --log-dir <dir> [--labels <json>]",
+        .usage = "democued dev bench --log-dir <dir> [--labels <json>] "
+                 "[--script <timeline.json> [--audio <media>]]",
         .required = kBenchRequired,
         .optional = kBenchOptional,
         .run = run_bench,

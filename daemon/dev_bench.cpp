@@ -1,19 +1,28 @@
 #include "dev_bench.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <map>
+#include <numeric>
 #include <opencv2/core.hpp>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "asr_eval.h"
+#include "democue/audio_ring.h"
+#include "democue/compare/align.h"
+#include "democue/sources.h"
+#include "democue/speech.h"
 #include "ocr_eval.h"
 #include "scene_eval.h"
 
@@ -52,13 +61,16 @@ std::vector<cv::FileStorage> read_json_lines(const fs::path& file) {
   return records;
 }
 
-cv::FileStorage read_json(const fs::path& file) {
+std::string read_text(const fs::path& file) {
   std::ifstream in(file);
   if (!in) {
     throw std::runtime_error("cannot read " + file.string());
   }
-  return parse_json({std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()},
-                    file.string());
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+cv::FileStorage read_json(const fs::path& file) {
+  return parse_json(read_text(file), file.string());
 }
 
 SceneLabels read_labels(const fs::path& file) {
@@ -94,15 +106,21 @@ void print_summary(const cv::FileStorage& summary) {
             << "ocr_dropped.queue_full\t" << static_cast<int>(counts["ocr_dropped_queue_full"])
             << '\n'
             << "ocr_dropped.superseded\t" << static_cast<int>(counts["ocr_dropped_superseded"])
-            << '\n';
+            << '\n'
+            << "audio_dropped_samples\t" << static_cast<int>(counts["audio_dropped_samples"])
+            << '\n'
+            << "asr_partial_skipped\t" << static_cast<int>(counts["asr_partial_skipped"]) << '\n'
+            << "asr_audio_skipped_ms\t" << static_cast<int>(counts["asr_audio_skipped_ms"]) << '\n';
   print_latency("latency.vision_ms", summary["latency_ms"]["vision"]);
   print_latency("latency.decode_late_ms", summary["latency_ms"]["decode_late"]);
+  print_latency("latency.audio_late_ms", summary["latency_ms"]["audio_late"]);
 }
 
 // The last line covers only the moments after the input ended, so it is left out of the rates.
 void print_metrics(const std::vector<cv::FileStorage>& lines) {
   if (lines.size() < 2) {
-    throw std::runtime_error("metrics.jsonl has no full second");
+    std::cout << "fps.vision_mean\t-\tover 0 s\n";  // a speed=max run can end within a second
+    return;
   }
   double fps_sum = 0;
   double fps_min = static_cast<double>(lines.front()["fps"]["vision"]);
@@ -113,10 +131,18 @@ void print_metrics(const std::vector<cv::FileStorage>& lines) {
     fps_min = std::min(fps_min, fps);
     queue_max = std::max(queue_max, static_cast<int>(line["queue"]["frame"]));
   }
+  // Lines are 1 s apart; a longer gap means the process was suspended (host sleep) or starved,
+  // and timings across it are not valid.
+  int gap_max = 0;
+  for (std::size_t i = 1; i < lines.size(); ++i) {
+    gap_max = std::max(
+        gap_max, static_cast<int>(lines.at(i)["t_ms"]) - static_cast<int>(lines.at(i - 1)["t_ms"]));
+  }
   const auto seconds = static_cast<double>(lines.size() - 1);
   std::cout << "fps.vision_mean\t" << fps_sum / seconds << "\tover " << lines.size() - 1 << " s\n"
             << "fps.vision_min\t" << fps_min << '\n'
-            << "queue.frame_max\t" << queue_max << '\n';
+            << "queue.frame_max\t" << queue_max << '\n'
+            << "metrics_gap_max_ms\t" << gap_max << '\n';
 }
 
 double ratio(std::size_t num, std::size_t den) {
@@ -240,7 +266,203 @@ void print_scores(const SceneLog& scenes, const SceneLabels& labels) {
             << s.gradual_total << "\ntolerance_ms\t" << kToleranceMs << '\n';
 }
 
+void print_exact(const char* name, const ExactStats& s) {
+  std::cout << name << "\tp50 " << s.p50 << "\tp95 " << s.p95 << "\tmax " << s.max << "\tcount "
+            << s.count << '\n';
+}
+
+// The finals of utterances.jsonl with their exact latency and decode time; histograms cap at
+// 2000 ms (metrics.h), so P3 is read from these records.
+struct AsrLog {
+  std::vector<Utterance> finals;
+  std::size_t partials = 0;
+  std::vector<std::int64_t> latency_ms;
+  std::vector<std::int64_t> decode_ms;
+};
+
+AsrLog read_utterances(const std::vector<cv::FileStorage>& lines) {
+  AsrLog log;
+  for (const cv::FileStorage& line : lines) {
+    if (static_cast<std::string>(line["status"]) != "final") {
+      ++log.partials;
+      continue;
+    }
+    // Only what the scoring reads: the words, the latency and the decode time.
+    Utterance u;
+    u.final = FinalInfo{.asr_latency_ms = {}, .decode_ms = static_cast<int>(line["decode_ms"])};
+    for (const auto& w : line["words"]) {
+      u.words.push_back({
+          .text = static_cast<std::string>(w["text"]),
+          .t_start_ms = static_cast<int>(w["t_start_ms"]),
+          .t_end_ms = static_cast<int>(w["t_end_ms"]),
+          .prob = static_cast<float>(w["prob"]),
+      });
+    }
+    if (!line["asr_latency_ms"].isNone()) {
+      u.final->asr_latency_ms = static_cast<int>(line["asr_latency_ms"]);
+      log.latency_ms.push_back(*u.final->asr_latency_ms);
+    }
+    log.decode_ms.push_back(u.final->decode_ms);
+    log.finals.push_back(std::move(u));
+  }
+  return log;
+}
+
+// ASR quality: the whole script against every final at T_word = 1.0, so each slip counts; the
+// errors are listed for cause analysis.
+void print_wer(const std::vector<TimelineEntry>& timeline, const std::vector<Utterance>& finals) {
+  std::string script;
+  for (const TimelineEntry& e : timeline) {
+    script += e.intent.text + ' ';
+  }
+  const compare::ScriptAlignment a =
+      compare::align_script(script, finals, compare::kStrictThresholds);
+  std::cout << "wer_strict\t" << a.wer << "\tS " << a.substituted << "\tD " << a.missing << "\tI "
+            << a.inserted << "\tscript_words " << a.matched + a.substituted + a.missing << '\n';
+  for (const compare::WordDiff& d : a.diffs) {
+    if (d.kind == compare::DiffKind::kSubstituted) {
+      std::cout << "wer_error\tsubstituted\t" << d.intended << '\t' << d.heard << '\n';
+    } else if (d.kind == compare::DiffKind::kMissing) {
+      std::cout << "wer_error\tmissing\t" << d.intended << '\n';
+    } else if (d.kind == compare::DiffKind::kInserted) {
+      std::cout << "wer_error\tinserted\t\t" << d.heard << '\n';
+    }
+  }
+}
+
+// Comparison 1 as T5 logged it (the last alignment per intent) against the expected differences.
+void print_diff_scores(const std::vector<TimelineEntry>& timeline,
+                       const std::vector<cv::FileStorage>& alignments) {
+  std::map<std::int64_t, std::vector<std::string>> reported;
+  for (const cv::FileStorage& line : alignments) {
+    std::vector<std::string>& labels =
+        reported.insert_or_assign(static_cast<int>(line["intent_id"]), std::vector<std::string>{})
+            .first->second;
+    for (const auto& d : line["diffs"]) {
+      labels.push_back(diff_label(static_cast<std::string>(d["kind"]),
+                                  static_cast<std::string>(d["intended"]),
+                                  static_cast<std::string>(d["heard"])));
+    }
+  }
+  std::size_t tp = 0;
+  std::size_t fp = 0;
+  std::size_t fn = 0;
+  for (const TimelineEntry& e : timeline) {
+    const auto it = reported.find(e.intent.intent_id);
+    const DiffScore s = score_diffs(it == reported.end() ? std::vector<std::string>{} : it->second,
+                                    expected_labels(e.expected));
+    tp += s.true_pos.size();
+    fp += s.false_pos.size();
+    fn += s.false_neg.size();
+    for (const std::string& label : s.false_pos) {
+      std::cout << "diff_false_pos\tintent " << e.intent.intent_id << '\t' << label << '\n';
+    }
+    for (const std::string& label : s.false_neg) {
+      std::cout << "diff_false_neg\tintent " << e.intent.intent_id << '\t' << label << '\n';
+    }
+  }
+  std::cout << "diff_true_pos\t" << tp << "\ndiff_false_pos\t" << fp << "\ndiff_false_neg\t" << fn
+            << "\ndiff_precision\t" << ratio(tp, tp + fp) << "\ndiff_recall\t" << ratio(tp, tp + fn)
+            << '\n';
+}
+
+void print_edge_stats(const char* name, const std::vector<std::int64_t>& errors) {
+  std::vector<std::int64_t> abs_errors;
+  double sum = 0;
+  for (const std::int64_t e : errors) {
+    abs_errors.push_back(std::abs(e));
+    sum += static_cast<double>(e);
+  }
+  const ExactStats s = exact_stats(abs_errors);
+  std::cout << name << "\tabs p50 " << s.p50 << "\tp95 " << s.p95 << "\tmax " << s.max << "\tcount "
+            << s.count << "\tmean_signed "
+            << std::lround(errors.empty() ? 0 : sum / static_cast<double>(errors.size())) << '\n';
+}
+
+// Word edges against the energy anchors of each sentence, searched from its start to the next
+// one's. A word belongs to the sentence whose span holds its middle, the spans meeting halfway
+// through the silence between sentences: whisper may start a first word before the onset.
+void print_edge_errors(const std::vector<TimelineEntry>& timeline,
+                       const std::vector<Utterance>& finals, std::span<const float> pcm) {
+  std::vector<SpeechAnchors> sentences;
+  for (std::size_t k = 0; k < timeline.size(); ++k) {
+    const std::int64_t end = k + 1 < timeline.size() ? timeline.at(k + 1).intent.t_start_ms
+                                                     : sample_to_ms(std::ssize(pcm));
+    if (auto anchors = find_anchors(pcm, timeline.at(k).intent.t_start_ms, end)) {
+      sentences.push_back(std::move(*anchors));
+    }
+  }
+  EdgeErrors errors;
+  for (std::size_t k = 0; k < sentences.size(); ++k) {
+    const SpeechAnchors& a = sentences.at(k);
+    const std::int64_t from = k == 0 ? std::numeric_limits<std::int64_t>::min()
+                                     : std::midpoint(sentences.at(k - 1).offset_ms, a.onset_ms);
+    const std::int64_t to = k + 1 == sentences.size()
+                                ? std::numeric_limits<std::int64_t>::max()
+                                : std::midpoint(a.offset_ms, sentences.at(k + 1).onset_ms);
+    std::vector<Word> words;
+    for (const Utterance& u : finals) {
+      std::ranges::copy_if(u.words, std::back_inserter(words), [&](const Word& w) {
+        const std::int64_t middle = std::midpoint(w.t_start_ms, w.t_end_ms);
+        return from <= middle && middle < to;
+      });
+    }
+    add_edge_errors(a, words, errors);
+  }
+  print_edge_stats("word_edge_error_ms.onset", errors.onset);
+  print_edge_stats("word_edge_error_ms.offset", errors.offset);
+  print_edge_stats("word_edge_error_ms.pause", errors.pause);
+  std::vector<std::int64_t> all = errors.onset;
+  all.insert(all.end(), errors.offset.begin(), errors.offset.end());
+  all.insert(all.end(), errors.pause.begin(), errors.pause.end());
+  print_edge_stats("word_edge_error_ms.all", all);
+}
+
+void print_asr(const DevBenchArgs& args) {
+  const AsrLog log = read_utterances(read_json_lines(args.log_dir / "utterances.jsonl"));
+  if (log.finals.empty() && log.partials == 0) {
+    return;
+  }
+  std::cout << "utterances\tfinal " << log.finals.size() << "\tpartial " << log.partials << '\n';
+  print_exact("asr_latency_ms", exact_stats(log.latency_ms));
+  print_exact("decode_ms", exact_stats(log.decode_ms));
+  if (!args.script) {
+    return;
+  }
+  const std::vector<TimelineEntry> timeline = read_timeline(*args.script);
+  print_wer(timeline, log.finals);
+  if (std::ranges::any_of(timeline, [](const TimelineEntry& e) { return !e.expected.empty(); })) {
+    print_diff_scores(timeline, read_json_lines(args.log_dir / "alignments.jsonl"));
+  }
+  if (args.audio) {
+    print_edge_errors(timeline, log.finals, decode_audio_file(*args.audio));
+  }
+}
+
 }  // namespace
+
+std::vector<TimelineEntry> read_timeline(const fs::path& file) {
+  // cv::FileStorage needs an object at the top level, and timeline.json is an array.
+  const cv::FileStorage fs = parse_json("{\"entries\":" + read_text(file) + "}", file.string());
+  std::vector<TimelineEntry> out;
+  for (const auto& e : fs["entries"]) {
+    out.push_back({
+        .intent =
+            {
+                .intent_id = std::ssize(out),
+                .text = static_cast<std::string>(e["narration"]),
+                .t_start_ms = std::llround(static_cast<double>(e["start"]) * kMsPerSecond),
+                .t_end_ms = std::llround(static_cast<double>(e["end"]) * kMsPerSecond),
+            },
+        .expected = e["expected"].empty() ? "" : static_cast<std::string>(e["expected"]),
+    });
+    if (out.back().intent.text.empty() ||
+        out.back().intent.t_end_ms <= out.back().intent.t_start_ms) {
+      throw std::runtime_error("sentence without narration or time in " + file.string());
+    }
+  }
+  return out;
+}
 
 void run_dev_bench(const DevBenchArgs& args) {
   print_summary(read_json(args.log_dir / "summary.json"));
@@ -253,6 +475,7 @@ void run_dev_bench(const DevBenchArgs& args) {
   if (args.labels) {
     print_scores(scenes, read_labels(*args.labels));
   }
+  print_asr(args);
 }
 
 }  // namespace democue::dev

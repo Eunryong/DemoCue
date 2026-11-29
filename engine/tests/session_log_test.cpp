@@ -16,6 +16,7 @@
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
+#include "democue/speech.h"
 #include "democue/vision.h"
 #include "log_files.h"
 
@@ -181,6 +182,26 @@ TEST(SessionLogTest, SummaryCoversTheWholeSession) {
   EXPECT_EQ(static_cast<int>(summary["latency_ms"]["vision"]["max"]), 10);
 }
 
+TEST(SessionLogTest, AudioPlaybackLatenessAndDropsAreLogged) {
+  constexpr std::uint64_t kDroppedSamples = 320;
+  constexpr milliseconds kLate{5};
+  constexpr milliseconds kEnd{1200};
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  metrics.audio_late.record(kLate);
+  metrics.audio_dropped_samples += kDroppedSamples;
+  log.write_metrics(kSecond, 0, 0);
+  log.write_summary(kEnd);
+
+  const cv::FileStorage line = parse(read_lines(dir.path() / "metrics.jsonl").at(0));
+  EXPECT_EQ(static_cast<int>(line["latency"]["audio_late"]["max"]), 6);
+  EXPECT_EQ(static_cast<int>(line["dropped"]["audio_samples"]), 320);
+  const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
+  EXPECT_EQ(static_cast<int>(summary["counts"]["audio_dropped_samples"]), 320);
+  EXPECT_EQ(static_cast<int>(summary["latency_ms"]["audio_late"]["count"]), 1);
+}
+
 TEST(SessionLogTest, FullEventQueueDropsAndCountsInsteadOfWaiting) {
   constexpr std::size_t kOverflow = 3;
   const TempDir dir;
@@ -192,6 +213,133 @@ TEST(SessionLogTest, FullEventQueueDropsAndCountsInsteadOfWaiting) {
   EXPECT_EQ(metrics.log_dropped.load(), kOverflow);
   log.write_metrics(kSecond, 0, 0);
   EXPECT_EQ(read_lines(dir.path() / "scenes.jsonl").size(), kSessionLogCapacity);
+}
+
+constexpr std::int64_t kLatencyMs = 812;
+constexpr std::int64_t kDecodeMs = 251;
+
+Utterance final_utterance() {
+  const Utterance u{
+      .utterance_id = 3,
+      .t_start_ms = 6340,
+      .t_end_ms = 12900,
+      .text = "출발 \"전에는\"",
+      .words =
+          {
+              {.text = "출발", .t_start_ms = 6400, .t_end_ms = 6800, .prob = 0.5F},
+              {.text = "\"전에는\"", .t_start_ms = 6900, .t_end_ms = 7500, .prob = 0.25F},
+          },
+      .avg_prob = 0.375F,
+      .degraded = false,
+      .final = FinalInfo{.asr_latency_ms = kLatencyMs, .decode_ms = kDecodeMs},
+  };
+  return u;
+}
+
+TEST(SessionLogTest, WritesUtterancesAsJsonLines) {
+  const Utterance partial{
+      .utterance_id = 3,
+      .t_start_ms = 6340,
+      .t_end_ms = 6840,
+      .text = "출",
+      .words = {},
+      .avg_prob = 0,
+      .degraded = false,
+      .final = std::nullopt,
+  };
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  log.record(partial);
+  log.record(final_utterance());
+  log.write_metrics(kSecond, 0, 0);
+
+  const auto lines = read_lines(dir.path() / "utterances.jsonl");
+  ASSERT_EQ(lines.size(), 2U);
+  const cv::FileStorage first = parse(lines.at(0));
+  EXPECT_EQ(static_cast<std::string>(first["event"]), "utterance");
+  EXPECT_EQ(static_cast<std::string>(first["status"]), "partial");
+  EXPECT_TRUE(first["asr_latency_ms"].isNone());
+  const cv::FileStorage second = parse(lines.at(1));
+  EXPECT_EQ(static_cast<std::string>(second["status"]), "final");
+  EXPECT_EQ(static_cast<int>(second["utterance_id"]), 3);
+  EXPECT_EQ(static_cast<int>(second["t_end_ms"]), 12900);
+  EXPECT_EQ(static_cast<std::string>(second["text"]), "출발 \"전에는\"");
+  EXPECT_EQ(static_cast<std::string>(second["words"][1]["text"]), "\"전에는\"");
+  EXPECT_EQ(static_cast<int>(second["words"][1]["t_start_ms"]), 6900);
+  EXPECT_DOUBLE_EQ(static_cast<double>(second["words"][0]["prob"]), 0.5);
+  EXPECT_EQ(static_cast<int>(second["degraded"]), 0);
+  EXPECT_EQ(static_cast<int>(second["asr_latency_ms"]), 812);
+  EXPECT_EQ(static_cast<int>(second["decode_ms"]), 251);
+}
+
+TEST(SessionLogTest, UnknownLatencyIsNull) {
+  Utterance offline = final_utterance();
+  offline.final = FinalInfo{.asr_latency_ms = std::nullopt, .decode_ms = kDecodeMs};
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  log.record(offline);
+  log.write_metrics(kSecond, 0, 0);
+  const cv::FileStorage line = parse(read_lines(dir.path() / "utterances.jsonl").at(0));
+  EXPECT_TRUE(line["asr_latency_ms"].isNone());
+  EXPECT_EQ(static_cast<int>(line["decode_ms"]), 251);
+}
+
+TEST(SessionLogTest, ControlCharactersAndBackslashesAreEscaped) {
+  Utterance odd = final_utterance();
+  odd.text = "a\\b\nc\td";
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  log.record(odd);
+  log.write_metrics(kSecond, 0, 0);
+  const auto lines = read_lines(dir.path() / "utterances.jsonl");
+  ASSERT_EQ(lines.size(), 1U);
+  EXPECT_EQ(static_cast<std::string>(parse(lines.at(0))["text"]), "a\\b\nc\td");
+}
+
+TEST(SessionLogTest, SummaryCountsFinalAndPartialUtterances) {
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  log.record(Utterance{});
+  log.record(final_utterance());
+  log.record(final_utterance());
+  log.write_metrics(kSecond, 0, 0);
+  log.write_summary(kSecond);
+  const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
+  EXPECT_EQ(static_cast<int>(summary["counts"]["utterances_final"]), 2);
+  EXPECT_EQ(static_cast<int>(summary["counts"]["utterances_partial"]), 1);
+}
+
+TEST(SessionLogTest, FullUtteranceQueueDropsAndCountsInsteadOfWaiting) {
+  constexpr std::size_t kOverflow = 2;
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  for (std::size_t i = 0; i < kSessionLogCapacity + kOverflow; ++i) {
+    log.record(Utterance{});
+  }
+  EXPECT_EQ(metrics.log_dropped.load(), kOverflow);
+}
+
+TEST(SessionLogTest, AsrSkipsAreLogged) {
+  constexpr std::uint64_t kPartials = 2;
+  constexpr std::uint64_t kSkippedMs = 24500;
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  metrics.asr_partial_skipped += kPartials;
+  metrics.asr_audio_skipped_ms += kSkippedMs;
+  log.write_metrics(kSecond, 0, 0);
+  log.write_summary(kSecond);
+  const cv::FileStorage line = parse(read_lines(dir.path() / "metrics.jsonl").at(0));
+  EXPECT_EQ(static_cast<int>(line["dropped"]["asr_partial_skipped"]), 2);
+  EXPECT_EQ(static_cast<int>(line["dropped"]["asr_audio_skipped_ms"]), 24500);
+  const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
+  EXPECT_EQ(static_cast<int>(summary["counts"]["asr_partial_skipped"]), 2);
+  EXPECT_EQ(static_cast<int>(summary["counts"]["asr_audio_skipped_ms"]), 24500);
 }
 
 TEST(SessionLogTest, ThrowsWhenTheDirectoryCannotBeCreated) {

@@ -8,6 +8,7 @@
 #include <format>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -15,10 +16,12 @@
 #include <utility>
 #include <variant>
 
+#include "democue/compare/align.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
 #include "democue/session_clock.h"
+#include "democue/speech.h"
 #include "democue/vision.h"
 
 namespace democue {
@@ -136,6 +139,68 @@ std::string json(const OcrDropped& d) {
       name(d.reason));
 }
 
+std::string json_or_null(const std::optional<std::int64_t>& value) {
+  return value ? std::to_string(*value) : "null";
+}
+
+std::string json(const Utterance& u) {
+  std::string words;
+  for (const Word& w : u.words) {
+    words += std::format(R"({}{{"text":{},"t_start_ms":{},"t_end_ms":{},"prob":{:.3f}}})",
+                         words.empty() ? "" : ",", json_string(w.text), w.t_start_ms, w.t_end_ms,
+                         w.prob);
+  }
+  const std::optional<std::int64_t> latency =
+      u.final ? u.final->asr_latency_ms : std::optional<std::int64_t>();
+  const std::optional<std::int64_t> decode =
+      u.final ? std::optional(u.final->decode_ms) : std::optional<std::int64_t>();
+  return std::format(
+      R"({{"event":"utterance","utterance_id":{},"status":"{}","t_start_ms":{},"t_end_ms":{},)"
+      R"("text":{},"words":[{}],"avg_prob":{:.3f},"degraded":{},"asr_latency_ms":{},)"
+      R"("decode_ms":{}}})",
+      u.utterance_id, u.final ? "final" : "partial", u.t_start_ms, u.t_end_ms, json_string(u.text),
+      words, u.avg_prob, u.degraded, json_or_null(latency), json_or_null(decode));
+}
+
+std::string_view diff_kind(compare::DiffKind kind) {
+  switch (kind) {
+    case compare::DiffKind::kMatch:
+      return "match";
+    case compare::DiffKind::kSubstituted:
+      return "substituted";
+    case compare::DiffKind::kMissing:
+      return "missing";
+    case compare::DiffKind::kInserted:
+      return "inserted";
+  }
+  return "";
+}
+
+// Matches are left out: the counts carry them and the diffs are what comparison 1 reports.
+std::string json(const compare::IntentAlignment& a) {
+  const compare::ScriptAlignment& s = a.alignment;
+  std::string ids;
+  for (const std::int64_t id : a.utterance_ids) {
+    ids += std::format("{}{}", ids.empty() ? "" : ",", id);
+  }
+  std::string diffs;
+  for (const compare::WordDiff& d : s.diffs) {
+    if (d.kind != compare::DiffKind::kMatch) {
+      diffs +=
+          std::format(R"({}{{"kind":"{}","intended":{},"heard":{},"t_ms":{},"similarity":{:.3f}}})",
+                      diffs.empty() ? "" : ",", diff_kind(d.kind), json_string(d.intended),
+                      json_string(d.heard), d.t_ms, d.similarity);
+    }
+  }
+  return std::format(
+      R"({{"event":"alignment","intent_id":{},"utterance_ids":[{}],"wer":{:.4f},)"
+      R"("coverage":{:.4f},"actual_start_ms":{},"actual_end_ms":{},"delay_ms":{},"matched":{},)"
+      R"("substituted":{},"missing":{},"inserted":{},"diffs":[{}]}})",
+      a.intent_id, ids, s.wer, s.coverage, json_or_null(s.actual_start_ms),
+      json_or_null(s.actual_end_ms), json_or_null(a.delay_ms), s.matched, s.substituted, s.missing,
+      s.inserted, diffs);
+}
+
 std::ofstream open_for_writing(const fs::path& file) {
   std::ofstream out(file);
   if (!out) {
@@ -161,8 +226,12 @@ SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics)
   }
   metrics_file_ = open_for_writing(dir / "metrics.jsonl");
   scenes_file_ = open_for_writing(dir / "scenes.jsonl");
+  utterances_file_ = open_for_writing(dir / "utterances.jsonl");
+  alignments_file_ = open_for_writing(dir / "alignments.jsonl");
   pending_.reserve(kSessionLogCapacity);
   writing_.reserve(kSessionLogCapacity);
+  pending_asr_.reserve(kSessionLogCapacity);
+  writing_asr_.reserve(kSessionLogCapacity);
 }
 
 void SessionLog::queue(Event event, bool may_wait) {
@@ -189,6 +258,41 @@ void SessionLog::record(OcrReady result) { queue(std::move(result), true); }
 
 void SessionLog::record(const OcrDropped& drop) { queue(drop, false); }
 
+void SessionLog::record(const Utterance& utterance) { queue_asr(utterance); }
+
+void SessionLog::record(const compare::IntentAlignment& alignment) { queue_asr(alignment); }
+
+// T5 may wait here: the writer holds the lock only to swap the vectors, and a final or alignment
+// is worth the wait (CONTRIBUTING.md 4 forbids waits in T2 and T4 only).
+void SessionLog::queue_asr(AsrRecord record) {
+  const std::scoped_lock lock(asr_mutex_);
+  if (pending_asr_.size() == kSessionLogCapacity) {
+    metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+  pending_asr_.push_back(std::move(record));
+}
+
+void SessionLog::write_asr_records() {
+  {
+    const std::scoped_lock lock(asr_mutex_);
+    pending_asr_.swap(writing_asr_);
+  }
+  for (const AsrRecord& record : writing_asr_) {
+    if (const auto* u = std::get_if<Utterance>(&record)) {
+      utterances_file_ << json(*u) << '\n';
+      ++(u->final ? finals_written_ : partials_written_);
+    } else {
+      alignments_file_ << json(std::get<compare::IntentAlignment>(record)) << '\n';
+    }
+  }
+  writing_asr_.clear();
+  utterances_file_.flush();
+  alignments_file_.flush();
+  check(utterances_file_, dir_ / "utterances.jsonl");
+  check(alignments_file_, dir_ / "alignments.jsonl");
+}
+
 void SessionLog::write_events() {
   {
     const std::scoped_lock lock(pending_mutex_);
@@ -205,26 +309,33 @@ void SessionLog::write_events() {
 void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
                                std::size_t ocr_queue_depth) {
   write_events();
+  write_asr_records();
   const double seconds = std::chrono::duration<double>(now - last_time_).count();
   const std::uint64_t in = metrics_.frames_in.load(std::memory_order_relaxed);
   const std::uint64_t processed = metrics_.frames_processed.load(std::memory_order_relaxed);
   const LatencyCounts vision = metrics_.vision.counts();
   const LatencyCounts decode_late = metrics_.decode_late.counts();
+  const LatencyCounts audio_late = metrics_.audio_late.counts();
   const auto fps = [&](std::uint64_t now_count, std::uint64_t last) {
     return seconds > 0 ? static_cast<double>(now_count - last) / seconds : 0;
   };
   metrics_file_ << std::format(
       R"({{"t_ms":{},"fps":{{"in":{:.2f},"vision":{:.2f}}},"queue":{{"frame":{},"ocr":{}}},)"
-      R"("latency":{{"vision":{},"decode_late":{}}},)"
-      R"("dropped":{{"frames_queue_full":{},"log":{},"ocr_queue_full":{},"ocr_superseded":{}}}}})"
+      R"("latency":{{"vision":{},"decode_late":{},"audio_late":{}}},)"
+      R"("dropped":{{"frames_queue_full":{},"log":{},"ocr_queue_full":{},"ocr_superseded":{},)"
+      R"("audio_samples":{},"asr_partial_skipped":{},"asr_audio_skipped_ms":{}}}}})"
       "\n",
       to_ms(now), fps(in, last_in_), fps(processed, last_processed_), frame_queue_depth,
       ocr_queue_depth, json(latency_stats(vision, last_vision_)),
       json(latency_stats(decode_late, last_decode_late_)),
+      json(latency_stats(audio_late, last_audio_late_)),
       metrics_.frames_dropped_queue_full.load(std::memory_order_relaxed),
       metrics_.log_dropped.load(std::memory_order_relaxed),
       metrics_.ocr_dropped_queue_full.load(std::memory_order_relaxed),
-      metrics_.ocr_dropped_superseded.load(std::memory_order_relaxed));
+      metrics_.ocr_dropped_superseded.load(std::memory_order_relaxed),
+      metrics_.audio_dropped_samples.load(std::memory_order_relaxed),
+      metrics_.asr_partial_skipped.load(std::memory_order_relaxed),
+      metrics_.asr_audio_skipped_ms.load(std::memory_order_relaxed));
   metrics_file_.flush();
   check(metrics_file_, dir_ / "metrics.jsonl");
   last_time_ = now;
@@ -232,6 +343,7 @@ void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
   last_processed_ = processed;
   last_vision_ = vision;
   last_decode_late_ = decode_late;
+  last_audio_late_ = audio_late;
 }
 
 void SessionLog::write_summary(SessionTime now) const {
@@ -239,14 +351,19 @@ void SessionLog::write_summary(SessionTime now) const {
   std::ofstream out = open_for_writing(file);
   out << std::format(
       R"({{"duration_ms":{},"counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
-      R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{}}},)"
-      R"("latency_ms":{{"vision":{},"decode_late":{}}}}})"
+      R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{},)"
+      R"("audio_dropped_samples":{},"utterances_final":{},"utterances_partial":{},)"
+      R"("asr_partial_skipped":{},"asr_audio_skipped_ms":{}}},)"
+      R"("latency_ms":{{"vision":{},"decode_late":{},"audio_late":{}}}}})"
       "\n",
       to_ms(now), metrics_.frames_in.load(), metrics_.frames_processed.load(),
       metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
       metrics_.ocr_dropped_queue_full.load(), metrics_.ocr_dropped_superseded.load(),
+      metrics_.audio_dropped_samples.load(), finals_written_, partials_written_,
+      metrics_.asr_partial_skipped.load(), metrics_.asr_audio_skipped_ms.load(),
       json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
-      json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})));
+      json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})),
+      json(latency_stats(metrics_.audio_late.counts(), LatencyCounts{})));
   check(out, file);
 }
 
