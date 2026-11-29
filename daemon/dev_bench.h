@@ -2,8 +2,22 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
+#include <vector>
+
+#include "democue/speech.h"
 
 namespace democue::dev {
+
+// One sentence of eval/synthetic/<set>/timeline.json.
+struct TimelineEntry {
+  NarrationIntent intent;  // intent_id is the line index; text is `narration`
+  std::string expected;    // comparison 1 differences (eval/synthetic/README.md); empty if absent
+};
+
+// Reads a timeline.json: start and end in seconds and the narration of each sentence. Throws on
+// an unreadable or malformed file.
+std::vector<TimelineEntry> read_timeline(const std::filesystem::path& file);
 
 struct DevBenchArgs {
   std::filesystem::path log_dir;                // written by `democued dev run`

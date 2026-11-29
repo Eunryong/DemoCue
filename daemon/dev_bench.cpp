@@ -1,6 +1,7 @@
 #include "dev_bench.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -14,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "democue/speech.h"
 #include "ocr_eval.h"
 #include "scene_eval.h"
 
@@ -52,13 +54,16 @@ std::vector<cv::FileStorage> read_json_lines(const fs::path& file) {
   return records;
 }
 
-cv::FileStorage read_json(const fs::path& file) {
+std::string read_text(const fs::path& file) {
   std::ifstream in(file);
   if (!in) {
     throw std::runtime_error("cannot read " + file.string());
   }
-  return parse_json({std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()},
-                    file.string());
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+cv::FileStorage read_json(const fs::path& file) {
+  return parse_json(read_text(file), file.string());
 }
 
 SceneLabels read_labels(const fs::path& file) {
@@ -241,6 +246,29 @@ void print_scores(const SceneLog& scenes, const SceneLabels& labels) {
 }
 
 }  // namespace
+
+std::vector<TimelineEntry> read_timeline(const fs::path& file) {
+  // cv::FileStorage needs an object at the top level, and timeline.json is an array.
+  const cv::FileStorage fs = parse_json("{\"entries\":" + read_text(file) + "}", file.string());
+  std::vector<TimelineEntry> out;
+  for (const auto& e : fs["entries"]) {
+    out.push_back({
+        .intent =
+            {
+                .intent_id = std::ssize(out),
+                .text = static_cast<std::string>(e["narration"]),
+                .t_start_ms = std::llround(static_cast<double>(e["start"]) * kMsPerSecond),
+                .t_end_ms = std::llround(static_cast<double>(e["end"]) * kMsPerSecond),
+            },
+        .expected = e["expected"].empty() ? "" : static_cast<std::string>(e["expected"]),
+    });
+    if (out.back().intent.text.empty() ||
+        out.back().intent.t_end_ms <= out.back().intent.t_start_ms) {
+      throw std::runtime_error("sentence without narration or time in " + file.string());
+    }
+  }
+  return out;
+}
 
 void run_dev_bench(const DevBenchArgs& args) {
   print_summary(read_json(args.log_dir / "summary.json"));

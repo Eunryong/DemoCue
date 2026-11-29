@@ -105,7 +105,7 @@ class AudioPath {
                 [&model](std::span<const float> pcm, std::int64_t origin_ms) {
                   return model.transcribe(pcm, origin_ms);
                 },
-                {.speed = args.speed, .intents = {}}) {}
+                {.speed = args.speed, .intents = args.intents}) {}
 
   void start(PipelineMetrics& metrics, SessionClock& clock) {
     asr_ = std::jthread([this, &clock] { worker_.run(clock); });

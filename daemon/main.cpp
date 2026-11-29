@@ -12,8 +12,10 @@
 #include <span>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
+#include "democue/speech.h"
 #include "dev_bench.h"
 #include "dev_ocr.h"
 #include "dev_run.h"
@@ -91,10 +93,16 @@ std::optional<std::optional<double>> parse_speed(std::optional<std::string_view>
 
 bool run_run(const Flags& flags) {
   const auto speed = parse_speed(get(flags, "--speed"));
-  if (!speed) {
-    return false;
-  }
   const auto model = get(flags, "--model");
+  if (!speed || (!model && flags.contains("--script"))) {
+    return false;  // the script is compared with ASR output, which needs the model
+  }
+  std::vector<democue::NarrationIntent> intents;
+  if (const auto script = get(flags, "--script")) {
+    for (const democue::dev::TimelineEntry& e : democue::dev::read_timeline(*script)) {
+      intents.push_back(e.intent);
+    }
+  }
   democue::dev::run_dev_run({
       .input = flags.at("--input"),
       .speed = *speed,
@@ -106,6 +114,7 @@ bool run_run(const Flags& flags) {
               .dictionary = flags.at("--dict"),
           },
       .model = model ? std::optional<std::filesystem::path>(*model) : std::nullopt,
+      .intents = std::move(intents),
   });
   return true;
 }
@@ -122,7 +131,7 @@ constexpr std::array<std::string_view, 1> kOcrOptional{"--dump"};
 constexpr std::array<std::string_view, 5> kRunRequired{
     "--input", "--log-dir", "--det", "--rec", "--dict",
 };
-constexpr std::array<std::string_view, 2> kRunOptional{"--speed", "--model"};
+constexpr std::array<std::string_view, 3> kRunOptional{"--speed", "--model", "--script"};
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 1> kBenchOptional{"--labels"};
 
@@ -138,7 +147,8 @@ constexpr std::array<DevCommand, 3> kCommands{{
     {
         .name = "run",
         .usage = "democued dev run --input <media> [--speed <rate>|max] --log-dir <dir> "
-                 "--det <onnx> --rec <onnx> --dict <txt> [--model <ggml.bin>]",
+                 "--det <onnx> --rec <onnx> --dict <txt> [--model <ggml.bin> [--script "
+                 "<timeline.json>]]",
         .required = kRunRequired,
         .optional = kRunOptional,
         .run = run_run,
