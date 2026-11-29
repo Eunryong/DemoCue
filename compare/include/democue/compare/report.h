@@ -125,10 +125,12 @@ struct CountMismatch {
   bool list_truncated = false;  // 7.8 step 3; confidence is halved
 };
 
+// first is the upper of the two places. Values are not integers: "남은 거리 8.7 km" vs "7.8 km".
 struct ValueMismatch {
   std::string label;
-  int first = 0;
-  int second = 0;
+  std::string unit;  // normalized counter or measure ("킬로미터", "건")
+  double first = 0;
+  double second = 0;
 };
 
 struct ExclusiveStates {
