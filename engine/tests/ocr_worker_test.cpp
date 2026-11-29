@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/session_log.h"
@@ -67,7 +68,7 @@ class GatedOcr final : public OcrEngine {
 // The T2 to T3 hand-off with a gated fake engine. T2's side runs on the test thread.
 class Rig {
  public:
-  Rig() = default;
+  explicit Rig(Backpressure policy = Backpressure::kDropOldest) : queue_(log_, metrics_, policy) {}
   Rig(const Rig&) = delete;
   Rig& operator=(const Rig&) = delete;
   Rig(Rig&&) = delete;
@@ -111,7 +112,7 @@ class Rig {
   test::FakeClock clock_;
   PipelineMetrics metrics_;
   SessionLog log_{dir_.path(), metrics_};
-  OcrRequestQueue queue_{log_, metrics_};
+  OcrRequestQueue queue_;
   GatedOcr ocr_{clock_};
   std::jthread worker_;  // last, so it is joined first
 };
@@ -180,6 +181,35 @@ TEST(OcrWorkerTest, FullQueueDropsItsOldestRequestWithoutWaiting) {
   EXPECT_EQ(ready, (std::vector<int>{0, 2, 3}));
 }
 
+TEST(OcrWorkerTest, OfflineQueueWaitsForRoomAndKeepsEveryScene) {
+  Rig rig(Backpressure::kBlock);
+  rig.push(0, 0);
+  rig.start_worker();
+  rig.ocr().wait_until_busy();
+  rig.cancel_before(1);
+  rig.push(1, 0);
+  rig.cancel_before(2);
+  rig.push(2, 0);
+  // The queue is full, so this push returns only once the worker takes scene 1.
+  std::jthread producer([&rig] {
+    rig.cancel_before(3);
+    rig.push(3, 0);
+  });
+  rig.ocr().finish();
+  producer.join();
+  rig.ocr().release_all();  // scenes 1 to 3; a queue that dropped any leaves permits unused
+
+  const std::vector<cv::FileStorage> lines = rig.finish_and_read();
+  EXPECT_EQ(rig.metrics().ocr_dropped_superseded.load(), 0U);
+  EXPECT_EQ(rig.metrics().ocr_dropped_queue_full.load(), 0U);
+  std::vector<int> ready;
+  for (const cv::FileStorage& line : lines) {
+    EXPECT_EQ(static_cast<std::string>(line["ocr_status"]), "ready");
+    ready.push_back(static_cast<int>(line["scene_id"]));
+  }
+  EXPECT_EQ(ready, (std::vector<int>{0, 1, 2, 3}));
+}
+
 TEST(OcrRequesterTest, NewSceneCancelsAndStableSceneQueuesItsSessionStartTime) {
   constexpr double kDoubleSpeed = 2.0;
   constexpr SceneStart kFirst{.scene_id = 1, .t_ms = 2000};
@@ -189,7 +219,7 @@ TEST(OcrRequesterTest, NewSceneCancelsAndStableSceneQueuesItsSessionStartTime) {
   const test::TempDir dir;
   PipelineMetrics metrics;
   SessionLog log(dir.path(), metrics);
-  OcrRequestQueue queue(log, metrics);
+  OcrRequestQueue queue(log, metrics, Backpressure::kDropOldest);
   OcrRequester requester(queue, kDoubleSpeed);
   VisionWorker worker;
   const std::vector<SceneEvent> events{kFirst, kFirstStable, kSecond, kSecondStable};
@@ -210,7 +240,7 @@ TEST(OcrRequesterTest, SpeedMaxLeavesTheSceneStartUnknown) {
   const test::TempDir dir;
   PipelineMetrics metrics;
   SessionLog log(dir.path(), metrics);
-  OcrRequestQueue queue(log, metrics);
+  OcrRequestQueue queue(log, metrics, Backpressure::kDropOldest);
   OcrRequester requester(queue, std::nullopt);
   VisionWorker worker;
   requester.on_scene_event(SceneStart{.scene_id = 0, .t_ms = 0}, worker);

@@ -63,7 +63,8 @@ class VideoPath {
         frames_(kFrameQueueCapacity, args.speed ? Backpressure::kDropOldest : Backpressure::kBlock,
                 source_.frame_size()),
         engine_(args.models),
-        ocr_(log, metrics),
+        // speed=max must not lose a stable scene, so T2 waits for room instead (design.md 9.7).
+        ocr_(log, metrics, args.speed ? Backpressure::kDropOldest : Backpressure::kBlock),
         requester_(ocr_, args.speed) {
     // The first detection allocates the network's buffers; keep that out of the first scene.
     engine_.detect(cv::Mat::zeros(source_.frame_size(), CV_8UC3));

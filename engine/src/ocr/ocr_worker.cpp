@@ -11,6 +11,7 @@
 #include <variant>
 #include <vector>
 
+#include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/session_clock.h"
@@ -27,8 +28,8 @@ std::int64_t to_ms(SessionTime t) {
 
 }  // namespace
 
-OcrRequestQueue::OcrRequestQueue(SessionLog& log, PipelineMetrics& metrics)
-    : log_(log), metrics_(metrics) {}
+OcrRequestQueue::OcrRequestQueue(SessionLog& log, PipelineMetrics& metrics, Backpressure policy)
+    : log_(log), metrics_(metrics), policy_(policy) {}
 
 void OcrRequestQueue::drop_oldest(OcrDropReason reason) {
   log_.record(OcrDropped{.scene_id = slots_.at(head_).scene_id, .reason = reason});
@@ -41,8 +42,10 @@ void OcrRequestQueue::drop_oldest(OcrDropReason reason) {
 
 void OcrRequestQueue::push(OcrRequest& request) {
   {
-    const std::scoped_lock lock(mutex_);
-    if (count_ == slots_.size()) {
+    std::unique_lock lock(mutex_);
+    if (policy_ == Backpressure::kBlock) {
+      not_full_.wait(lock, [&] { return count_ < slots_.size(); });
+    } else if (count_ == slots_.size()) {
       drop_oldest(OcrDropReason::kQueueFull);
     }
     std::swap(slots_.at((head_ + count_) % slots_.size()), request);
@@ -52,6 +55,9 @@ void OcrRequestQueue::push(OcrRequest& request) {
 }
 
 void OcrRequestQueue::cancel_before(std::int64_t scene_id) {
+  if (policy_ == Backpressure::kBlock) {
+    return;
+  }
   const std::scoped_lock lock(mutex_);
   // Requests are queued in scene order, so the stale ones are at the front.
   while (count_ > 0 && slots_.at(head_).scene_id < scene_id) {
@@ -68,6 +74,8 @@ bool OcrRequestQueue::pop(OcrRequest& request) {
   std::swap(slots_.at(head_), request);
   head_ = (head_ + 1) % slots_.size();
   --count_;
+  lock.unlock();
+  not_full_.notify_one();
   return true;
 }
 
