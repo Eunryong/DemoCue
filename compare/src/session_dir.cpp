@@ -247,8 +247,11 @@ SessionDir read_session_dir(const fs::path& dir) {
 void write_analyze_inputs(const fs::path& dir, const AnalyzeInput& input,
                           const std::optional<fs::path>& script) {
   write_file(dir / "analyze.json", json(input).dump());
+  // A reused directory may hold an earlier run's script; this run's report must not read it.
   if (script) {
     fs::copy_file(*script, dir / "script.txt", fs::copy_options::overwrite_existing);
+  } else {
+    fs::remove(dir / "script.txt");
   }
 }
 

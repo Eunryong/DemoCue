@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -138,6 +139,15 @@ TEST(SessionDirTest, WrittenAnalyzeInputsReadBack) {
   EXPECT_FALSE(input.tts_audio);
   EXPECT_EQ(input.tts_offset_ms, kOffsetMs);
   EXPECT_EQ(read.script, std::vector<std::string>{"한 줄"});
+}
+
+// The fixture directory holds a script.txt; an analysis without a script must not inherit it.
+TEST(SessionDirTest, AnalysisWithoutAScriptDropsAnEarlierScript) {
+  const SessionCopy session;
+  ASSERT_FALSE(read_session_dir(session.path()).script.empty());
+  write_analyze_inputs(session.path(), {.video = "a.mp4", .tts_audio = false, .tts_offset_ms = 0},
+                       std::nullopt);
+  EXPECT_TRUE(read_session_dir(session.path()).script.empty());
 }
 
 TEST(SessionDirTest, MalformedLineIsNamedByFileAndLine) {

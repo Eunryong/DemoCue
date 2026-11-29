@@ -14,6 +14,10 @@
 namespace democue::dev {
 
 void run_dev_analyze(const DevAnalyzeArgs& args) {
+  // Checked before the minutes-long pipeline run rather than when the inputs are saved after it.
+  if (args.script && !std::filesystem::is_regular_file(*args.script)) {
+    throw std::runtime_error("cannot read " + args.script->string());
+  }
   run_dev_run({
       .input = args.video,
       .audio = args.tts_audio,
@@ -41,6 +45,7 @@ void write_report(const std::filesystem::path& dir, const compare::Thresholds& t
   const std::filesystem::path file = dir / "report.json";
   std::ofstream out(file);
   out << compare::report_json(session, report, thresholds, include_ok) << '\n';
+  out.close();  // a failure to flush shows only after close
   if (!out) {
     throw std::runtime_error("cannot write " + file.string());
   }
