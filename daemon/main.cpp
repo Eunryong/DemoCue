@@ -93,8 +93,17 @@ bool run_run(const Flags& flags) {
   if (!speed) {
     return false;
   }
-  democue::dev::run_dev_run(
-      {.input = flags.at("--input"), .speed = *speed, .log_dir = flags.at("--log-dir")});
+  democue::dev::run_dev_run({
+      .input = flags.at("--input"),
+      .speed = *speed,
+      .log_dir = flags.at("--log-dir"),
+      .models =
+          {
+              .detector = flags.at("--det"),
+              .recognizer = flags.at("--rec"),
+              .dictionary = flags.at("--dict"),
+          },
+  });
   return true;
 }
 
@@ -107,7 +116,9 @@ constexpr std::array<std::string_view, 5> kOcrRequired{
     "--images", "--labels", "--det", "--rec", "--dict",
 };
 constexpr std::array<std::string_view, 1> kOcrOptional{"--dump"};
-constexpr std::array<std::string_view, 2> kRunRequired{"--input", "--log-dir"};
+constexpr std::array<std::string_view, 5> kRunRequired{
+    "--input", "--log-dir", "--det", "--rec", "--dict",
+};
 constexpr std::array<std::string_view, 1> kRunOptional{"--speed"};
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 1> kBenchOptional{"--labels"};
@@ -123,7 +134,8 @@ constexpr std::array<DevCommand, 3> kCommands{{
     },
     {
         .name = "run",
-        .usage = "democued dev run --input <video> [--speed <rate>|max] --log-dir <dir>",
+        .usage = "democued dev run --input <video> [--speed <rate>|max] --log-dir <dir> "
+                 "--det <onnx> --rec <onnx> --dict <txt>",
         .required = kRunRequired,
         .optional = kRunOptional,
         .run = run_run,

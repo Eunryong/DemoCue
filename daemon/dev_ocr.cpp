@@ -177,7 +177,7 @@ void print_summary(const DevOcrArgs& args, const std::vector<Result>& results, d
 void run_dev_ocr(const DevOcrArgs& args) {
   const std::vector<Sample> samples = load_samples(args);
   const auto load_start = Clock::now();
-  OcrEngine engine(
+  OnnxRuntimeOcrEngine engine(
       {.detector = args.detector, .recognizer = args.recognizer, .dictionary = args.dictionary});
   const double load_ms = ms_since(load_start);
   if (args.dump) {

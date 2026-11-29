@@ -8,7 +8,7 @@
 - 공개 PaddleOCR 한국어 인식 모델은 OpenCV dnn 4.14에서 그대로 돌지 않는다(`ocr-validation.md`의 R-3 절). 2026-11-29에 `cv::dnn::TextRecognitionModel`로 다시 확인했고 결과는 같았다. 이 클래스도 같은 ONNX 가져오기를 거치기 때문에 v5는 `parseShape`, v4는 `Reshape.23`, v2.0은 `parseConcat`에서 실패한다. `cv::dnn::TextDetectionModel_DB`는 두 검출 모델에서 박스를 0개 낸다.
 - 정적 shape 복사본을 만드는 도구는 Python이 필요해서 쓰지 않는다(D-24).
 - 검출 모델은 OpenCV dnn에서도 돌았다. 그래도 런타임을 둘 두지 않으려고 검출도 ONNX Runtime으로 옮겼다. 장당 검출 시간 중앙값은 49~54 ms에서 38~40 ms로 줄었다.
-- design.md 5.4는 `OcrEngine` 인터페이스 뒤에 두 구현을 두고 설정(`ocr_runtime`)으로 고르게 한다. OpenCV dnn 구현은 공개 모델을 돌리지 못하므로 남기지 않았다. 그래서 `OcrEngine`은 인터페이스가 아니라 구체 타입으로 남는다(CONTRIBUTING.md S1). 설정 키 `ocr_runtime`도 만들지 않는다. design.md 5.4와 설정 스키마의 `ocr_runtime`은 고쳐야 한다.
+- design.md 5.4는 `OcrEngine` 인터페이스 뒤에 두 구현을 두고 설정(`ocr_runtime`)으로 고르게 한다. OpenCV dnn 구현은 공개 모델을 돌리지 못하므로 남기지 않았다. 구현은 ONNX Runtime 하나다. `OcrEngine`은 3단계에서 테스트의 가짜 엔진 때문에 인터페이스가 됐다(`ocr-queue-p2.md`, CONTRIBUTING.md S1의 예외 목록). 설정 키 `ocr_runtime`도 만들지 않는다. design.md 5.4와 설정 스키마의 `ocr_runtime`은 고쳐야 한다.
 - OpenCV는 이미지 처리(리사이즈, 원근 보정, DB 후처리)에만 쓴다. vcpkg `opencv4`에서 `dnn` 기능을 뺐다.
 
 ## ONNX Runtime을 받는 방법: NuGet 오버레이 포트

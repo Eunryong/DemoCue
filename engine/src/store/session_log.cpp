@@ -12,9 +12,12 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <variant>
 
 #include "democue/metrics.h"
+#include "democue/ocr.h"
+#include "democue/ocr_worker.h"
 #include "democue/session_clock.h"
 #include "democue/vision.h"
 
@@ -44,17 +47,93 @@ std::string json(const LatencyStats& s) {
   return std::format(R"({{"p50":{},"p95":{},"max":{},"count":{}}})", s.p50, s.p95, s.max, s.count);
 }
 
-std::string json(const SceneEvent& event) {
-  if (const auto* s = std::get_if<SceneStart>(&event)) {
-    return std::format(R"({{"event":"scene_start","scene_id":{},"t_ms":{},"transition":"{}",)"
-                       R"("transition_score":{{"diff_ratio":{:.4f},"window_diff_ratio":{:.4f}}}}})",
-                       s->scene_id, s->t_ms, name(s->transition), s->diff_ratio,
-                       s->window_diff_ratio);
+std::string_view name(OcrDropReason r) {
+  switch (r) {
+    case OcrDropReason::kQueueFull:
+      return "queue_full";
+    case OcrDropReason::kSuperseded:
+      return "superseded";
   }
-  const auto& s = std::get<SceneStable>(event);
+  return "";
+}
+
+// The two-character JSON escape of `c`, or empty. Preferred over \uXXXX, which OpenCV's JSON
+// reader (used by dev bench) rejects.
+std::string_view short_escape(char c) {
+  switch (c) {
+    case '"':
+      return R"(\")";
+    case '\\':
+      return R"(\\)";
+    case '\b':
+      return R"(\b)";
+    case '\f':
+      return R"(\f)";
+    case '\n':
+      return R"(\n)";
+    case '\r':
+      return R"(\r)";
+    case '\t':
+      return R"(\t)";
+    default:
+      return {};
+  }
+}
+
+// RFC 8259 string escaping; UTF-8 bytes pass through unchanged.
+std::string json_string(std::string_view text) {
+  constexpr unsigned char kFirstPrintable = 0x20;
+  std::string out = "\"";
+  for (const char c : text) {
+    if (const std::string_view escape = short_escape(c); !escape.empty()) {
+      out += escape;
+    } else if (static_cast<unsigned char>(c) < kFirstPrintable) {
+      out += std::format("\\u{:04x}", static_cast<unsigned char>(c));
+    } else {
+      out += c;
+    }
+  }
+  out += '"';
+  return out;
+}
+
+std::string json(const SceneStart& s) {
+  return std::format(R"({{"event":"scene_start","scene_id":{},"t_ms":{},"transition":"{}",)"
+                     R"("transition_score":{{"diff_ratio":{:.4f},"window_diff_ratio":{:.4f}}}}})",
+                     s.scene_id, s.t_ms, name(s.transition), s.diff_ratio, s.window_diff_ratio);
+}
+
+std::string json(const SceneStable& s) {
   return std::format(
       R"({{"event":"scene_stable","scene_id":{},"t_ms":{},"keyframe":{{"t_ms":{},"sharpness":{:.1f}}}}})",
       s.scene_id, s.t_ms, s.keyframe.t_ms, s.keyframe.sharpness);
+}
+
+std::string json(const OcrBlock& b) {
+  const auto& [tl, tr, br, bl] = b.box;
+  return std::format(R"({{"text":{},"confidence":{:.3f},"box":[[{},{}],[{},{}],[{},{}],[{},{}]]}})",
+                     json_string(b.text), b.confidence, tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x,
+                     bl.y);
+}
+
+std::string json(const OcrReady& r) {
+  std::string blocks;
+  for (const OcrBlock& b : r.blocks) {
+    blocks += (blocks.empty() ? "" : ",") + json(b);
+  }
+  // Left out at speed=max, where the scene start has no session time.
+  const std::string latency =
+      r.latency_ms ? std::format(R"("ocr_latency_ms":{},)", *r.latency_ms) : "";
+  return std::format(R"({{"event":"scene_ocr","scene_id":{},"ocr_status":"ready","t_ms":{},)"
+                     R"("keyframe_t_ms":{},{}"detect_ms":{},"recognize_ms":{},"blocks":[{}]}})",
+                     r.scene_id, r.t_ms, r.keyframe_t_ms, latency, r.detect_ms, r.recognize_ms,
+                     blocks);
+}
+
+std::string json(const OcrDropped& d) {
+  return std::format(
+      R"({{"event":"scene_ocr","scene_id":{},"ocr_status":"dropped","reason":"{}"}})", d.scene_id,
+      name(d.reason));
 }
 
 std::ofstream open_for_writing(const fs::path& file) {
@@ -86,30 +165,45 @@ SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics)
   writing_.reserve(kSessionLogCapacity);
 }
 
-void SessionLog::record(const SceneEvent& event) {
-  // T2 never waits (CONTRIBUTING.md 4): if the writer holds the lock for its swap, drop and count.
-  const std::unique_lock lock(pending_mutex_, std::try_to_lock);
+void SessionLog::queue(Event event, bool may_wait) {
+  std::unique_lock lock(pending_mutex_, std::defer_lock);
+  if (may_wait) {
+    lock.lock();
+  } else {
+    // T2 never waits (CONTRIBUTING.md 4): if the writer holds the lock for its swap, drop and
+    // count.
+    static_cast<void>(lock.try_lock());
+  }
   if (!lock.owns_lock() || pending_.size() == kSessionLogCapacity) {
     metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
     return;
   }
-  pending_.push_back(event);
+  pending_.push_back(std::move(event));
 }
+
+void SessionLog::record(const SceneEvent& event) {
+  queue(std::visit([](const auto& e) -> Event { return e; }, event), false);
+}
+
+void SessionLog::record(OcrReady result) { queue(std::move(result), true); }
+
+void SessionLog::record(const OcrDropped& drop) { queue(drop, false); }
 
 void SessionLog::write_events() {
   {
     const std::scoped_lock lock(pending_mutex_);
     pending_.swap(writing_);
   }
-  for (const SceneEvent& event : writing_) {
-    scenes_file_ << json(event) << '\n';
+  for (const Event& event : writing_) {
+    scenes_file_ << std::visit([](const auto& e) { return json(e); }, event) << '\n';
   }
   writing_.clear();
   scenes_file_.flush();
   check(scenes_file_, dir_ / "scenes.jsonl");
 }
 
-void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth) {
+void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
+                               std::size_t ocr_queue_depth) {
   write_events();
   const double seconds = std::chrono::duration<double>(now - last_time_).count();
   const std::uint64_t in = metrics_.frames_in.load(std::memory_order_relaxed);
@@ -120,15 +214,17 @@ void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth) {
     return seconds > 0 ? static_cast<double>(now_count - last) / seconds : 0;
   };
   metrics_file_ << std::format(
-      R"({{"t_ms":{},"fps":{{"in":{:.2f},"vision":{:.2f}}},"queue":{{"frame":{}}},)"
+      R"({{"t_ms":{},"fps":{{"in":{:.2f},"vision":{:.2f}}},"queue":{{"frame":{},"ocr":{}}},)"
       R"("latency":{{"vision":{},"decode_late":{}}},)"
-      R"("dropped":{{"frames_queue_full":{},"log":{}}}}})"
+      R"("dropped":{{"frames_queue_full":{},"log":{},"ocr_queue_full":{},"ocr_superseded":{}}}}})"
       "\n",
       to_ms(now), fps(in, last_in_), fps(processed, last_processed_), frame_queue_depth,
-      json(latency_stats(vision, last_vision_)),
+      ocr_queue_depth, json(latency_stats(vision, last_vision_)),
       json(latency_stats(decode_late, last_decode_late_)),
       metrics_.frames_dropped_queue_full.load(std::memory_order_relaxed),
-      metrics_.log_dropped.load(std::memory_order_relaxed));
+      metrics_.log_dropped.load(std::memory_order_relaxed),
+      metrics_.ocr_dropped_queue_full.load(std::memory_order_relaxed),
+      metrics_.ocr_dropped_superseded.load(std::memory_order_relaxed));
   metrics_file_.flush();
   check(metrics_file_, dir_ / "metrics.jsonl");
   last_time_ = now;
@@ -143,10 +239,12 @@ void SessionLog::write_summary(SessionTime now) const {
   std::ofstream out = open_for_writing(file);
   out << std::format(
       R"({{"duration_ms":{},"counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
-      R"("log_dropped":{}}},"latency_ms":{{"vision":{},"decode_late":{}}}}})"
+      R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{}}},)"
+      R"("latency_ms":{{"vision":{},"decode_late":{}}}}})"
       "\n",
       to_ms(now), metrics_.frames_in.load(), metrics_.frames_processed.load(),
       metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
+      metrics_.ocr_dropped_queue_full.load(), metrics_.ocr_dropped_superseded.load(),
       json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
       json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})));
   check(out, file);

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 
@@ -40,6 +41,13 @@ class LatencyHistogram {
 // Nearest-rank p50/p95 and max of the samples recorded between two snapshots.
 LatencyStats latency_stats(const LatencyCounts& now, const LatencyCounts& before);
 
+// One metrics.jsonl line per second (design.md 9.5).
+inline constexpr SessionTime kMetricsInterval = std::chrono::seconds{1};
+
+// The first multiple of kMetricsInterval after `now`. After a stall such as a host sleep the missed
+// lines are skipped, not written in a burst that would skew per-second rates.
+SessionTime next_metrics_tick(SessionTime now);
+
 // Counters written by the pipeline threads and read by the metrics thread without locks
 // (design.md 4.5, 9.3, 9.5).
 struct PipelineMetrics {
@@ -47,6 +55,8 @@ struct PipelineMetrics {
   std::atomic<std::uint64_t> frames_processed{0};
   std::atomic<std::uint64_t> frames_dropped_queue_full{0};
   std::atomic<std::uint64_t> log_dropped{0};
+  std::atomic<std::uint64_t> ocr_dropped_queue_full{0};
+  std::atomic<std::uint64_t> ocr_dropped_superseded{0};
   LatencyHistogram vision;       // T2 processing time per frame
   LatencyHistogram decode_late;  // T1 behind the presentation schedule, file playback only
 };

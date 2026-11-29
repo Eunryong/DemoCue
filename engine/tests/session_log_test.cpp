@@ -7,14 +7,17 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <opencv2/core.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "democue/metrics.h"
+#include "democue/ocr.h"
+#include "democue/ocr_worker.h"
 #include "democue/vision.h"
+#include "log_files.h"
 
 namespace democue {
 namespace {
@@ -24,44 +27,10 @@ using std::chrono::milliseconds;
 
 constexpr milliseconds kSecond{1000};
 
-class TempDir {
- public:
-  TempDir() {
-    const auto* info = testing::UnitTest::GetInstance()->current_test_info();
-    path_ = fs::temp_directory_path() / (std::string("democue_log_") + info->name());
-    fs::remove_all(path_);
-  }
-  TempDir(const TempDir&) = delete;
-  TempDir& operator=(const TempDir&) = delete;
-  TempDir(TempDir&&) = delete;
-  TempDir& operator=(TempDir&&) = delete;
-  ~TempDir() { fs::remove_all(path_); }
-
-  [[nodiscard]] const fs::path& path() const { return path_; }
-
- private:
-  fs::path path_;
-};
-
-std::string read_file(const fs::path& file) {
-  std::ifstream in(file);
-  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
-std::vector<std::string> read_lines(const fs::path& file) {
-  std::ifstream in(file);
-  std::vector<std::string> lines;
-  for (std::string line; std::getline(in, line);) {
-    lines.push_back(line);
-  }
-  return lines;
-}
-
-using Storage = cv::FileStorage;
-// NOLINTNEXTLINE(bugprone-signed-bitwise): OpenCV declares these mode flags in a plain int enum.
-constexpr int kReadJsonText = Storage::READ | Storage::MEMORY | Storage::FORMAT_JSON;
-
-cv::FileStorage parse(const std::string& json) { return {json, kReadJsonText}; }
+using test::parse;
+using test::read_file;
+using test::read_lines;
+using test::TempDir;
 
 void add_frames(PipelineMetrics& metrics, int n, milliseconds vision_time) {
   metrics.frames_in += static_cast<std::uint64_t>(n);
@@ -86,7 +55,7 @@ TEST(SessionLogTest, WritesSceneEventsInOrderAsJsonLines) {
   log.record(SceneStart{.scene_id = 0, .t_ms = 0, .transition = Transition::kStart});
   log.record(stable);
   log.record(gradual);
-  log.write_metrics(kSecond, 0);
+  log.write_metrics(kSecond, 0, 0);
 
   const auto lines = read_lines(dir.path() / "scenes.jsonl");
   ASSERT_EQ(lines.size(), 3U);
@@ -114,10 +83,10 @@ TEST(SessionLogTest, EachMetricsLineCoversTheTimeSinceThePreviousOne) {
   PipelineMetrics metrics;
   SessionLog log(dir.path(), metrics);
   add_frames(metrics, kFirstFrames, kFirstTime);
-  log.write_metrics(kSecond, kQueueDepth);
+  log.write_metrics(kSecond, kQueueDepth, 1);
   add_frames(metrics, kSecondFrames, kSecondTime);
   metrics.frames_dropped_queue_full += kDropped;
-  log.write_metrics(kSecondLine, 0);
+  log.write_metrics(kSecondLine, 0, 0);
 
   const auto lines = read_lines(dir.path() / "metrics.jsonl");
   ASSERT_EQ(lines.size(), 2U);
@@ -125,12 +94,70 @@ TEST(SessionLogTest, EachMetricsLineCoversTheTimeSinceThePreviousOne) {
   EXPECT_EQ(static_cast<int>(first["t_ms"]), 1000);
   EXPECT_DOUBLE_EQ(static_cast<double>(first["fps"]["vision"]), 30);
   EXPECT_EQ(static_cast<int>(first["queue"]["frame"]), 2);
+  EXPECT_EQ(static_cast<int>(first["queue"]["ocr"]), 1);
   EXPECT_EQ(static_cast<int>(first["latency"]["vision"]["count"]), 30);
   EXPECT_EQ(static_cast<int>(first["latency"]["vision"]["p95"]), 4);
   const cv::FileStorage second = parse(lines.at(1));
   EXPECT_DOUBLE_EQ(static_cast<double>(second["fps"]["in"]), 30);  // 15 frames in 0.5 s
   EXPECT_EQ(static_cast<int>(second["latency"]["vision"]["max"]), 8);
   EXPECT_EQ(static_cast<int>(second["dropped"]["frames_queue_full"]), 4);
+}
+
+TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
+  const Quad box{
+      cv::Point2f{10, 20},
+      cv::Point2f{110, 20},
+      cv::Point2f{110, 44},
+      cv::Point2f{10, 44},
+  };
+  const OcrReady ready{
+      .scene_id = 3,
+      .keyframe_t_ms = 7233,
+      .t_ms = 7650,
+      .latency_ms = 1150,
+      .detect_ms = 90,
+      .recognize_ms = 240,
+      .blocks = {{.text = "도착 \"5분\" \\\t", .confidence = 0.9814F, .box = box}},
+  };
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  log.record(ready);
+  log.record(OcrDropped{.scene_id = 4, .reason = OcrDropReason::kSuperseded});
+  log.write_metrics(kSecond, 0, 0);
+
+  const auto lines = read_lines(dir.path() / "scenes.jsonl");
+  ASSERT_EQ(lines.size(), 2U);
+  const cv::FileStorage result = parse(lines.at(0));
+  EXPECT_EQ(static_cast<std::string>(result["event"]), "scene_ocr");
+  EXPECT_EQ(static_cast<std::string>(result["ocr_status"]), "ready");
+  EXPECT_EQ(static_cast<int>(result["scene_id"]), 3);
+  EXPECT_EQ(static_cast<int>(result["ocr_latency_ms"]), 1150);
+  EXPECT_EQ(static_cast<int>(result["keyframe_t_ms"]), 7233);
+  const cv::FileNode block = result["blocks"][0];
+  EXPECT_EQ(static_cast<std::string>(block["text"]), "도착 \"5분\" \\\t");
+  EXPECT_NEAR(static_cast<double>(block["confidence"]), 0.981, 1e-3);
+  EXPECT_EQ(static_cast<int>(block["box"][2][0]), 110);
+  EXPECT_EQ(static_cast<int>(block["box"][2][1]), 44);
+  const cv::FileStorage dropped = parse(lines.at(1));
+  EXPECT_EQ(static_cast<int>(dropped["scene_id"]), 4);
+  EXPECT_EQ(static_cast<std::string>(dropped["ocr_status"]), "dropped");
+  EXPECT_EQ(static_cast<std::string>(dropped["reason"]), "superseded");
+}
+
+TEST(SessionLogTest, LeavesOutTheLatencyWhenTheSceneStartIsUnknown) {
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics);
+  OcrReady ready;
+  ready.latency_ms = std::nullopt;
+  log.record(ready);
+  log.write_metrics(kSecond, 0, 0);
+  const auto lines = read_lines(dir.path() / "scenes.jsonl");
+  ASSERT_EQ(lines.size(), 1U);
+  const cv::FileStorage result = parse(lines.at(0));
+  EXPECT_EQ(static_cast<std::string>(result["ocr_status"]), "ready");
+  EXPECT_TRUE(result["ocr_latency_ms"].empty());
 }
 
 TEST(SessionLogTest, SummaryCoversTheWholeSession) {
@@ -143,7 +170,7 @@ TEST(SessionLogTest, SummaryCoversTheWholeSession) {
   PipelineMetrics metrics;
   SessionLog log(dir.path(), metrics);
   add_frames(metrics, kFirstFrames, kFirstTime);
-  log.write_metrics(kSecond, 0);
+  log.write_metrics(kSecond, 0, 0);
   add_frames(metrics, kLaterFrames, kLaterTime);
   log.write_summary(kEnd);
 
@@ -163,7 +190,7 @@ TEST(SessionLogTest, FullEventQueueDropsAndCountsInsteadOfWaiting) {
     log.record(SceneStart{.scene_id = static_cast<std::int64_t>(i)});
   }
   EXPECT_EQ(metrics.log_dropped.load(), kOverflow);
-  log.write_metrics(kSecond, 0);
+  log.write_metrics(kSecond, 0, 0);
   EXPECT_EQ(read_lines(dir.path() / "scenes.jsonl").size(), kSessionLogCapacity);
 }
 

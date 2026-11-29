@@ -32,19 +32,33 @@ struct OcrModelPaths {
   std::filesystem::path dictionary;  // one character per line, in class order
 };
 
-// Text detection and Korean recognition on ONNX Runtime (design.md 5.4, R-3).
-// Concrete type: OpenCV dnn 4.14 cannot run the published recognizers, so there is no second
-// engine (docs/decisions/ocr-runtime.md, CONTRIBUTING.md S1).
+// Text detection and recognition (design.md 5.4). Abstract so tests can fake model inference
+// (CONTRIBUTING.md 5); OpenCV dnn 4.14 cannot run the published recognizers, so ONNX Runtime is
+// the only real engine (docs/decisions/ocr-runtime.md).
 class OcrEngine {
  public:
-  // Loads both models and the dictionary; throws std::runtime_error if any is unusable.
-  explicit OcrEngine(const OcrModelPaths& paths);
+  OcrEngine() = default;
+  OcrEngine(const OcrEngine&) = delete;
+  OcrEngine& operator=(const OcrEngine&) = delete;
+  OcrEngine(OcrEngine&&) = delete;
+  OcrEngine& operator=(OcrEngine&&) = delete;
+  virtual ~OcrEngine() = default;
 
   // Finds text regions in a BGR image.
-  std::vector<Quad> detect(const cv::Mat& bgr);
+  virtual std::vector<Quad> detect(const cv::Mat& bgr) = 0;
 
   // Reads the text inside each box; the result keeps the order of `boxes`.
-  std::vector<OcrBlock> recognize(const cv::Mat& bgr, const std::vector<Quad>& boxes);
+  virtual std::vector<OcrBlock> recognize(const cv::Mat& bgr, const std::vector<Quad>& boxes) = 0;
+};
+
+// Text detection and Korean recognition on ONNX Runtime (design.md 5.4, R-3).
+class OnnxRuntimeOcrEngine final : public OcrEngine {
+ public:
+  // Loads both models and the dictionary; throws std::runtime_error if any is unusable.
+  explicit OnnxRuntimeOcrEngine(const OcrModelPaths& paths);
+
+  std::vector<Quad> detect(const cv::Mat& bgr) override;
+  std::vector<OcrBlock> recognize(const cv::Mat& bgr, const std::vector<Quad>& boxes) override;
 
  private:
   // Declared first: sessions must be destroyed before the environment.

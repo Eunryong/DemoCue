@@ -5,6 +5,7 @@ add_library(democue_engine STATIC
   src/input/file_video.cpp
   src/metrics/metrics.cpp
   src/ocr/ocr_engine.cpp
+  src/ocr/ocr_worker.cpp
   src/store/session_log.cpp
   src/vision/vision_worker.cpp)
 target_include_directories(democue_engine PUBLIC include)

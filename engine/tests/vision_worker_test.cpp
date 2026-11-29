@@ -33,15 +33,17 @@ cv::Mat texture(unsigned seed) {
   return bgr;
 }
 
-// Feeds frames at 30 fps and keeps every event.
+// Feeds frames at 30 fps and keeps every event. Like T1, it writes each image into one reused
+// Frame, so a keyframe that shared a buffer with the frame would be overwritten.
 class Player {
  public:
   explicit Player(const SceneThresholds& thresholds = kSceneThresholds) : worker_(thresholds) {}
 
   void play(const cv::Mat& bgr, int frames = 1) {
     for (int i = 0; i < frames; ++i) {
-      const Frame frame{.t_ms = next_ * kFrameMs, .bgr = bgr};
-      if (const std::optional<SceneEvent> e = worker_.process(frame)) {
+      frame_.t_ms = next_ * kFrameMs;
+      bgr.copyTo(frame_.bgr);
+      if (const std::optional<SceneEvent> e = worker_.process(frame_)) {
         events_.push_back(*e);
       }
       ++next_;
@@ -56,6 +58,12 @@ class Player {
       cv::addWeighted(a, 1 - w, b, w, 0, mix);
       play(mix);
     }
+  }
+
+  cv::Mat take_keyframe() {
+    cv::Mat image;
+    worker_.take_keyframe(image);
+    return image;
   }
 
   [[nodiscard]] std::vector<SceneStart> starts() const { return only<SceneStart>(); }
@@ -74,6 +82,7 @@ class Player {
   }
 
   VisionWorker worker_;
+  Frame frame_;
   std::int64_t next_ = 0;
   std::vector<SceneEvent> events_;
 };
@@ -113,6 +122,10 @@ TEST(VisionWorkerTest, KeyframeIsTheSharpestFrameOfTheQuietSpan) {
   p.play(soft, kStill);
   ASSERT_EQ(p.stables().size(), 1U);
   EXPECT_EQ(p.stables().at(0).keyframe.t_ms, kBefore * kFrameMs);
+  // OCR gets that frame itself, at the size it arrived.
+  const cv::Mat keyframe = p.take_keyframe();
+  ASSERT_EQ(keyframe.size(), sharper.size());
+  EXPECT_EQ(cv::norm(keyframe, sharper, cv::NORM_INF), 0);
 }
 
 TEST(VisionWorkerTest, HardCutStartsACutScene) {

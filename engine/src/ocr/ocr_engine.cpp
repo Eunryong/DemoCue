@@ -247,7 +247,7 @@ OcrBlock ctc_decode(const cv::Mat& steps, const std::vector<std::string>& classe
 
 }  // namespace
 
-OcrEngine::OcrEngine(const OcrModelPaths& paths)
+OnnxRuntimeOcrEngine::OnnxRuntimeOcrEngine(const OcrModelPaths& paths)
     : env_(ORT_LOGGING_LEVEL_WARNING, "democue"),
       detector_(load_model(env_, paths.detector)),
       recognizer_(load_model(env_, paths.recognizer)),
@@ -262,7 +262,7 @@ OcrEngine::OcrEngine(const OcrModelPaths& paths)
   }
 }
 
-std::vector<Quad> OcrEngine::detect(const cv::Mat& bgr) {
+std::vector<Quad> OnnxRuntimeOcrEngine::detect(const cv::Mat& bgr) {
   const cv::Size input{round_to_stride(bgr.cols), round_to_stride(bgr.rows)};
   cv::Mat image;
   cv::resize(bgr, image, input);
@@ -276,7 +276,8 @@ std::vector<Quad> OcrEngine::detect(const cv::Mat& bgr) {
   return db_boxes(prob, bgr.size());
 }
 
-std::vector<OcrBlock> OcrEngine::recognize(const cv::Mat& bgr, const std::vector<Quad>& boxes) {
+std::vector<OcrBlock> OnnxRuntimeOcrEngine::recognize(const cv::Mat& bgr,
+                                                      const std::vector<Quad>& boxes) {
   std::vector<OcrBlock> blocks;
   blocks.reserve(boxes.size());
   for (const auto& box : boxes) {
