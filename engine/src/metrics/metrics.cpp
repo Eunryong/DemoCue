@@ -71,4 +71,8 @@ LatencyStats latency_stats(const LatencyCounts& now, const LatencyCounts& before
   };
 }
 
+SessionTime next_metrics_tick(SessionTime now) {
+  return ((now / kMetricsInterval) + 1) * kMetricsInterval;
+}
+
 }  // namespace democue

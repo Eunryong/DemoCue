@@ -1,7 +1,6 @@
 #include "dev_run.h"
 
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <exception>
 #include <iostream>
@@ -23,8 +22,6 @@
 namespace democue::dev {
 
 namespace {
-
-constexpr std::chrono::seconds kMetricsInterval{1};  // design.md 9.5
 
 // T2: one frame at a time; the measured time covers analysis and queuing events and OCR requests.
 void run_vision(FrameQueue& frames, OcrRequester& ocr, SessionLog& log, PipelineMetrics& metrics,
@@ -50,8 +47,9 @@ void run_metrics(const std::stop_token& stop, SessionLog& log, const FrameQueue&
   std::mutex mutex;
   std::condition_variable_any tick;
   std::unique_lock lock(mutex);
-  for (SessionTime next = kMetricsInterval;; next += kMetricsInterval) {
-    tick.wait_for(lock, stop, next - clock.now(), [] { return false; });
+  for (;;) {
+    const SessionTime now = clock.now();
+    tick.wait_for(lock, stop, next_metrics_tick(now) - now, [] { return false; });
     if (stop.stop_requested()) {
       return;
     }

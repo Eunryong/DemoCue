@@ -58,5 +58,20 @@ TEST(LatencyHistogramTest, NoSamplesGiveZeroStats) {
   EXPECT_EQ(s.p95, 0);
 }
 
+TEST(MetricsTickTest, NextTickIsTheFirstWholeSecondAfterNow) {
+  using std::chrono::milliseconds;
+  constexpr milliseconds kSecond{1000};
+  EXPECT_EQ(next_metrics_tick(milliseconds{0}), kSecond);
+  EXPECT_EQ(next_metrics_tick(milliseconds{999}), kSecond);
+  EXPECT_EQ(next_metrics_tick(kSecond), 2 * kSecond);
+}
+
+TEST(MetricsTickTest, SecondsMissedDuringAStallAreSkipped) {
+  using std::chrono::milliseconds;
+  // The host slept from 36.2 s to 1038.3 s: the next line is at 1039 s, not at 37 s.
+  constexpr milliseconds kAfterSleep{1038300};
+  EXPECT_EQ(next_metrics_tick(kAfterSleep), milliseconds{1039000});
+}
+
 }  // namespace
 }  // namespace democue
