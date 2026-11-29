@@ -230,7 +230,9 @@ void write_file(const fs::path& file, const std::string& text) {
 
 SessionDir read_session_dir(const fs::path& dir) {
   SessionDir session;
-  session.session_id = (dir.has_filename() ? dir : dir.parent_path()).filename().string();
+  // Normalized so "." and a trailing slash name the directory they stand for.
+  const fs::path named = fs::absolute(dir).lexically_normal();
+  session.session_id = (named.has_filename() ? named : named.parent_path()).filename().string();
   read_summary(dir / "summary.json", session);
   session.snapshot.scenes = read_scenes(dir / "scenes.jsonl", session.media_end_ms);
   session.snapshot.finals = read_finals(dir / "utterances.jsonl");

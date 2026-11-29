@@ -82,6 +82,12 @@ TEST(SessionDirTest, ReadsScenesWithTheirOcrState) {
   EXPECT_EQ(std::get<NoOcr>(scenes.at(2).ocr), NoOcr::kUnstable);
 }
 
+// `--log-dir .` names the directory "."; the session is still the directory it stands for.
+TEST(SessionDirTest, SessionIdIsTheDirectoryADotPathStandsFor) {
+  EXPECT_EQ(read_session_dir(fixture() / ".").session_id, "a-20261128-123600");
+  EXPECT_EQ(read_session_dir(fixture() / "").session_id, "a-20261128-123600");
+}
+
 TEST(SessionDirTest, ReadsFinalUtterancesOnly) {
   const SessionDir session = read_session_dir(fixture());
   ASSERT_EQ(session.snapshot.finals.size(), 1U);
