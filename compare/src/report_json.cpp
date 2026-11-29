@@ -124,7 +124,7 @@ json sync_json(const SyncScore& sync) {
       {"not_comparable_reason", nullptr},
       {"score", sync.score},
       {"sync_ok", sync.ok},
-      {"best_scene_id", sync.scene_id},
+      {"best_scene_id", or_null(sync.scene_id)},
       {"matched_terms", matched},
       {"unmatched_terms", unmatched},
       {"shift_probe", shift},
@@ -166,8 +166,7 @@ json screen_top_text(const Snapshot& snapshot, std::optional<std::int64_t> scene
 
 json check_item(const SessionDir& session, const NarrationCheck& check, const ReportItem& item) {
   const auto* sync = std::get_if<SyncScore>(&check.screen);
-  const std::optional<std::int64_t> scene_id =
-      sync != nullptr ? std::optional(sync->scene_id) : std::nullopt;
+  const std::optional<std::int64_t> scene_id = sync != nullptr ? sync->scene_id : std::nullopt;
   const json speech = check.speech ? speech_json(*check.speech) : json(nullptr);
   return {
       {"t", {{"t_ms", item.t_ms}, {"wall", nullptr}}},

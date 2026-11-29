@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -8,6 +9,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
+#include "democue/speech.h"
 
 namespace democue::compare {
 namespace {
@@ -346,6 +348,39 @@ TEST(ReportJsonTest, EchoesEveryThresholdByItsCppName) {
   EXPECT_DOUBLE_EQ(echoed.at("sync").get<double>(), kTunedSync);
   EXPECT_EQ(echoed.at("window_ms"), kThresholds.window_ms);
   EXPECT_DOUBLE_EQ(echoed.at("dtw_lambda_per_s").get<double>(), kThresholds.dtw_lambda_per_s);
+}
+
+// Scene ids need not start at 0: the first scene here starts after the sentence ends, so no scene
+// was playing when it was heard and none matched it.
+TEST(ReportJsonTest, SentenceHeardBeforeTheFirstSceneNamesNoScene) {
+  constexpr std::int64_t kFirstSceneId = 5;
+  constexpr std::int64_t kFirstSceneMs = 2600;
+  constexpr std::int64_t kHeardMs = 1500;
+  constexpr std::int64_t kWordMs = 250;
+  SessionDir s = session();
+  Scene first = s.snapshot.scenes.at(0);
+  first.scene_id = kFirstSceneId;
+  first.t_start_ms = kFirstSceneMs;
+  s.snapshot.scenes = {first};
+  Utterance heard;
+  heard.t_start_ms = kHeardMs;
+  heard.text = "점수 기록은 남기지 않습니다";
+  heard.final = FinalInfo{};
+  std::int64_t t = kHeardMs;
+  for (const char* word : {"점수", "기록은", "남기지", "않습니다"}) {
+    heard.words.push_back({.text = word, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1});
+    t += kWordMs;
+  }
+  heard.t_end_ms = t;
+  s.snapshot.finals = {heard};
+  s.script = {};
+  const json items =
+      json::parse(report_json(s, analyze(s.snapshot, s.script, kThresholds), kThresholds, false))
+          .at("items");
+  ASSERT_EQ(items.size(), 1U);
+  EXPECT_TRUE(items.at(0).at("scene_id").is_null());
+  EXPECT_EQ(items.at(0).at("screen_top_text"), json::array());
+  EXPECT_TRUE(items.at(0).at("evidence").at("screen").at("best_scene_id").is_null());
 }
 
 }  // namespace

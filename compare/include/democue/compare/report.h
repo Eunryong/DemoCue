@@ -77,8 +77,8 @@ struct SyncScore {
   double score = 0;
   bool ok = false;  // score >= T_sync
   // Scene the screen evidence comes from: the one holding the most matched weight, or the scene
-  // at the heard start when nothing matched.
-  std::int64_t scene_id = 0;
+  // at the heard start when nothing matched. None when nothing matched and no scene was playing.
+  std::optional<std::int64_t> scene_id;
   std::vector<TermEvidence> terms;  // every content term, in heard order
   std::optional<ShiftProbe> shift;  // only when !ok
 };

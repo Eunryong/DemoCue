@@ -98,7 +98,7 @@ TEST(AnalyzeTest, ArrivalNarrationOverDrivingScreenIsAContentMismatch) {
   const SyncScore& sync = sync_of(report.checks.at(0));
   EXPECT_EQ(sync.score, 0.0);
   EXPECT_EQ(unmatched(sync), (std::vector<std::string>{"도착", "점수", "남기"}));
-  EXPECT_EQ(sync.scene_id, 44);
+  EXPECT_EQ(sync.scene_id, std::optional<std::int64_t>(44));
   EXPECT_EQ(report.checks.at(0).cause, Cause::kContent);
   ASSERT_EQ(report.items.size(), 1U);
   EXPECT_EQ(report.items.at(0).type, ItemType::kContentSync);

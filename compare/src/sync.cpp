@@ -127,8 +127,9 @@ std::optional<NotComparable> not_comparable(const UnitTerms& unit, std::int64_t 
 }
 
 // The scene holding the most matched weight, else the scene playing at t0.
-std::int64_t evidence_scene(const UnitTerms& unit, const Scored& scored, std::int64_t t0_ms,
-                            const MatchTable& table, const Screens& screens) {
+std::optional<std::int64_t> evidence_scene(const UnitTerms& unit, const Scored& scored,
+                                           std::int64_t t0_ms, const MatchTable& table,
+                                           const Screens& screens) {
   std::vector<double> mass(screens.ready.size(), 0);
   for (std::size_t j = 0; j < scored.best.size(); ++j) {
     if (const auto screen = scored.best.at(j).screen) {
@@ -141,7 +142,10 @@ std::int64_t evidence_scene(const UnitTerms& unit, const Scored& scored, std::in
   }
   const auto playing = std::ranges::find_if(
       screens.scenes, [&](const Scene& s) { return overlaps(s, t0_ms, t0_ms); });
-  return playing == screens.scenes.end() ? 0 : playing->scene_id;
+  if (playing == screens.scenes.end()) {
+    return std::nullopt;
+  }
+  return playing->scene_id;
 }
 
 std::vector<TermEvidence> evidence(const UnitTerms& unit, const Scored& scored,
