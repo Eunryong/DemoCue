@@ -15,6 +15,7 @@ extern "C" {
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -131,8 +132,12 @@ class AudioDecoder {
     if (avcodec_send_packet(codec_.get(), packet) < 0) {
       fail(file_, "corrupt audio packet");
     }
-    while (avcodec_receive_frame(codec_.get(), frame_.get()) == 0) {
+    int received = 0;
+    while ((received = avcodec_receive_frame(codec_.get(), frame_.get())) == 0) {
       append(frame_.get());
+    }
+    if (received != AVERROR(EAGAIN) && received != AVERROR_EOF) {
+      fail(file_, "corrupt audio frame");
     }
   }
 
