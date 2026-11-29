@@ -52,7 +52,8 @@ SyncScore score(const std::vector<Scene>& scenes, std::int64_t start, const std:
     norms.push_back(term.norm);
   }
   const MatchTable table = build_match_table(norms, screens, kThresholds);
-  return std::get<SyncScore>(score_unit(unit, start, t, table, screens, kThresholds));
+  return std::get<SyncScore>(score_unit(unit, {.text = "", .t_start_ms = start, .t_end_ms = t},
+                                        table, screens, kThresholds));
 }
 
 MatchedBlock match_of(const TermEvidence& term) {

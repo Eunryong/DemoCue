@@ -69,6 +69,22 @@ bool numbers_agree(std::u32string_view term, std::u32string_view block) {
   });
 }
 
+Cell best_cell(std::u32string_view term, const ScreenText& screen, const Thresholds& thresholds) {
+  Cell cell;
+  for (std::size_t b = 0; b < screen.ui.size(); ++b) {
+    const TextBlock& block = screen.ui.at(b);
+    if (!numbers_agree(term, block.norm)) {
+      continue;
+    }
+    const double w_conf = std::min(1.0, block.confidence / thresholds.ocr_confidence);
+    const auto value = static_cast<float>(w_conf * substring_similarity(term, block.norm));
+    if (value > cell.value) {
+      cell = {.value = value, .block = static_cast<std::int32_t>(b)};
+    }
+  }
+  return cell;
+}
+
 struct TermBest {
   std::optional<std::size_t> screen;  // set when a screen reaches T_term
   Cell cell;
@@ -223,19 +239,8 @@ MatchTable build_match_table(std::span<const std::u32string> terms, const Screen
   for (std::size_t t = 0; t < terms.size(); ++t) {
     int shown = 0;
     for (std::size_t i = 0; i < table.screen_count; ++i) {
-      Cell& cell = table.cells.at((t * table.screen_count) + i);
-      const std::vector<TextBlock>& ui = screens.ready.at(i).ui;
-      for (std::size_t b = 0; b < ui.size(); ++b) {
-        const std::u32string_view term = terms.subspan(t).front();
-        if (!numbers_agree(term, ui.at(b).norm)) {
-          continue;
-        }
-        const double w_conf = std::min(1.0, ui.at(b).confidence / thresholds.ocr_confidence);
-        const auto value = static_cast<float>(w_conf * substring_similarity(term, ui.at(b).norm));
-        if (value > cell.value) {
-          cell = {.value = value, .block = static_cast<std::int32_t>(b)};
-        }
-      }
+      const Cell cell = best_cell(terms.subspan(t).front(), screens.ready.at(i), thresholds);
+      table.cells.at((t * table.screen_count) + i) = cell;
       shown += cell.value >= thresholds.term_match ? 1 : 0;
     }
     const auto n = static_cast<double>(table.screen_count);
@@ -244,9 +249,10 @@ MatchTable build_match_table(std::span<const std::u32string> terms, const Screen
   return table;
 }
 
-ContentSync score_unit(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t1_ms,
-                       const MatchTable& table, const Screens& screens,
-                       const Thresholds& thresholds) {
+ContentSync score_unit(const UnitTerms& unit, const Heard& heard, const MatchTable& table,
+                       const Screens& screens, const Thresholds& thresholds) {
+  const std::int64_t t0_ms = heard.t_start_ms;
+  const std::int64_t t1_ms = heard.t_end_ms;
   if (const auto reason = not_comparable(unit, t0_ms, t1_ms, screens, thresholds)) {
     return *reason;
   }

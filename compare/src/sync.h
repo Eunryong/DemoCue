@@ -53,11 +53,9 @@ struct UnitTerms {
   std::vector<std::size_t> rows;
 };
 
-// Comparison 2 of one unit heard over [t0_ms, t1_ms] (design.md 7.5, 7.6), with the shift probe
-// when the score fails.
-ContentSync score_unit(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t1_ms,
-                       const MatchTable& table, const Screens& screens,
-                       const Thresholds& thresholds);
+// Comparison 2 of one heard unit (design.md 7.5, 7.6), with the shift probe when the score fails.
+ContentSync score_unit(const UnitTerms& unit, const Heard& heard, const MatchTable& table,
+                       const Screens& screens, const Thresholds& thresholds);
 
 // The unit's score against one screen alone, without a window: the DTW cost (7.7).
 double screen_score(const UnitTerms& unit, std::size_t screen, const MatchTable& table,

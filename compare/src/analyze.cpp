@@ -212,7 +212,7 @@ Report analyze(const Snapshot& snapshot, std::span<const std::string> script,
       const std::int64_t t0 = unit.words.front().t_start_ms;
       const std::int64_t t1 = unit.words.back().t_end_ms;
       check.heard = Heard{.text = joined(unit.words), .t_start_ms = t0, .t_end_ms = t1};
-      check.screen = score_unit(terms.at(u), t0, t1, table, screens, thresholds);
+      check.screen = score_unit(terms.at(u), *check.heard, table, screens, thresholds);
       if (std::holds_alternative<SyncScore>(check.screen)) {
         aligned.push_back({.terms = &terms.at(u), .t0_ms = t0, .t1_ms = t1});
         aligned_check.push_back(u);
