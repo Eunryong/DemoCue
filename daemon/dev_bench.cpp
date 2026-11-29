@@ -130,14 +130,16 @@ struct SceneLog {
   std::size_t unstable = 0;
 };
 
-// Stable scenes and the parts of each OCR latency (design.md 9.4 P2): scene start to stable, stable
-// to OCR start (frame queue, T2 and OCR queue wait, decoder lateness), detection and recognition.
-// The parts add up only at speed 1.0, where frame time and session time share one axis.
+// Stable scenes and the parts of each OCR latency: scene start to stable, stable to OCR start
+// (frame queue, T2 and OCR queue wait, decoder lateness), detection and recognition. P2
+// (design.md 9.4) counts from stable. The parts add up only at speed 1.0, where frame time and
+// session time share one axis.
 struct OcrLog {
   std::size_t stable = 0;
   std::size_t ready = 0;
   std::size_t dropped = 0;
   std::vector<double> latency;
+  std::vector<double> from_stable;
   std::vector<double> start_to_stable;
   std::vector<double> stable_to_ocr_start;
   std::vector<double> detect;
@@ -174,6 +176,7 @@ OcrLog read_ocr(const std::vector<cv::FileStorage>& events) {
       const double detect = static_cast<int>(e["detect_ms"]);
       const double recognize = static_cast<int>(e["recognize_ms"]);
       log.latency.push_back(latency);
+      log.from_stable.push_back(latency - settle);
       log.start_to_stable.push_back(settle);
       log.stable_to_ocr_start.push_back(latency - settle - detect - recognize);
       log.detect.push_back(detect);
@@ -196,6 +199,7 @@ void print_ocr(const OcrLog& log) {
             << log.dropped << "\nocr_dropped_per_stable\t" << ratio(log.dropped, log.stable)
             << '\n';
   print_ms("ocr_latency_ms", log.latency);
+  print_ms("ocr_latency_from_stable_ms", log.from_stable);
   print_ms("part.start_to_stable_ms", log.start_to_stable);
   print_ms("part.stable_to_ocr_start_ms", log.stable_to_ocr_start);
   print_ms("part.detect_ms", log.detect);

@@ -11,8 +11,8 @@ struct DevBenchArgs {
 };
 
 // Prints the p50/p95/max summary of a session log (design.md 9.5), including the OCR latency of
-// stable scenes split into its parts, and, with labels, scene-change precision and recall. Throws
-// on missing or malformed log files.
+// stable scenes from the scene start and from stable (P2) split into its parts, and, with labels,
+// scene-change precision and recall. Throws on missing or malformed log files.
 void run_dev_bench(const DevBenchArgs& args);
 
 }  // namespace democue::dev
