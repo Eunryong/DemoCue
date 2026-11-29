@@ -1,0 +1,9 @@
+[
+  {"shot": "01", "expected_findings": [{"kind": "count_mismatch", "label": "급가속", "expected": {"label": "급가속", "count": 2}, "observed": {"label": "급가속", "count": 3}}]},
+  {"shot": "02", "expected_findings": []},
+  {"shot": "03", "expected_findings": [{"kind": "count_mismatch", "label": "급가속", "expected": {"label": "급가속", "count": 2}, "observed": {"label": "급가속", "count": 0}}]},
+  {"shot": "04", "expected_findings": [{"kind": "exclusive_states", "label": "도착, 주행 중", "expected": {"states": ["도착", "주행 중"], "max_visible": 1}, "observed": {"visible": ["도착", "주행 중"]}}]},
+  {"shot": "05", "expected_findings": []},
+  {"shot": "06", "expected_findings": [{"kind": "value_mismatch", "label": "남은 거리", "expected": {"label": "남은 거리", "value": "8.7 km", "where": "왼쪽 주행 카드"}, "observed": {"label": "남은 거리", "value": "7.8 km", "where": "오른쪽 다음 안내 카드"}}]},
+  {"shot": "07", "expected_findings": []}
+]

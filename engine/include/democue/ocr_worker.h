@@ -9,6 +9,7 @@
 #include <optional>
 #include <vector>
 
+#include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/session_clock.h"
@@ -35,6 +36,7 @@ struct OcrRequest {
 struct OcrReady {
   std::int64_t scene_id = 0;
   std::int64_t keyframe_t_ms = 0;
+  cv::Size image;                          // keyframe size the boxes refer to
   std::int64_t t_ms = 0;                   // session time when the result was ready
   std::optional<std::int64_t> latency_ms;  // t_ms minus the scene start, when that is known
   std::int64_t detect_ms = 0;
@@ -50,24 +52,26 @@ struct OcrDropped {
   OcrDropReason reason = OcrDropReason::kQueueFull;
 };
 
-// Fixed-capacity FIFO from T2 to T3 with the real-time policy of design.md 9.3: a full queue drops
-// its oldest request, and a new scene cancels the pending requests of earlier scenes. Every drop is
-// counted in metrics and logged for its scene. Requests are swapped in and out like FrameQueue, so
-// keyframe buffers circulate instead of being copied.
+// Fixed-capacity FIFO from T2 to T3. Under kDropOldest (real time, design.md 9.3) a full queue
+// drops its oldest request and a new scene cancels the pending requests of earlier scenes; every
+// drop is counted in metrics and logged for its scene. Under kBlock (offline, design.md 9.7) push
+// waits for room and nothing is dropped or cancelled. Requests are swapped in and out like
+// FrameQueue, so keyframe buffers circulate instead of being copied.
 class OcrRequestQueue {
  public:
-  OcrRequestQueue(SessionLog& log, PipelineMetrics& metrics);
+  OcrRequestQueue(SessionLog& log, PipelineMetrics& metrics, Backpressure policy);
 
-  // Takes `request` and leaves a spare buffer in it. Never waits for room.
+  // Takes `request` and leaves a spare buffer in it. Waits for room only under kBlock; once the
+  // queue is closed the request is not taken, so T2 cannot wait on a worker that has stopped.
   void push(OcrRequest& request);
 
-  // Drops the pending requests of scenes before `scene_id`.
+  // Drops the pending requests of scenes before `scene_id`; does nothing under kBlock.
   void cancel_before(std::int64_t scene_id);
 
   // Waits for the oldest request and swaps it into `request`. Returns false once closed and empty.
   bool pop(OcrRequest& request);
 
-  // Ends the stream; pop still returns the requests already queued.
+  // Ends the stream; pop still returns the requests already queued, push takes no more.
   void close();
 
   // Number of pending requests.
@@ -78,9 +82,11 @@ class OcrRequestQueue {
 
   SessionLog& log_;
   PipelineMetrics& metrics_;
+  const Backpressure policy_;
   // Guards slots_, head_, count_ and closed_.
   mutable std::mutex mutex_;
   std::condition_variable not_empty_;
+  std::condition_variable not_full_;
   std::array<OcrRequest, kOcrRequestQueueCapacity> slots_;  // ring, like FrameQueue
   std::size_t head_ = 0;
   std::size_t count_ = 0;

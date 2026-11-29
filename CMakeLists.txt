@@ -18,6 +18,11 @@ find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc imgcodecs videoio)
 find_package(onnxruntime CONFIG REQUIRED)
 find_package(FFMPEG REQUIRED)
 find_package(whisper CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+
+# Shared by every module's tests/ so each test gets its own temp path.
+add_library(democue_test_support INTERFACE)
+target_include_directories(democue_test_support INTERFACE test_support)
 
 add_subdirectory(compare)
 add_subdirectory(engine)

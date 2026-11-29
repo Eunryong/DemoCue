@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <vector>
@@ -11,6 +12,10 @@ namespace democue::dev {
 
 struct DevRunArgs {
   std::filesystem::path input;
+  // A separate narration file to hear instead of the input's audio track (design.md 5.2, D-28 A),
+  // and the session time of its first sample.
+  std::optional<std::filesystem::path> audio;
+  std::int64_t audio_offset_ms = 0;
   std::optional<double> speed;  // playback rate; nullopt plays as fast as decoding allows
   std::filesystem::path log_dir;
   OcrModelPaths models;

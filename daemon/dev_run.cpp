@@ -15,6 +15,7 @@
 
 #include "democue/asr.h"
 #include "democue/audio_ring.h"
+#include "democue/compare/session_dir.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
@@ -63,7 +64,8 @@ class VideoPath {
         frames_(kFrameQueueCapacity, args.speed ? Backpressure::kDropOldest : Backpressure::kBlock,
                 source_.frame_size()),
         engine_(args.models),
-        ocr_(log, metrics),
+        // speed=max must not lose a stable scene, so T2 waits for room instead (design.md 9.7).
+        ocr_(log, metrics, args.speed ? Backpressure::kDropOldest : Backpressure::kBlock),
         requester_(ocr_, args.speed) {
     // The first detection allocates the network's buffers; keep that out of the first scene.
     engine_.detect(cv::Mat::zeros(source_.frame_size(), CV_8UC3));
@@ -71,8 +73,11 @@ class VideoPath {
 
   void start(SessionLog& log, PipelineMetrics& metrics, SessionClock& clock,
              std::exception_ptr& ocr_error) {
-    ocr_thread_ = std::jthread(
-        [&] { keep_error(ocr_error, [&] { run_ocr_worker(ocr_, engine_, clock, log); }); });
+    // A failed OCR closes the queue, so T2 at speed=max does not wait for room forever.
+    ocr_thread_ = std::jthread([&] {
+      keep_error(ocr_error, [&] { run_ocr_worker(ocr_, engine_, clock, log); });
+      ocr_.close();
+    });
     vision_ = std::jthread([&] { run_vision(frames_, requester_, log, metrics, clock); });
     source_.start(frames_, clock, metrics);
   }
@@ -100,7 +105,7 @@ class AudioPath {
  public:
   AudioPath(const DevRunArgs& args, WhisperModel& model, SessionLog& log, PipelineMetrics& metrics)
       : ring_(args.speed ? AudioBackpressure::kDrop : AudioBackpressure::kBlock),
-        source_(args.input, args.speed),
+        source_(args.audio.value_or(args.input), args.speed, args.audio_offset_ms),
         worker_(ring_, log, metrics,
                 [&model](std::span<const float> pcm, std::int64_t origin_ms) {
                   return model.transcribe(pcm, origin_ms);
@@ -170,7 +175,12 @@ void run_dev_run(const DevRunArgs& args) {
   if (args.model) {
     model.emplace(*args.model);
   }
-  SessionLog log(args.log_dir, metrics);
+  // speed=max must not lose a scene record, so T2 waits for the log lock (design.md 9.7).
+  SessionLog log(args.log_dir, metrics,
+                 args.speed ? Backpressure::kDropOldest : Backpressure::kBlock);
+  // The logs were just truncated; a failed run must not leave an earlier analysis's inputs for
+  // `dev report` to pair with them.
+  compare::remove_analyze_inputs(args.log_dir);
   std::optional<VideoPath> video;
   if (!model || has_video(args.input)) {
     video.emplace(args, log, metrics);

@@ -1,5 +1,6 @@
 #include "democue/session_log.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -17,6 +18,7 @@
 #include <variant>
 
 #include "democue/compare/align.h"
+#include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
@@ -128,9 +130,10 @@ std::string json(const OcrReady& r) {
   const std::string latency =
       r.latency_ms ? std::format(R"("ocr_latency_ms":{},)", *r.latency_ms) : "";
   return std::format(R"({{"event":"scene_ocr","scene_id":{},"ocr_status":"ready","t_ms":{},)"
-                     R"("keyframe_t_ms":{},{}"detect_ms":{},"recognize_ms":{},"blocks":[{}]}})",
-                     r.scene_id, r.t_ms, r.keyframe_t_ms, latency, r.detect_ms, r.recognize_ms,
-                     blocks);
+                     R"("keyframe_t_ms":{},"image":[{},{}],{}"detect_ms":{},"recognize_ms":{},)"
+                     R"("blocks":[{}]}})",
+                     r.scene_id, r.t_ms, r.keyframe_t_ms, r.image.width, r.image.height, latency,
+                     r.detect_ms, r.recognize_ms, blocks);
 }
 
 std::string json(const OcrDropped& d) {
@@ -162,20 +165,6 @@ std::string json(const Utterance& u) {
       words, u.avg_prob, u.degraded, json_or_null(latency), json_or_null(decode));
 }
 
-std::string_view diff_kind(compare::DiffKind kind) {
-  switch (kind) {
-    case compare::DiffKind::kMatch:
-      return "match";
-    case compare::DiffKind::kSubstituted:
-      return "substituted";
-    case compare::DiffKind::kMissing:
-      return "missing";
-    case compare::DiffKind::kInserted:
-      return "inserted";
-  }
-  return "";
-}
-
 // Matches are left out: the counts carry them and the diffs are what comparison 1 reports.
 std::string json(const compare::IntentAlignment& a) {
   const compare::ScriptAlignment& s = a.alignment;
@@ -188,7 +177,7 @@ std::string json(const compare::IntentAlignment& a) {
     if (d.kind != compare::DiffKind::kMatch) {
       diffs +=
           std::format(R"({}{{"kind":"{}","intended":{},"heard":{},"t_ms":{},"similarity":{:.3f}}})",
-                      diffs.empty() ? "" : ",", diff_kind(d.kind), json_string(d.intended),
+                      diffs.empty() ? "" : ",", compare::wire_name(d.kind), json_string(d.intended),
                       json_string(d.heard), d.t_ms, d.similarity);
     }
   }
@@ -217,8 +206,8 @@ void check(const std::ofstream& out, const fs::path& file) {
 
 }  // namespace
 
-SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics)
-    : dir_(dir), metrics_(metrics) {
+SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics, Backpressure policy)
+    : dir_(dir), metrics_(metrics), policy_(policy) {
   std::error_code error;
   fs::create_directories(dir, error);
   if (error) {
@@ -239,8 +228,8 @@ void SessionLog::queue(Event event, bool may_wait) {
   if (may_wait) {
     lock.lock();
   } else {
-    // T2 never waits (CONTRIBUTING.md 4): if the writer holds the lock for its swap, drop and
-    // count.
+    // T2 waits only offline (CONTRIBUTING.md 4): if the writer holds the lock for its swap, drop
+    // and count.
     static_cast<void>(lock.try_lock());
   }
   if (!lock.owns_lock() || pending_.size() == kSessionLogCapacity) {
@@ -251,12 +240,13 @@ void SessionLog::queue(Event event, bool may_wait) {
 }
 
 void SessionLog::record(const SceneEvent& event) {
-  queue(std::visit([](const auto& e) -> Event { return e; }, event), false);
+  queue(std::visit([](const auto& e) -> Event { return e; }, event),
+        policy_ == Backpressure::kBlock);
 }
 
 void SessionLog::record(OcrReady result) { queue(std::move(result), true); }
 
-void SessionLog::record(const OcrDropped& drop) { queue(drop, false); }
+void SessionLog::record(const OcrDropped& drop) { queue(drop, policy_ == Backpressure::kBlock); }
 
 void SessionLog::record(const Utterance& utterance) { queue_asr(utterance); }
 
@@ -349,21 +339,23 @@ void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
 void SessionLog::write_summary(SessionTime now) const {
   const fs::path file = dir_ / "summary.json";
   std::ofstream out = open_for_writing(file);
-  out << std::format(
-      R"({{"duration_ms":{},"counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
-      R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{},)"
-      R"("audio_dropped_samples":{},"utterances_final":{},"utterances_partial":{},)"
-      R"("asr_partial_skipped":{},"asr_audio_skipped_ms":{}}},)"
-      R"("latency_ms":{{"vision":{},"decode_late":{},"audio_late":{}}}}})"
-      "\n",
-      to_ms(now), metrics_.frames_in.load(), metrics_.frames_processed.load(),
-      metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
-      metrics_.ocr_dropped_queue_full.load(), metrics_.ocr_dropped_superseded.load(),
-      metrics_.audio_dropped_samples.load(), finals_written_, partials_written_,
-      metrics_.asr_partial_skipped.load(), metrics_.asr_audio_skipped_ms.load(),
-      json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
-      json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})),
-      json(latency_stats(metrics_.audio_late.counts(), LatencyCounts{})));
+  out << std::format(R"({{"duration_ms":{},"media_end_ms":{},)"
+                     R"("counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
+                     R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{},)"
+                     R"("audio_dropped_samples":{},"utterances_final":{},"utterances_partial":{},)"
+                     R"("asr_partial_skipped":{},"asr_audio_skipped_ms":{}}},)"
+                     R"("latency_ms":{{"vision":{},"decode_late":{},"audio_late":{}}}}})"
+                     "\n",
+                     to_ms(now),
+                     std::max(metrics_.last_frame_ms.load(), metrics_.audio_end_ms.load()),
+                     metrics_.frames_in.load(), metrics_.frames_processed.load(),
+                     metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
+                     metrics_.ocr_dropped_queue_full.load(), metrics_.ocr_dropped_superseded.load(),
+                     metrics_.audio_dropped_samples.load(), finals_written_, partials_written_,
+                     metrics_.asr_partial_skipped.load(), metrics_.asr_audio_skipped_ms.load(),
+                     json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
+                     json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})),
+                     json(latency_stats(metrics_.audio_late.counts(), LatencyCounts{})));
   check(out, file);
 }
 

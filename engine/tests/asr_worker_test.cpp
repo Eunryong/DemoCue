@@ -11,6 +11,7 @@
 
 #include "democue/asr.h"
 #include "democue/audio_ring.h"
+#include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/session_log.h"
 #include "democue/speech.h"
@@ -90,7 +91,7 @@ class AsrWorkerTest : public testing::Test {
  protected:
   test::TempDir dir_;
   PipelineMetrics metrics_;
-  SessionLog log_{dir_.path(), metrics_};
+  SessionLog log_{dir_.path(), metrics_, Backpressure::kDropOldest};
   test::FakeClock clock_;
   FakeAsr asr_{clock_};
 };

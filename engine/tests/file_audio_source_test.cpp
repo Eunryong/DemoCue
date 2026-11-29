@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -21,6 +22,7 @@
 #include "democue/audio_ring.h"
 #include "democue/metrics.h"
 #include "democue/sources.h"
+#include "democue_test/temp_path.h"
 #include "fake_clock.h"
 
 namespace democue {
@@ -42,8 +44,7 @@ constexpr double kInt16Full = 32767;
 constexpr std::size_t kDecodedSamples = 16000;  // 1 s at 16 kHz
 
 fs::path temp_path(const std::string& extension) {
-  const auto* info = testing::UnitTest::GetInstance()->current_test_info();
-  return fs::temp_directory_path() / (std::string("democue_audio_") + info->name() + extension);
+  return test::unique_temp_path("audio") += extension;
 }
 
 void put_tag(std::ofstream& out, std::string_view tag) {
@@ -113,10 +114,10 @@ struct Played {
 };
 
 Played play(const fs::path& file, std::optional<double> speed, test::FakeClock& clock,
-            PipelineMetrics& metrics) {
+            PipelineMetrics& metrics, std::int64_t offset_ms = 0) {
   AudioRing ring(AudioBackpressure::kBlock);
   {
-    FileAudioSource source(file, speed);
+    FileAudioSource source(file, speed, offset_ms);
     source.start(ring, clock, metrics);
   }
   Played out{
@@ -149,6 +150,7 @@ TEST(FileAudioSourceTest, PlaysTheWholeTrackIntoTheRingAndClosesIt) {
   EXPECT_EQ(played.samples, decode_audio_file(wav.path()));
   EXPECT_TRUE(played.closed);
   EXPECT_EQ(metrics.audio_dropped_samples.load(), 0U);
+  EXPECT_EQ(metrics.audio_end_ms.load(), 1000);  // the 1 s track
 }
 
 TEST(FileAudioSourceTest, EachBlockWaitsUntilItHasPlayed) {
@@ -184,6 +186,25 @@ TEST(FileAudioSourceTest, MaxSpeedNeverWaits) {
   EXPECT_EQ(played.samples.size(), kDecodedSamples);
 }
 
+TEST(FileAudioSourceTest, OffsetPlacesTheFileOnTheSessionTimeline) {
+  constexpr std::int64_t kOffsetMs = 250;
+  constexpr std::size_t kOffsetSamples = 4000;  // 250 ms at 16 kHz
+  const TempFile wav(".wav");
+  write_wav(wav.path());
+  const std::vector<float> track = decode_audio_file(wav.path());
+  test::FakeClock clock;
+  PipelineMetrics metrics;
+
+  const Played late = play(wav.path(), std::nullopt, clock, metrics, kOffsetMs);
+  ASSERT_EQ(late.samples.size(), kOffsetSamples + track.size());
+  EXPECT_EQ(rms(std::span(late.samples).first(kOffsetSamples)), 0);
+  EXPECT_TRUE(std::equal(track.begin(), track.end(), late.samples.begin() + kOffsetSamples));
+  EXPECT_EQ(metrics.audio_end_ms.load(), 1000 + kOffsetMs);
+
+  const Played early = play(wav.path(), std::nullopt, clock, metrics, -kOffsetMs);
+  EXPECT_TRUE(std::ranges::equal(early.samples, std::span(track).subspan(kOffsetSamples)));
+}
+
 TEST(FileAudioSourceTest, TellsVideoFromAudioOnlyFiles) {
   constexpr int kSide = 16;
   constexpr double kFps = 30;
@@ -198,13 +219,13 @@ TEST(FileAudioSourceTest, TellsVideoFromAudioOnlyFiles) {
   }
   EXPECT_FALSE(has_video(wav.path()));
   EXPECT_TRUE(has_video(avi.path()));
-  EXPECT_THROW(FileAudioSource(avi.path(), 1.0), std::runtime_error);  // video without audio
+  EXPECT_THROW(FileAudioSource(avi.path(), 1.0, 0), std::runtime_error);  // video without audio
 }
 
 TEST(FileAudioSourceTest, ThrowsForAFileThatIsNotMedia) {
   const TempFile text(".txt");
   std::ofstream(text.path()) << "not audio";
-  EXPECT_THROW(FileAudioSource(text.path(), 1.0), std::runtime_error);
+  EXPECT_THROW(FileAudioSource(text.path(), 1.0, 0), std::runtime_error);
   EXPECT_THROW(has_video(text.path()), std::runtime_error);
 }
 

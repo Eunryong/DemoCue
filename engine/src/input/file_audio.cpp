@@ -18,6 +18,7 @@ extern "C" {
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -177,9 +178,18 @@ std::vector<float> decode_audio_file(const fs::path& file) {
   return AudioDecoder(file).decode_all();
 }
 
-FileAudioSource::FileAudioSource(const fs::path& file, std::optional<double> speed)
+FileAudioSource::FileAudioSource(const fs::path& file, std::optional<double> speed,
+                                 std::int64_t offset_ms)
     : pcm_(decode_audio_file(file)), speed_(speed) {
   assert(!speed || *speed > 0);
+  // The ring's sample index is the session time, so the offset becomes leading silence or a cut.
+  const auto shift = static_cast<std::size_t>(std::abs(offset_ms) * kSamplesPerMs);
+  if (offset_ms > 0) {
+    pcm_.insert(pcm_.begin(), shift, 0.0F);
+  } else {
+    pcm_.erase(pcm_.begin(),
+               pcm_.begin() + static_cast<std::ptrdiff_t>(std::min(shift, pcm_.size())));
+  }
 }
 
 void FileAudioSource::start(AudioRing& ring, SessionClock& clock, PipelineMetrics& metrics) {
@@ -198,6 +208,9 @@ void FileAudioSource::run(AudioRing& ring, SessionClock& clock, PipelineMetrics&
     if (ring.write(block)) {
       metrics.audio_dropped_samples.fetch_add(block.size(), std::memory_order_relaxed);
     }
+    const std::size_t end = begin + block.size();
+    metrics.audio_end_ms.store(sample_to_ms(static_cast<std::int64_t>(end)),
+                               std::memory_order_relaxed);
   }
   ring.close();
 }

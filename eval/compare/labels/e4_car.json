@@ -1,0 +1,116 @@
+{
+  "variant": "e4_car",
+  "set": "E4",
+  "app": "car",
+  "split": "tune",
+  "input": {
+    "video": "eval/datasets/compare/e4_car/video.mp4",
+    "tts_audio": null,
+    "tts_offset_ms": 0,
+    "script": null
+  },
+  "units": [],
+  "scenes": [
+    {
+      "shot": "01",
+      "t_start_ms": 0,
+      "t_end_ms": 4000,
+      "expected_findings": [
+        {
+          "kind": "count_mismatch",
+          "label": "급가속",
+          "expected": {
+            "label": "급가속",
+            "count": 2
+          },
+          "observed": {
+            "label": "급가속",
+            "count": 3
+          }
+        }
+      ]
+    },
+    {
+      "shot": "02",
+      "t_start_ms": 3500,
+      "t_end_ms": 7500,
+      "expected_findings": []
+    },
+    {
+      "shot": "03",
+      "t_start_ms": 7000,
+      "t_end_ms": 11000,
+      "expected_findings": [
+        {
+          "kind": "count_mismatch",
+          "label": "급가속",
+          "expected": {
+            "label": "급가속",
+            "count": 2
+          },
+          "observed": {
+            "label": "급가속",
+            "count": 0
+          }
+        }
+      ]
+    },
+    {
+      "shot": "04",
+      "t_start_ms": 10500,
+      "t_end_ms": 14500,
+      "expected_findings": [
+        {
+          "kind": "exclusive_states",
+          "label": "도착, 주행 중",
+          "expected": {
+            "states": [
+              "도착",
+              "주행 중"
+            ],
+            "max_visible": 1
+          },
+          "observed": {
+            "visible": [
+              "도착",
+              "주행 중"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "shot": "05",
+      "t_start_ms": 14000,
+      "t_end_ms": 18000,
+      "expected_findings": []
+    },
+    {
+      "shot": "06",
+      "t_start_ms": 17500,
+      "t_end_ms": 21500,
+      "expected_findings": [
+        {
+          "kind": "value_mismatch",
+          "label": "남은 거리",
+          "expected": {
+            "label": "남은 거리",
+            "value": "8.7 km",
+            "where": "왼쪽 주행 카드"
+          },
+          "observed": {
+            "label": "남은 거리",
+            "value": "7.8 km",
+            "where": "오른쪽 다음 안내 카드"
+          }
+        }
+      ]
+    },
+    {
+      "shot": "07",
+      "t_start_ms": 21000,
+      "t_end_ms": 25000,
+      "expected_findings": []
+    }
+  ]
+}

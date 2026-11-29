@@ -3,6 +3,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -15,8 +16,12 @@
 #include <utility>
 #include <vector>
 
+#include "democue/compare/report.h"
+#include "democue/compare/session_dir.h"
 #include "democue/speech.h"
+#include "dev_analyze.h"
 #include "dev_bench.h"
+#include "dev_eval.h"
 #include "dev_ocr.h"
 #include "dev_run.h"
 
@@ -26,6 +31,10 @@ namespace {
 constexpr int kExitRuntimeError = 1;
 constexpr int kExitArgumentError = 2;
 
+// An hour each way: past the longest session the design measures (P4, 30 minutes), while the
+// leading silence a positive offset adds (16 kHz float) stays under 250 MB.
+constexpr std::int64_t kMaxOffsetMs = 3'600'000;
+
 using Flags = std::map<std::string_view, std::string_view>;
 
 struct DevCommand {
@@ -33,20 +42,27 @@ struct DevCommand {
   std::string_view usage;
   std::span<const std::string_view> required;
   std::span<const std::string_view> optional;
-  bool (*run)(const Flags&);  // false if a flag value is invalid
+  std::span<const std::string_view> switches;  // flags without a value; present maps to ""
+  bool (*run)(const Flags&);                   // false if a flag value is invalid
 };
 
 std::optional<Flags> parse_flags(std::span<const std::string_view> args, const DevCommand& cmd) {
   Flags flags;
-  for (; args.size() >= 2; args = args.subspan(2)) {
-    if (!args.front().starts_with("--") ||
-        !flags.emplace(args.front(), args.subspan(1).front()).second) {
+  while (!args.empty()) {
+    const bool is_switch = std::ranges::find(cmd.switches, args.front()) != cmd.switches.end();
+    if (!is_switch && args.size() < 2) {
       return std::nullopt;
     }
+    const std::string_view value = is_switch ? std::string_view() : args.subspan(1).front();
+    if (!args.front().starts_with("--") || !flags.emplace(args.front(), value).second) {
+      return std::nullopt;
+    }
+    args = args.subspan(is_switch ? 1 : 2);
   }
   const auto known = [&](const auto& entry) {
     return std::ranges::find(cmd.required, entry.first) != cmd.required.end() ||
-           std::ranges::find(cmd.optional, entry.first) != cmd.optional.end();
+           std::ranges::find(cmd.optional, entry.first) != cmd.optional.end() ||
+           std::ranges::find(cmd.switches, entry.first) != cmd.switches.end();
   };
   const auto present = [&](std::string_view flag) { return flags.contains(flag); };
   if (!args.empty() || !std::ranges::all_of(flags, known) ||
@@ -91,11 +107,40 @@ std::optional<std::optional<double>> parse_speed(std::optional<std::string_view>
   return std::optional(speed);
 }
 
+std::optional<std::int64_t> parse_ms(std::optional<std::string_view> text) {
+  if (!text) {
+    return 0;
+  }
+  std::int64_t ms = 0;
+  const char* last = std::to_address(text->end());
+  const auto [end, error] = std::from_chars(std::to_address(text->begin()), last, ms);
+  if (error != std::errc() || end != last || ms < -kMaxOffsetMs || ms > kMaxOffsetMs) {
+    return std::nullopt;
+  }
+  return ms;
+}
+
+// A run clears analyze.json and script.txt in its output directory before it starts
+// (remove_analyze_inputs), so a script kept in that directory could be deleted.
+bool inside(const std::filesystem::path& file, const std::filesystem::path& dir) {
+  const auto parent =
+      std::filesystem::weakly_canonical(std::filesystem::absolute(file)).parent_path();
+  return parent == std::filesystem::weakly_canonical(std::filesystem::absolute(dir));
+}
+
 bool run_run(const Flags& flags) {
   const auto speed = parse_speed(get(flags, "--speed"));
   const auto model = get(flags, "--model");
-  if (!speed || (!model && flags.contains("--script"))) {
-    return false;  // the script is compared with ASR output, which needs the model
+  const auto audio = get(flags, "--audio");
+  const auto offset = parse_ms(get(flags, "--audio-offset-ms"));
+  // The script is compared with ASR output, which needs the model; so is a separate audio file.
+  if (!speed || !offset || (!model && (flags.contains("--script") || audio)) ||
+      (!audio && flags.contains("--audio-offset-ms"))) {
+    return false;
+  }
+  if (const auto script = get(flags, "--script");
+      script && inside(*script, flags.at("--log-dir"))) {
+    return false;
   }
   std::vector<democue::NarrationIntent> intents;
   if (const auto script = get(flags, "--script")) {
@@ -105,6 +150,8 @@ bool run_run(const Flags& flags) {
   }
   democue::dev::run_dev_run({
       .input = flags.at("--input"),
+      .audio = audio ? std::optional<std::filesystem::path>(*audio) : std::nullopt,
+      .audio_offset_ms = *offset,
       .speed = *speed,
       .log_dir = flags.at("--log-dir"),
       .models =
@@ -136,6 +183,52 @@ bool run_bench(const Flags& flags) {
   return true;
 }
 
+std::optional<std::filesystem::path> path_of(const Flags& flags, std::string_view flag) {
+  const auto value = get(flags, flag);
+  return value ? std::optional<std::filesystem::path>(*value) : std::nullopt;
+}
+
+bool run_analyze(const Flags& flags) {
+  const auto offset = parse_ms(get(flags, "--tts-offset-ms"));
+  if (!offset || (!flags.contains("--tts-audio") && flags.contains("--tts-offset-ms"))) {
+    return false;
+  }
+  const auto script = path_of(flags, "--script-file");
+  if (script && inside(*script, flags.at("--out"))) {
+    return false;
+  }
+  democue::dev::run_dev_analyze({
+      .video = flags.at("--video"),
+      .tts_audio = path_of(flags, "--tts-audio"),
+      .tts_offset_ms = *offset,
+      .script = script,
+      .out = flags.at("--out"),
+      .ocr =
+          {
+              .detector = flags.at("--det"),
+              .recognizer = flags.at("--rec"),
+              .dictionary = flags.at("--dict"),
+          },
+      .whisper = flags.at("--model"),
+      .include_ok = flags.contains("--include-ok"),
+  });
+  return true;
+}
+
+bool run_report(const Flags& flags) {
+  const auto thresholds = path_of(flags, "--thresholds");
+  democue::dev::write_report(
+      flags.at("--log-dir"),
+      thresholds ? democue::compare::read_thresholds(*thresholds) : democue::compare::kThresholds,
+      flags.contains("--include-ok"));
+  return true;
+}
+
+bool run_eval(const Flags& flags) {
+  democue::dev::run_dev_eval(flags.at("--runs"));
+  return true;
+}
+
 constexpr std::array<std::string_view, 5> kOcrRequired{
     "--images", "--labels", "--det", "--rec", "--dict",
 };
@@ -143,26 +236,42 @@ constexpr std::array<std::string_view, 1> kOcrOptional{"--dump"};
 constexpr std::array<std::string_view, 5> kRunRequired{
     "--input", "--log-dir", "--det", "--rec", "--dict",
 };
-constexpr std::array<std::string_view, 3> kRunOptional{"--speed", "--model", "--script"};
+constexpr std::array<std::string_view, 5> kRunOptional{
+    "--speed", "--model", "--script", "--audio", "--audio-offset-ms",
+};
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 3> kBenchOptional{"--labels", "--script", "--audio"};
+constexpr std::array<std::string_view, 1> kEvalRequired{"--runs"};
+constexpr std::array<std::string_view, 6> kAnalyzeRequired{
+    "--video", "--out", "--det", "--rec", "--dict", "--model",
+};
+constexpr std::array<std::string_view, 3> kAnalyzeOptional{
+    "--tts-audio",
+    "--tts-offset-ms",
+    "--script-file",
+};
+constexpr std::array<std::string_view, 1> kReportRequired{"--log-dir"};
+constexpr std::array<std::string_view, 1> kReportOptional{"--thresholds"};
+constexpr std::array<std::string_view, 1> kIncludeOk{"--include-ok"};
 
-constexpr std::array<DevCommand, 3> kCommands{{
+constexpr std::array<DevCommand, 6> kCommands{{
     {
         .name = "ocr",
         .usage = "democued dev ocr --images <dir> --labels <dir> --det <onnx> --rec <onnx> "
                  "--dict <txt> [--dump <dir>]",
         .required = kOcrRequired,
         .optional = kOcrOptional,
+        .switches = {},
         .run = run_ocr,
     },
     {
         .name = "run",
         .usage = "democued dev run --input <media> [--speed <rate>|max] --log-dir <dir> "
                  "--det <onnx> --rec <onnx> --dict <txt> [--model <ggml.bin> [--script "
-                 "<timeline.json>]]",
+                 "<timeline.json>] [--audio <media> [--audio-offset-ms <ms>]]]",
         .required = kRunRequired,
         .optional = kRunOptional,
+        .switches = {},
         .run = run_run,
     },
     {
@@ -171,7 +280,35 @@ constexpr std::array<DevCommand, 3> kCommands{{
                  "[--script <timeline.json> [--audio <media>]]",
         .required = kBenchRequired,
         .optional = kBenchOptional,
+        .switches = {},
         .run = run_bench,
+    },
+    {
+        .name = "eval",
+        .usage = "democued dev eval --runs <tsv of labels.json<TAB>report.json>",
+        .required = kEvalRequired,
+        .optional = {},
+        .switches = {},
+        .run = run_eval,
+    },
+    {
+        .name = "analyze",
+        .usage =
+            "democued dev analyze --video <media> [--tts-audio <media> [--tts-offset-ms <ms>]] "
+            "[--script-file <txt>] --out <dir> --det <onnx> --rec <onnx> --dict <txt> "
+            "--model <ggml.bin> [--include-ok]",
+        .required = kAnalyzeRequired,
+        .optional = kAnalyzeOptional,
+        .switches = kIncludeOk,
+        .run = run_analyze,
+    },
+    {
+        .name = "report",
+        .usage = "democued dev report --log-dir <dir> [--thresholds <json>] [--include-ok]",
+        .required = kReportRequired,
+        .optional = kReportOptional,
+        .switches = kIncludeOk,
+        .run = run_report,
     },
 }};  // NOLINT(readability-trailing-comma): the outer braces are std::array's own aggregate
 

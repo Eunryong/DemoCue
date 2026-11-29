@@ -1,0 +1,291 @@
+#include "sync.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "democue/compare/normalize.h"
+#include "democue/compare/report.h"
+#include "democue/compare/snapshot.h"
+#include "jamo.h"
+#include "screen.h"
+#include "terms.h"
+
+namespace democue::compare {
+namespace {
+
+bool overlaps(const Scene& scene, std::int64_t t0_ms, std::int64_t t1_ms) {
+  return scene.t_start_ms <= t1_ms && scene.t_end_ms >= t0_ms;
+}
+
+// The one place that decides which screens a heard span may match (design.md 7.4).
+std::vector<std::size_t> visible(const Screens& screens, std::int64_t t0_ms, std::int64_t t1_ms,
+                                 const Thresholds& thresholds) {
+  std::vector<std::size_t> out;
+  for (std::size_t i = 0; i < screens.ready.size(); ++i) {
+    if (overlaps(ready_scene_of(screens, i), t0_ms - thresholds.window_ms,
+                 t1_ms + thresholds.window_ms)) {
+      out.push_back(i);
+    }
+  }
+  return out;
+}
+
+bool is_number_char(char32_t c) { return (c >= U'0' && c <= U'9') || c == U'.'; }
+
+// Maximal runs of digits (and decimal points) in normalized text.
+std::vector<std::u32string_view> number_runs(std::u32string_view text) {
+  std::vector<std::u32string_view> runs;
+  for (std::size_t k = 0; k < text.size();) {
+    if (!is_number_char(text.at(k))) {
+      ++k;
+      continue;
+    }
+    std::size_t end = k;
+    while (end < text.size() && is_number_char(text.at(end))) {
+      ++end;
+    }
+    runs.push_back(text.substr(k, end - k));
+    k = end;
+  }
+  return runs;
+}
+
+// A number never matches partially: "2회" is not in "12회" and "8.7km" is not "7.8 km", although
+// their jamo similarity is high. Every number of the term must be a whole number of the block.
+bool numbers_agree(std::u32string_view term, std::u32string_view block) {
+  const std::vector<std::u32string_view> in_block = number_runs(block);
+  return std::ranges::all_of(number_runs(term), [&](std::u32string_view run) {
+    return std::ranges::find(in_block, run) != in_block.end();
+  });
+}
+
+Cell best_cell(std::u32string_view term, const ScreenText& screen, const Thresholds& thresholds) {
+  Cell cell;
+  for (std::size_t b = 0; b < screen.ui.size(); ++b) {
+    const TextBlock& block = screen.ui.at(b);
+    if (!numbers_agree(term, block.norm)) {
+      continue;
+    }
+    const double w_conf = std::min(1.0, block.confidence / thresholds.ocr_confidence);
+    const auto value = static_cast<float>(w_conf * substring_similarity(term, block.norm));
+    if (value > cell.value) {
+      cell = {.value = value, .block = static_cast<std::int32_t>(b)};
+    }
+  }
+  return cell;
+}
+
+struct TermBest {
+  std::optional<std::size_t> screen;  // set when a screen reaches T_term
+  Cell cell;
+};
+
+struct Scored {
+  double score = 0;
+  std::vector<TermBest> best;  // per term
+};
+
+// Each term is matched against the screens visible when it was heard, not one window for the
+// whole unit (design.md 7.6): with 6 s scenes a whole-sentence window keeps the right scene in view
+// for a 3 or 5 s shift. First measurement: Youden J 0.56 per term vs 0.29 per unit on the car
+// tune set (docs/decisions/compare-stage5.md).
+Scored score_at(const UnitTerms& unit, std::int64_t shift_ms, const MatchTable& table,
+                const Screens& screens, const Thresholds& thresholds) {
+  Scored out;
+  double total = 0;
+  for (std::size_t j = 0; j < unit.terms.size(); ++j) {
+    const Term& term = unit.terms.at(j);
+    TermBest best;
+    for (const std::size_t i :
+         visible(screens, term.t_start_ms + shift_ms, term.t_end_ms + shift_ms, thresholds)) {
+      const Cell& cell = cell_at(table, unit.rows.at(j), i);
+      if (cell.value >= thresholds.term_match && cell.value > best.cell.value) {
+        best = {.screen = i, .cell = cell};
+      }
+    }
+    const double w = table.weight.at(unit.rows.at(j));
+    total += w;
+    out.score += w * best.cell.value;
+    out.best.push_back(best);
+  }
+  out.score = total > 0 ? out.score / total : 0;
+  return out;
+}
+
+// A scene that was never OCRed (dropped, or never stable: scrolling, animation) is unchecked, not
+// empty.
+bool unread_in_window(const Screens& screens, std::int64_t t0_ms, std::int64_t t1_ms,
+                      const Thresholds& thresholds) {
+  return std::ranges::any_of(screens.scenes, [&](const Scene& s) {
+    return std::holds_alternative<NoOcr>(s.ocr) &&
+           overlaps(s, t0_ms - thresholds.window_ms, t1_ms + thresholds.window_ms);
+  });
+}
+
+std::optional<NotComparable> not_comparable(const UnitTerms& unit, std::int64_t t0_ms,
+                                            std::int64_t t1_ms, const Screens& screens,
+                                            const Thresholds& thresholds) {
+  if (unit.terms.empty()) {
+    return NotComparable::kNoContentTerms;
+  }
+  for (const std::size_t i : visible(screens, t0_ms, t1_ms, thresholds)) {
+    if (std::ranges::any_of(screens.ready.at(i).ui, counts_as_text)) {
+      return std::nullopt;
+    }
+  }
+  // "No screen text" needs every scene in the window read.
+  return unread_in_window(screens, t0_ms, t1_ms, thresholds) ? NotComparable::kNoOcr
+                                                             : NotComparable::kNoScreenText;
+}
+
+// The scene holding the most matched weight, else the scene playing at t0.
+std::optional<std::int64_t> evidence_scene(const UnitTerms& unit, const Scored& scored,
+                                           std::int64_t t0_ms, const MatchTable& table,
+                                           const Screens& screens) {
+  std::vector<double> mass(screens.ready.size(), 0);
+  for (std::size_t j = 0; j < scored.best.size(); ++j) {
+    if (const auto screen = scored.best.at(j).screen) {
+      mass.at(*screen) += table.weight.at(unit.rows.at(j)) * scored.best.at(j).cell.value;
+    }
+  }
+  const auto top = std::ranges::max_element(mass);
+  if (top != mass.end() && *top > 0) {
+    return screens.ready.at(static_cast<std::size_t>(top - mass.begin())).scene_id;
+  }
+  const auto playing = std::ranges::find_if(
+      screens.scenes, [&](const Scene& s) { return overlaps(s, t0_ms, t0_ms); });
+  if (playing == screens.scenes.end()) {
+    return std::nullopt;
+  }
+  return playing->scene_id;
+}
+
+std::vector<TermEvidence> evidence(const UnitTerms& unit, const Scored& scored,
+                                   const Screens& screens) {
+  std::vector<TermEvidence> out;
+  out.reserve(unit.terms.size());
+  for (std::size_t j = 0; j < unit.terms.size(); ++j) {
+    TermEvidence e{
+        .term = to_utf8(unit.terms.at(j).norm),
+        .t_ms = unit.terms.at(j).t_start_ms,
+        .match = std::nullopt,
+    };
+    const TermBest& best = scored.best.at(j);
+    if (best.screen) {
+      const ScreenText& screen = screens.ready.at(*best.screen);
+      const TextBlock& block = screen.ui.at(static_cast<std::size_t>(best.cell.block));
+      e.match = MatchedBlock{
+          .scene_id = screen.scene_id,
+          .block = block.index,
+          .ocr_text = block.text,
+          .similarity = best.cell.value,
+      };
+    }
+    out.push_back(std::move(e));
+  }
+  return out;
+}
+
+ShiftProbe probe(const UnitTerms& unit, const MatchTable& table, const Screens& screens,
+                 const Thresholds& thresholds) {
+  ShiftProbe best;
+  for (const std::int64_t shift : kShiftProbeMs) {
+    const double score = score_at(unit, shift, table, screens, thresholds).score;
+    const bool closer =
+        score == best.score_at_best && std::abs(shift) < std::abs(best.best_shift_ms);
+    if (score > best.score_at_best || closer) {
+      best = {.best_shift_ms = shift, .score_at_best = score};
+    }
+  }
+  return best;
+}
+
+}  // namespace
+
+const Scene& ready_scene_of(const Screens& screens, std::size_t k) {
+  return screens.scenes.subspan(screens.ready_scene.at(k)).front();
+}
+
+const Cell& cell_at(const MatchTable& table, std::size_t term, std::size_t screen) {
+  return table.cells.at((term * table.screen_count) + screen);
+}
+
+Screens read_screens(std::span<const Scene> scenes) {
+  Screens out{.scenes = scenes, .ready = {}, .ready_scene = {}};
+  for (std::size_t k = 0; k < scenes.size(); ++k) {
+    const Scene& scene = scenes.subspan(k).front();
+    if (const auto* ocr = std::get_if<OcrResult>(&scene.ocr)) {
+      out.ready.push_back(read_screen(scene.scene_id, *ocr));
+      out.ready_scene.push_back(k);
+    }
+  }
+  return out;
+}
+
+MatchTable build_match_table(std::span<const std::u32string> terms, const Screens& screens,
+                             const Thresholds& thresholds) {
+  MatchTable table{.screen_count = screens.ready.size(), .cells = {}, .weight = {}};
+  table.cells.resize(terms.size() * table.screen_count);
+  for (std::size_t t = 0; t < terms.size(); ++t) {
+    int shown = 0;
+    for (std::size_t i = 0; i < table.screen_count; ++i) {
+      const Cell cell = best_cell(terms.subspan(t).front(), screens.ready.at(i), thresholds);
+      table.cells.at((t * table.screen_count) + i) = cell;
+      shown += cell.value >= thresholds.term_match ? 1 : 0;
+    }
+    const auto n = static_cast<double>(table.screen_count);
+    table.weight.push_back(shown == 0 ? 1.0 : 1.0 + std::log((n + 1) / (shown + 1)));
+  }
+  return table;
+}
+
+ContentSync score_unit(const UnitTerms& unit, const Heard& heard, const MatchTable& table,
+                       const Screens& screens, const Thresholds& thresholds) {
+  const std::int64_t t0_ms = heard.t_start_ms;
+  const std::int64_t t1_ms = heard.t_end_ms;
+  if (const auto reason = not_comparable(unit, t0_ms, t1_ms, screens, thresholds)) {
+    return *reason;
+  }
+  const Scored scored = score_at(unit, 0, table, screens, thresholds);
+  // The unread scene may show what was said: a failed match there is neither content nor timing
+  // (design.md 7.6 "판정 근거 부족" -> unknown). A match on the read scenes still passes.
+  if (scored.score < thresholds.sync && unread_in_window(screens, t0_ms, t1_ms, thresholds)) {
+    return NotComparable::kNoOcr;
+  }
+  SyncScore out{
+      .score = scored.score,
+      .ok = scored.score >= thresholds.sync,
+      .scene_id = evidence_scene(unit, scored, t0_ms, table, screens),
+      .terms = evidence(unit, scored, screens),
+      .shift = std::nullopt,
+  };
+  if (!out.ok) {
+    out.shift = probe(unit, table, screens, thresholds);
+  }
+  return out;
+}
+
+double screen_score(const UnitTerms& unit, std::size_t screen, const MatchTable& table,
+                    const Thresholds& thresholds) {
+  double total = 0;
+  double matched = 0;
+  for (const std::size_t row : unit.rows) {
+    const double w = table.weight.at(row);
+    const float value = cell_at(table, row, screen).value;
+    total += w;
+    matched += value >= thresholds.term_match ? w * value : 0;
+  }
+  return total > 0 ? matched / total : 0;
+}
+
+}  // namespace democue::compare

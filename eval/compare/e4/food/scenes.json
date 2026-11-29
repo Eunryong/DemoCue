@@ -1,0 +1,9 @@
+[
+  {"shot": "01", "expected_findings": [{"kind": "exclusive_states", "label": "조리 중, 픽업 완료", "expected": {"states": ["조리 중", "픽업 완료"], "max_visible": 1}, "observed": {"visible": ["조리 중", "픽업 완료"]}}]},
+  {"shot": "02", "expected_findings": []},
+  {"shot": "03", "expected_findings": [{"kind": "value_mismatch", "label": "총 결제 금액", "expected": {"label": "총 결제 금액", "value": "19,400원", "where": "결제 금액 요약"}, "observed": {"label": "총 결제 금액", "value": "18,400원", "where": "하단 주문 바"}}]},
+  {"shot": "04", "expected_findings": []},
+  {"shot": "05", "expected_findings": [{"kind": "count_mismatch", "label": "픽업 완료", "expected": {"label": "픽업 완료", "count": 2}, "observed": {"label": "픽업 완료", "count": 3}}]},
+  {"shot": "06", "expected_findings": []},
+  {"shot": "07", "expected_findings": [{"kind": "value_mismatch", "label": "주문번호", "expected": {"label": "주문번호", "value": "1027", "where": "가운데 주문번호 카드"}, "observed": {"label": "주문번호", "value": "1072", "where": "상단 알림"}}]}
+]

@@ -22,6 +22,9 @@ NormText normalize(std::span<const std::string> words);
 // normalize() of the whitespace-split text, encoded back to UTF-8.
 std::string normalize_text(std::string_view text);
 
+// Encodes normalized chars back to UTF-8.
+std::string to_utf8(std::u32string_view chars);
+
 // Splits UTF-8 text on ASCII whitespace and the ideographic space U+3000.
 std::vector<std::string> split_words(std::string_view text);
 

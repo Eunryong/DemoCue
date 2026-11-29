@@ -21,6 +21,9 @@ inline constexpr AlignThresholds kStrictThresholds{.word_match_sim = 1.0};
 
 enum class DiffKind : std::uint8_t { kMatch, kSubstituted, kMissing, kInserted };
 
+// The name of a diff kind in alignments.jsonl and report.json.
+std::string_view wire_name(DiffKind kind);
+
 // One row of comparison 1 (design.md 7.2 step 3). intended is empty for kInserted, heard is empty
 // for kMissing; both are surface text as written in the script and by whisper.
 struct WordDiff {

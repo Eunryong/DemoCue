@@ -15,6 +15,7 @@
 #include "democue/metrics.h"
 #include "democue/session_clock.h"
 #include "democue/sources.h"
+#include "democue_test/temp_path.h"
 #include "fake_clock.h"
 
 namespace democue {
@@ -34,8 +35,7 @@ constexpr int kGrayStep = 40;
 class TempVideo {
  public:
   TempVideo() {
-    const auto* info = testing::UnitTest::GetInstance()->current_test_info();
-    path_ = fs::temp_directory_path() / (std::string("democue_") + info->name() + ".avi");
+    path_ = test::unique_temp_path("video") += ".avi";
     cv::VideoWriter writer(path_.string(), cv::CAP_OPENCV_MJPEG,
                            cv::VideoWriter::fourcc('M', 'J', 'P', 'G'), kFps,
                            cv::Size(kWidth, kHeight));
@@ -85,6 +85,7 @@ TEST(FileVideoSourceTest, DeliversEveryFrameWithItsPresentationTime) {
   }
   EXPECT_EQ(times, (std::vector<std::int64_t>{0, 33, 67, 100, 133, 167}));
   EXPECT_EQ(metrics.frames_in.load(), static_cast<std::uint64_t>(kFrames));
+  EXPECT_EQ(metrics.last_frame_ms.load(), 167);
 }
 
 TEST(FileVideoSourceTest, WaitsForEachFrameOnTheSessionClockAtRealSpeed) {

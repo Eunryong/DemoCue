@@ -9,14 +9,15 @@
 #include <string>
 #include <vector>
 
+#include "democue_test/temp_path.h"
+
 namespace democue::test {
 
 // A session log directory named after the running test, removed before and after it.
 class TempDir {
  public:
   TempDir() {
-    const auto* info = testing::UnitTest::GetInstance()->current_test_info();
-    path_ = std::filesystem::temp_directory_path() / (std::string("democue_log_") + info->name());
+    path_ = unique_temp_path("log");
     std::filesystem::remove_all(path_);
   }
   TempDir(const TempDir&) = delete;

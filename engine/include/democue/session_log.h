@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "democue/compare/align.h"
+#include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr_worker.h"
 #include "democue/session_clock.h"
@@ -27,12 +28,13 @@ inline constexpr std::size_t kSessionLogCapacity = 4096;
 class SessionLog {
  public:
   // Creates `dir` and opens the log files. Throws std::runtime_error if they cannot be written.
-  SessionLog(const std::filesystem::path& dir, PipelineMetrics& metrics);
+  // `policy` is the session's backpressure, as for the queues (design.md 9.7).
+  SessionLog(const std::filesystem::path& dir, PipelineMetrics& metrics, Backpressure policy);
 
-  // Queues an event for scenes.jsonl. Events from T2 (scene events, and drops recorded by
-  // OcrRequestQueue on T2) never wait: when the queue is full or the writer holds the lock, the
-  // event is dropped and counted in metrics.log_dropped. OCR results come from T3 and wait for the
-  // lock, so only a full queue drops them.
+  // Queues an event for scenes.jsonl. Under kDropOldest, events from T2 (scene events, and drops
+  // recorded by OcrRequestQueue on T2) never wait: when the writer holds the lock, the event is
+  // dropped and counted in metrics.log_dropped. Under kBlock (offline) they wait for the lock, as
+  // OCR results from T3 always do. A full queue drops and counts under either policy.
   void record(const SceneEvent& event);
   void record(OcrReady result);
   void record(const OcrDropped& drop);
@@ -49,7 +51,8 @@ class SessionLog {
   void write_metrics(SessionTime now, std::size_t frame_queue_depth, std::size_t ocr_queue_depth);
 
   // Writes summary.json: totals and whole-session latency, the fields of the design.md 8.3 `stop`
-  // response that stages 2 to 4 have. Throws std::runtime_error on a write failure.
+  // response that stages 2 to 4 have, and media_end_ms, the later of the last frame time and the
+  // end of the last audio block. Throws std::runtime_error on a write failure.
   void write_summary(SessionTime now) const;
 
  private:
@@ -63,6 +66,7 @@ class SessionLog {
 
   std::filesystem::path dir_;
   PipelineMetrics& metrics_;
+  const Backpressure policy_;
   std::ofstream metrics_file_;
   std::ofstream scenes_file_;
   std::ofstream utterances_file_;

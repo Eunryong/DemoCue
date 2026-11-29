@@ -1,0 +1,118 @@
+{
+  "variant": "e4_food",
+  "set": "E4",
+  "app": "food",
+  "split": "eval",
+  "input": {
+    "video": "eval/datasets/compare/e4_food/video.mp4",
+    "tts_audio": null,
+    "tts_offset_ms": 0,
+    "script": null
+  },
+  "units": [],
+  "scenes": [
+    {
+      "shot": "01",
+      "t_start_ms": 0,
+      "t_end_ms": 4000,
+      "expected_findings": [
+        {
+          "kind": "exclusive_states",
+          "label": "조리 중, 픽업 완료",
+          "expected": {
+            "states": [
+              "조리 중",
+              "픽업 완료"
+            ],
+            "max_visible": 1
+          },
+          "observed": {
+            "visible": [
+              "조리 중",
+              "픽업 완료"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "shot": "02",
+      "t_start_ms": 3500,
+      "t_end_ms": 7500,
+      "expected_findings": []
+    },
+    {
+      "shot": "03",
+      "t_start_ms": 7000,
+      "t_end_ms": 11000,
+      "expected_findings": [
+        {
+          "kind": "value_mismatch",
+          "label": "총 결제 금액",
+          "expected": {
+            "label": "총 결제 금액",
+            "value": "19,400원",
+            "where": "결제 금액 요약"
+          },
+          "observed": {
+            "label": "총 결제 금액",
+            "value": "18,400원",
+            "where": "하단 주문 바"
+          }
+        }
+      ]
+    },
+    {
+      "shot": "04",
+      "t_start_ms": 10500,
+      "t_end_ms": 14500,
+      "expected_findings": []
+    },
+    {
+      "shot": "05",
+      "t_start_ms": 14000,
+      "t_end_ms": 18000,
+      "expected_findings": [
+        {
+          "kind": "count_mismatch",
+          "label": "픽업 완료",
+          "expected": {
+            "label": "픽업 완료",
+            "count": 2
+          },
+          "observed": {
+            "label": "픽업 완료",
+            "count": 3
+          }
+        }
+      ]
+    },
+    {
+      "shot": "06",
+      "t_start_ms": 17500,
+      "t_end_ms": 21500,
+      "expected_findings": []
+    },
+    {
+      "shot": "07",
+      "t_start_ms": 21000,
+      "t_end_ms": 25000,
+      "expected_findings": [
+        {
+          "kind": "value_mismatch",
+          "label": "주문번호",
+          "expected": {
+            "label": "주문번호",
+            "value": "1027",
+            "where": "가운데 주문번호 카드"
+          },
+          "observed": {
+            "label": "주문번호",
+            "value": "1072",
+            "where": "상단 알림"
+          }
+        }
+      ]
+    }
+  ]
+}
