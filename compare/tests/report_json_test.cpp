@@ -1,0 +1,353 @@
+#include <gtest/gtest.h>
+
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <string>
+
+#include "democue/compare/align.h"
+#include "democue/compare/report.h"
+#include "democue/compare/session_dir.h"
+#include "democue/compare/snapshot.h"
+
+namespace democue::compare {
+namespace {
+
+using nlohmann::json;
+
+constexpr int kWidth = 1280;
+constexpr int kHeight = 720;
+
+// A UI block at the left edge, far from the subtitle band.
+ScreenBlock ui(const std::string& text, int y) {
+  constexpr Box kLeftColumn{.x = 20, .y = 0, .w = 200, .h = 30};
+  Box box = kLeftColumn;
+  box.y = y;
+  return {.text = text, .confidence = 1, .box = box};
+}
+
+// Scene 3 shows ten blocks: a bottom-centred subtitle and nine UI texts. Scene 4 lost its OCR.
+SessionDir session() {
+  const OcrResult ocr{
+      .image_w = kWidth,
+      .image_h = kHeight,
+      .blocks =
+          {
+              ui("도착 5분", 10),
+              {
+                  .text = "자막 한 줄",
+                  .confidence = 1,
+                  .box = {.x = 440, .y = 650, .w = 400, .h = 40},
+              },
+              ui("ui 2", 50),
+              ui("ui 3", 90),
+              ui("ui 4", 130),
+              ui("ui 5", 170),
+              ui("ui 6", 210),
+              ui("ui 7", 250),
+              ui("ui 8", 290),
+              ui("ui 9", 330),
+          },
+  };
+  const SessionDir s{
+      .session_id = "a-20261128-123600",
+      .snapshot =
+          {
+              .scenes =
+                  {
+                      {.scene_id = 3, .t_start_ms = 1000, .t_end_ms = 5000, .ocr = ocr},
+                      {.scene_id = 4, .t_start_ms = 5000, .t_end_ms = 9000, .ocr = NoOcr::kDropped},
+                  },
+              .finals = {},
+          },
+      .script = {"도착까지 5분 남았습니다", "배터리는 80%입니다"},
+      .input = AnalyzeInput{.video = "demo.mp4", .tts_audio = true, .tts_offset_ms = 1200},
+      .wall_time_ms = 4500,
+      .media_end_ms = 9000,
+      .dropped_total = 0,
+      .asr_gap_ms = 0,
+  };
+  return s;
+}
+
+// Check 0: heard as written but the screen lacks a term (cause content). Check 1: a substituted and
+// an inserted word (cause tts). Check 2: nothing to compare (ok). One count mismatch in scene 3.
+Report report() {
+  const ScriptAlignment heard_as_written{
+      .diffs = {{.kind = DiffKind::kMatch, .intended = "도착까지", .heard = "도착까지"}},
+      .matched = 1,
+      .substituted = 0,
+      .missing = 0,
+      .inserted = 0,
+      .wer = 0,
+      .coverage = 1,
+      .actual_start_ms = std::nullopt,
+      .actual_end_ms = std::nullopt,
+  };
+  const ScriptAlignment misheard{
+      .diffs =
+          {
+              {.kind = DiffKind::kMatch, .intended = "배터리는", .heard = "배터리는", .t_ms = 5200},
+              {
+                  .kind = DiffKind::kSubstituted,
+                  .intended = "80%입니다",
+                  .heard = "팔십입니다",
+                  .t_ms = 5600,
+                  .similarity = 0.4F,
+              },
+              {.kind = DiffKind::kInserted, .intended = "", .heard = "음", .t_ms = 5900},
+          },
+      .matched = 1,
+      .substituted = 1,
+      .missing = 0,
+      .inserted = 1,
+      .wer = 1,
+      .coverage = 0.5,
+      .actual_start_ms = std::nullopt,
+      .actual_end_ms = std::nullopt,
+  };
+  const SyncScore off_screen{
+      .score = 0.25,
+      .ok = false,
+      .scene_id = 3,
+      .terms =
+          {
+              {
+                  .term = "도착",
+                  .t_ms = 1600,
+                  .match =
+                      MatchedBlock{
+                          .scene_id = 3,
+                          .block = 0,
+                          .ocr_text = "도착 5분",
+                          .similarity = 0.95,
+                      },
+              },
+              {.term = "남았", .t_ms = 2400, .match = std::nullopt},
+          },
+      .shift = ShiftProbe{.best_shift_ms = -3000, .score_at_best = 0.9},
+  };
+  const Report r{
+      .checks =
+          {
+              {
+                  .t_ms = 1500,
+                  .speech =
+                      SpeechCheck{
+                          .line = 0,
+                          .intended = "도착까지 5분 남았습니다",
+                          .alignment = heard_as_written,
+                          .ok = true,
+                      },
+                  .heard =
+                      Heard{
+                          .text = "도착까지 5분 남았습니다",
+                          .t_start_ms = 1500,
+                          .t_end_ms = 3000,
+                      },
+                  .screen = off_screen,
+                  .dtw_offset_ms = 3200,
+                  .cause = Cause::kContent,
+              },
+              {
+                  .t_ms = 5200,
+                  .speech =
+                      SpeechCheck{
+                          .line = 1,
+                          .intended = "배터리는 80%입니다",
+                          .alignment = misheard,
+                          .ok = false,
+                      },
+                  .heard =
+                      Heard{.text = "배터리는 팔십입니다 음", .t_start_ms = 5200, .t_end_ms = 6000},
+                  .screen = NotComparable::kNoOcr,
+                  .dtw_offset_ms = std::nullopt,
+                  .cause = Cause::kTts,
+              },
+              {
+                  .t_ms = 7000,
+                  .speech = std::nullopt,
+                  .heard = Heard{.text = "좋습니다", .t_start_ms = 7000, .t_end_ms = 7600},
+                  .screen = NotComparable::kNoContentTerms,
+                  .dtw_offset_ms = std::nullopt,
+                  .cause = Cause::kNone,
+              },
+          },
+      .findings =
+          {
+              {
+                  .scene_id = 3,
+                  .what =
+                      CountMismatch{
+                          .label = "급가속",
+                          .summary_count = 2,
+                          .list_items = 0,
+                          .list_truncated = true,
+                      },
+                  .evidence = {{.block = 0, .text = "급가속 2회"}},
+                  .confidence = 0.45,
+              },
+          },
+      .items =
+          {
+              {
+                  .t_ms = 1000,
+                  .type = ItemType::kInternalConsistency,
+                  .cause = Cause::kContent,
+                  .severity = 1,
+                  .index = 0,
+              },
+              {
+                  .t_ms = 1500,
+                  .type = ItemType::kContentSync,
+                  .cause = Cause::kContent,
+                  .severity = 0.75,
+                  .index = 0,
+              },
+              {
+                  .t_ms = 5200,
+                  .type = ItemType::kSpeechFidelity,
+                  .cause = Cause::kTts,
+                  .severity = 0.5,
+                  .index = 1,
+              },
+          },
+  };
+  return r;
+}
+
+json written(bool include_ok) {
+  return json::parse(report_json(session(), report(), kThresholds, include_ok));
+}
+
+TEST(ReportJsonTest, ContentSyncItemCarriesTermsShiftProbeAndUiTextOnly) {
+  const json item = written(false).at("items").at(1);
+  EXPECT_EQ(item.at("t"), json::parse(R"({"t_ms":1500,"wall":null})"));
+  EXPECT_EQ(item.at("type"), "content_sync");
+  EXPECT_EQ(item.at("cause"), "content");
+  EXPECT_DOUBLE_EQ(item.at("severity_score").get<double>(), 0.75);
+  EXPECT_EQ(item.at("intended_text"), "도착까지 5분 남았습니다");
+  EXPECT_EQ(item.at("heard_text"), "도착까지 5분 남았습니다");
+  EXPECT_EQ(item.at("scene_id"), 3);
+  // Eight UI texts in detection order; the subtitle is not screen text.
+  EXPECT_EQ(item.at("screen_top_text"),
+            json({"도착 5분", "ui 2", "ui 3", "ui 4", "ui 5", "ui 6", "ui 7", "ui 8"}));
+  EXPECT_EQ(item.at("dtw_offset_ms"), 3200);
+  EXPECT_EQ(item.at("code_evidence"), json::array());
+  const json& evidence = item.at("evidence");
+  EXPECT_EQ(evidence.at("line"), 0);
+  EXPECT_EQ(evidence.at("speech").at("diffs"), json::array());  // match rows are left out
+  EXPECT_EQ(evidence.at("speech").at("ok"), true);
+  const json& screen = evidence.at("screen");
+  EXPECT_EQ(screen.at("comparable"), true);
+  EXPECT_TRUE(screen.at("not_comparable_reason").is_null());
+  EXPECT_DOUBLE_EQ(screen.at("score").get<double>(), 0.25);
+  EXPECT_EQ(screen.at("sync_ok"), false);
+  EXPECT_EQ(screen.at("best_scene_id"), 3);
+  EXPECT_EQ(screen.at("matched_terms"), json::parse(R"([{"term":"도착","t_ms":1600,"block_id":"3:0",
+                                                         "ocr_text":"도착 5분","similarity":0.95}])"));
+  EXPECT_EQ(screen.at("unmatched_terms"), json({"남았"}));
+  EXPECT_EQ(screen.at("shift_probe"),
+            json::parse(R"({"best_shift_ms":-3000,"score_at_best":0.9})"));
+}
+
+TEST(ReportJsonTest, SpeechFidelityItemListsTheDiffs) {
+  const json item = written(false).at("items").at(2);
+  EXPECT_EQ(item.at("type"), "speech_fidelity");
+  EXPECT_EQ(item.at("cause"), "tts");
+  EXPECT_TRUE(item.at("scene_id").is_null());
+  EXPECT_EQ(item.at("screen_top_text"), json::array());
+  EXPECT_TRUE(item.at("dtw_offset_ms").is_null());
+  const json& speech = item.at("evidence").at("speech");
+  EXPECT_DOUBLE_EQ(speech.at("coverage").get<double>(), 0.5);
+  EXPECT_DOUBLE_EQ(speech.at("wer").get<double>(), 1.0);
+  EXPECT_EQ(speech.at("ok"), false);
+  EXPECT_EQ(speech.at("diffs"), json::parse(R"([
+      {"op":"substituted","intended":"80%입니다","heard":"팔십입니다","t_ms":5600},
+      {"op":"inserted","intended":"","heard":"음","t_ms":5900}])"));
+  const json& screen = item.at("evidence").at("screen");
+  EXPECT_EQ(screen.at("comparable"), false);
+  EXPECT_EQ(screen.at("not_comparable_reason"), "no_ocr");
+  EXPECT_TRUE(screen.at("score").is_null());
+  EXPECT_TRUE(screen.at("sync_ok").is_null());
+  EXPECT_TRUE(screen.at("best_scene_id").is_null());
+  EXPECT_TRUE(screen.at("shift_probe").is_null());
+}
+
+TEST(ReportJsonTest, CountMismatchFindingNamesItsClaimsAndBlocks) {
+  const json item = written(false).at("items").at(0);
+  EXPECT_EQ(item.at("t").at("t_ms"), 1000);
+  EXPECT_EQ(item.at("type"), "internal_consistency");
+  EXPECT_EQ(item.at("cause"), "content");
+  EXPECT_TRUE(item.at("intended_text").is_null());
+  EXPECT_TRUE(item.at("heard_text").is_null());
+  EXPECT_EQ(item.at("scene_id"), 3);
+  EXPECT_EQ(item.at("screen_top_text").size(), 8U);
+  EXPECT_EQ(item.at("evidence"), json::parse(R"({
+      "finding_id": "3:count_mismatch:0", "scene_id": 3, "rule_id": "count_mismatch",
+      "kind": "count_mismatch", "message_key": "summary_count_vs_list",
+      "expected": {"label": "급가속", "count": 2}, "observed": {"label": "급가속", "count": 0},
+      "evidence": [{"block_id": "3:0", "text": "급가속 2회"}], "list_truncated": true,
+      "confidence": 0.45})"));
+}
+
+TEST(ReportJsonTest, IncludeOkAddsTheOkChecksInTimeOrder) {
+  const json problems = written(false).at("items");
+  ASSERT_EQ(problems.size(), 3U);
+  const json all = written(true).at("items");
+  ASSERT_EQ(all.size(), 4U);
+  const json& ok = all.at(3);
+  EXPECT_EQ(ok.at("t").at("t_ms"), 7000);
+  EXPECT_EQ(ok.at("type"), "content_sync");
+  EXPECT_EQ(ok.at("cause"), "none");
+  EXPECT_DOUBLE_EQ(ok.at("severity_score").get<double>(), 0);
+  EXPECT_TRUE(ok.at("intended_text").is_null());
+  EXPECT_EQ(ok.at("heard_text"), "좋습니다");
+  EXPECT_TRUE(ok.at("evidence").at("line").is_null());
+  EXPECT_TRUE(ok.at("evidence").at("speech").is_null());
+  EXPECT_EQ(ok.at("evidence").at("screen").at("not_comparable_reason"), "no_content_terms");
+}
+
+TEST(ReportJsonTest, SummaryCountsProblemsAndCoverage) {
+  const json out = written(true);
+  EXPECT_EQ(out.at("session_id"), "a-20261128-123600");
+  EXPECT_EQ(out.at("partial"), false);
+  EXPECT_TRUE(out.at("next_cursor").is_null());
+  const json& summary = out.at("summary");
+  EXPECT_EQ(summary.at("duration_ms"), 9000);
+  EXPECT_EQ(summary.at("checks_total"), 3);
+  EXPECT_EQ(summary.at("checks_not_comparable"), 2);
+  EXPECT_EQ(summary.at("issues_by_type"), json::parse(R"({"content_sync":1,
+      "internal_consistency":1,"speech_fidelity":1})"));
+  EXPECT_EQ(summary.at("issues_by_cause"), json::parse(R"({"content":2,"tts":1})"));
+  EXPECT_DOUBLE_EQ(summary.at("coverage").at("ocr_scene_ratio").get<double>(), 0.5);
+  EXPECT_EQ(summary.at("coverage").at("asr_gap_ms"), 0);
+}
+
+TEST(ReportJsonTest, AnalyzeRunsCarryInputAndProcessing) {
+  const json out = written(false);
+  EXPECT_EQ(out.at("input"), json::parse(R"({"video":"demo.mp4","duration_ms":9000,
+      "audio_source":"tts_file","tts_offset_ms":1200,"script":"text_only"})"));
+  EXPECT_EQ(out.at("processing"),
+            json::parse(R"({"wall_time_ms":4500,"realtime_factor":2.0,"dropped_total":0})"));
+
+  SessionDir live = session();
+  live.input.reset();
+  const json report_only = json::parse(report_json(live, report(), kThresholds, false));
+  EXPECT_FALSE(report_only.contains("input"));
+  EXPECT_FALSE(report_only.contains("processing"));
+}
+
+TEST(ReportJsonTest, EchoesEveryThresholdByItsCppName) {
+  constexpr double kTunedSync = 0.6;
+  Thresholds tuned = kThresholds;
+  tuned.sync = kTunedSync;
+  const json echoed = json::parse(report_json(session(), report(), tuned, false)).at("thresholds");
+  EXPECT_EQ(echoed.size(), 9U);
+  EXPECT_DOUBLE_EQ(echoed.at("sync").get<double>(), kTunedSync);
+  EXPECT_EQ(echoed.at("window_ms"), kThresholds.window_ms);
+  EXPECT_EQ(echoed.at("per_term_window"), kThresholds.per_term_window);
+  EXPECT_DOUBLE_EQ(echoed.at("dtw_lambda_per_s").get<double>(), kThresholds.dtw_lambda_per_s);
+}
+
+}  // namespace
+}  // namespace democue::compare
