@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
@@ -43,25 +44,35 @@ std::vector<Word> words_within(std::span<const Utterance> finals, std::int64_t t
   return out;
 }
 
+void claim(std::vector<Utterance>& finals, std::int64_t t0_ms, std::int64_t t1_ms) {
+  for (Utterance& u : finals) {
+    std::erase_if(u.words,
+                  [&](const Word& w) { return w.t_start_ms >= t0_ms && w.t_end_ms <= t1_ms; });
+  }
+}
+
 // Each line is aligned against all finals, not in order, so a sentence heard at another time
-// (E2) is still found and its cause comes from comparison 2, not from the TTS. A line under
+// (E2) is still found and its cause comes from comparison 2, not from the TTS. Words a line has
+// claimed are not offered to later lines, so a line said twice is checked twice. A line under
 // heard_line coverage is taken as unspoken: every word missing.
 std::vector<Unit> units_from_script(std::span<const std::string> script,
                                     std::span<const Utterance> finals,
                                     const Thresholds& thresholds) {
   std::vector<Unit> units;
+  std::vector<Utterance> unclaimed(finals.begin(), finals.end());
   std::int64_t previous_end = 0;
   for (std::size_t line = 0; line < script.size(); ++line) {
     const std::string& script_line = script.subspan(line).front();
-    ScriptAlignment a = align_script(script_line, finals, kComparisonThresholds);
+    ScriptAlignment a = align_script(script_line, unclaimed, kComparisonThresholds);
     Unit unit;
     if (a.coverage < thresholds.heard_line || !a.actual_start_ms || !a.actual_end_ms) {
       a = align_script(script_line, {}, kComparisonThresholds);
       unit.t_ms = previous_end;
     } else {
-      unit.words = words_within(finals, *a.actual_start_ms, *a.actual_end_ms);
+      unit.words = words_within(unclaimed, *a.actual_start_ms, *a.actual_end_ms);
       unit.t_ms = *a.actual_start_ms;
       previous_end = *a.actual_end_ms;
+      claim(unclaimed, *a.actual_start_ms, *a.actual_end_ms);
     }
     const bool ok = a.coverage >= thresholds.coverage && a.substituted == 0;
     unit.speech =
@@ -210,10 +221,20 @@ Report analyze(const Snapshot& snapshot, std::span<const std::string> script,
     check.cause = classify(check.speech, check.screen, thresholds);
     report.checks.push_back(std::move(check));
   }
-  const auto offsets = dtw_offsets(aligned, table, screens, thresholds);
-  for (std::size_t a = 0; a < offsets.size(); ++a) {
-    report.checks.at(aligned_check.at(a)).dtw_offset_ms = offsets.at(a);
+  // Script lines may have been heard out of order; the scene alignment runs in heard order.
+  std::vector<std::size_t> order(aligned.size());
+  std::iota(order.begin(), order.end(), 0);
+  std::ranges::stable_sort(order, {}, [&](std::size_t a) { return aligned.at(a).t0_ms; });
+  std::vector<AlignedUnit> heard_order;
+  heard_order.reserve(order.size());
+  for (const std::size_t a : order) {
+    heard_order.push_back(aligned.at(a));
   }
+  const auto offsets = dtw_offsets(heard_order, table, screens, thresholds);
+  for (std::size_t k = 0; k < offsets.size(); ++k) {
+    report.checks.at(aligned_check.at(order.at(k))).dtw_offset_ms = offsets.at(k);
+  }
+  std::ranges::stable_sort(report.checks, {}, &NarrationCheck::t_ms);
   for (const ScreenText& screen : screens.ready) {
     std::ranges::move(check_consistency(screen, thresholds), std::back_inserter(report.findings));
   }

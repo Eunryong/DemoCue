@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -176,6 +177,36 @@ TEST(AnalyzeTest, SceneAlignmentReportsHowFarASentenceIsFromItsScreen) {
   ASSERT_EQ(report.checks.size(), 2U);
   EXPECT_FALSE(report.checks.at(0).dtw_offset_ms.has_value());
   EXPECT_EQ(report.checks.at(1).dtw_offset_ms, std::optional<std::int64_t>(-3600));
+}
+
+// The same sentence said twice is checked twice; the second time it plays over the wrong screen.
+TEST(AnalyzeTest, ALineSaidTwiceIsCheckedAtEachTime) {
+  const std::vector<std::string> script{
+      "급가속 알림이 떠요",
+      "쉼터를 추천해 드려요",
+      "급가속 알림이 떠요",
+  };
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 6000, {"급가속 알림"}),
+              ready(1, 6000, 12000, {"쉼터 추천"}),
+              ready(2, 12000, 18000, {"설정 화면 밝기"}),
+          },
+      .finals =
+          {
+              final_at(500, "급가속 알림이 떠요"),
+              final_at(6500, "쉼터를 추천해 드려요"),
+              final_at(13000, "급가속 알림이 떠요"),
+          },
+  };
+  const Report report = analyze(snapshot, script, kThresholds);
+  ASSERT_EQ(report.checks.size(), 3U);
+  const auto third = std::ranges::find_if(
+      report.checks, [](const NarrationCheck& c) { return c.speech->line == 2; });
+  ASSERT_NE(third, report.checks.end());
+  EXPECT_EQ(third->t_ms, 13000);
+  EXPECT_NE(third->cause, Cause::kNone);
 }
 
 TEST(AnalyzeTest, UnspokenLineIsAllMissing) {
