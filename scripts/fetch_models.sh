@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads the OCR models listed in scripts/models.txt into models/ and verifies each sha256.
+# Downloads the OCR and ASR models listed in scripts/models.txt into models/ and verifies each sha256.
 # A file already present with the right hash is not downloaded again.
 set -euo pipefail
 
