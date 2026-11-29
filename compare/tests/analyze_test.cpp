@@ -260,6 +260,36 @@ TEST(AnalyzeTest, UnstableSceneMeansTheUnitCannotBeChecked) {
   EXPECT_EQ(report.checks.at(0).cause, Cause::kUnknown);
 }
 
+// Scene 1 was never read: the narration may describe it, so a failed match is unchecked, not
+// content (design.md 7.6 "판정 근거 부족").
+TEST(AnalyzeTest, FailedMatchBesideAnUnreadSceneCannotBeChecked) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 5000, {"정차 중", "가는 길"}),
+              {.scene_id = 1, .t_start_ms = 5000, .t_end_ms = 10000, .ocr = NoOcr::kDropped},
+          },
+      .finals = {final_at(5200, kArrival)},
+  };
+  const Report report = analyze(snapshot, {}, kThresholds);
+  EXPECT_EQ(std::get<NotComparable>(report.checks.at(0).screen), NotComparable::kNoOcr);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kUnknown);
+}
+
+TEST(AnalyzeTest, MatchBesideAnUnreadSceneStillPasses) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 5000, {"오늘의 운전", "급가속 2회"}),
+              {.scene_id = 1, .t_start_ms = 5000, .t_end_ms = 10000, .ocr = NoOcr::kDropped},
+          },
+      .finals = {final_at(4000, "급가속이 두 번 감지됐어요")},
+  };
+  const Report report = analyze(snapshot, {}, kThresholds);
+  EXPECT_TRUE(sync_of(report.checks.at(0)).ok);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
+}
+
 TEST(AnalyzeTest, ScreenWithoutTextIsNotComparable) {
   const Snapshot snapshot{
       .scenes = {ready(0, 0, 8000, {"Q", "+"})},

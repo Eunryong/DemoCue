@@ -106,6 +106,16 @@ Scored score_at(const UnitTerms& unit, std::int64_t shift_ms, const MatchTable& 
   return out;
 }
 
+// A scene that was never OCRed (dropped, or never stable: scrolling, animation) is unchecked, not
+// empty.
+bool unread_in_window(const Screens& screens, std::int64_t t0_ms, std::int64_t t1_ms,
+                      const Thresholds& thresholds) {
+  return std::ranges::any_of(screens.scenes, [&](const Scene& s) {
+    return std::holds_alternative<NoOcr>(s.ocr) &&
+           overlaps(s, t0_ms - thresholds.window_ms, t1_ms + thresholds.window_ms);
+  });
+}
+
 std::optional<NotComparable> not_comparable(const UnitTerms& unit, std::int64_t t0_ms,
                                             std::int64_t t1_ms, const Screens& screens,
                                             const Thresholds& thresholds) {
@@ -117,13 +127,9 @@ std::optional<NotComparable> not_comparable(const UnitTerms& unit, std::int64_t 
       return std::nullopt;
     }
   }
-  // A scene that was never OCRed (dropped, or never stable: scrolling, animation) is unchecked,
-  // not empty: "no screen text" needs every scene in the window read.
-  const bool unread = std::ranges::any_of(screens.scenes, [&](const Scene& s) {
-    return std::holds_alternative<NoOcr>(s.ocr) &&
-           overlaps(s, t0_ms - thresholds.window_ms, t1_ms + thresholds.window_ms);
-  });
-  return unread ? NotComparable::kNoOcr : NotComparable::kNoScreenText;
+  // "No screen text" needs every scene in the window read.
+  return unread_in_window(screens, t0_ms, t1_ms, thresholds) ? NotComparable::kNoOcr
+                                                             : NotComparable::kNoScreenText;
 }
 
 // The scene holding the most matched weight, else the scene playing at t0.
@@ -245,6 +251,11 @@ ContentSync score_unit(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t
     return *reason;
   }
   const Scored scored = score_at(unit, 0, table, screens, thresholds);
+  // The unread scene may show what was said: a failed match there is neither content nor timing
+  // (design.md 7.6 "판정 근거 부족" -> unknown). A match on the read scenes still passes.
+  if (scored.score < thresholds.sync && unread_in_window(screens, t0_ms, t1_ms, thresholds)) {
+    return NotComparable::kNoOcr;
+  }
   SyncScore out{
       .score = scored.score,
       .ok = scored.score >= thresholds.sync,
