@@ -103,9 +103,8 @@ char32_t fold(char32_t c) {
 bool is_lead_jamo(char32_t c) { return c >= kLeadFirst && c < kLeadFirst + kLeadCount; }
 bool is_vowel_jamo(char32_t c) { return c >= kVowelFirst && c < kVowelFirst + kVowelCount; }
 bool is_tail_jamo(char32_t c) { return c > kTailBase && c < kTailBase + kTailCount; }
-bool is_kept(char32_t c) {
-  return is_syllable(c) || (c >= U'a' && c <= U'z') || (c >= U'0' && c <= U'9');
-}
+bool is_digit(char32_t c) { return c >= U'0' && c <= U'9'; }
+bool is_kept(char32_t c) { return is_syllable(c) || (c >= U'a' && c <= U'z') || is_digit(c); }
 
 // Composes conjoining jamo into the preceding char where NFC would; returns false if c is not one.
 bool compose_into(std::u32string& out, char32_t c) {
@@ -128,7 +127,7 @@ bool compose_into(std::u32string& out, char32_t c) {
   return false;
 }
 
-// '%' becomes a word so "78%" meets "칠십팔 퍼센트".
+// '%' becomes a word so "78%" meets "칠십팔 퍼센트". A decimal point stays: "2.5초" is not "25초".
 std::u32string clean_word(std::string_view word) {
   std::u32string out;
   while (!word.empty()) {
@@ -143,11 +142,17 @@ std::u32string clean_word(std::string_view word) {
     }
     if (c == U'%') {
       out += kPercentWord;
-    } else if (is_kept(c) || is_lead_jamo(c)) {
+    } else if (is_kept(c) || is_lead_jamo(c) ||
+               (c == U'.' && !out.empty() && is_digit(out.back()))) {
       out += c;
     }
   }
   std::erase_if(out, is_lead_jamo);
+  for (std::size_t k = out.size(); k-- > 0;) {
+    if (out.at(k) == U'.' && (k + 1 == out.size() || !is_digit(out.at(k + 1)))) {
+      out.erase(k, 1);
+    }
+  }
   return out;
 }
 

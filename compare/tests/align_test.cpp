@@ -221,6 +221,8 @@ TEST(AlignScriptTest, DifferentNumberValuesAreSubstituted) {
             (std::vector<std::string>{label("substituted", "2회", "3번")}));
   EXPECT_EQ(differences(align("남은 거리는 12킬로미터예요", "남은 거리는 21km예요")),
             (std::vector<std::string>{label("substituted", "12킬로미터예요", "21km예요")}));
+  EXPECT_EQ(differences(align("2.5초 뒤에 출발해요", "25초 뒤에 출발해요")),
+            (std::vector<std::string>{label("substituted", "2.5초", "25초")}));
 }
 
 TEST(AlignScriptTest, AsrSpellingSlipsMatchAtTWordButNotWhenStrict) {

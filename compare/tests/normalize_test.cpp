@@ -36,6 +36,11 @@ TEST(NormalizeTest, DropsInvalidUtf8WithoutThrowing) {
 
 TEST(NormalizeTest, RemovesDigitGroupingCommas) { EXPECT_EQ(normalize_text("3,000원"), "3000원"); }
 
+TEST(NormalizeTest, KeepsADecimalPointBetweenDigits) {
+  EXPECT_EQ(normalize_text("2.5초"), "2.5초");
+  EXPECT_EQ(normalize_text("25초."), "25초");
+}
+
 TEST(NormalizeTest, MapsEveryCharToItsSourceWord) {
   const std::vector<std::string> words{"안녕,", "...", "세상"};
   const NormText norm = normalize(words);
