@@ -49,6 +49,13 @@ constexpr auto kPredicateLookalikes = std::to_array<std::u32string_view>({
     U"문서",
     U"광고",
     U"최고",
+    U"보고서",
+    U"창고",
+    U"재고",
+    U"무게",
+    U"필요",
+    U"중요",
+    U"주요",
 });
 
 // Adverbs, determiners and bound nouns that carry no screen content.
@@ -57,6 +64,24 @@ constexpr auto kStopwords = std::to_array<std::u32string_view>({
     U"다시",   U"이제", U"직접", U"따로", U"같은", U"다른", U"모든", U"그리고", U"하지만",
     U"그래서", U"또는", U"정말", U"아주", U"매우", U"조금", U"한눈", U"대로",   U"수",
     U"것",     U"때",   U"중",   U"후",   U"전",   U"등",   U"이번",
+});
+
+// Counters as normalize() writes them after a number (numbers.cpp kCounters, plus counts that
+// table leaves as they are).
+constexpr auto kCounters = std::to_array<std::u32string_view>({
+    U"회",
+    U"시간",
+    U"시",
+    U"분",
+    U"초",
+    U"원",
+    U"개",
+    U"명",
+    U"건",
+    U"곳",
+    U"점",
+    U"퍼센트",
+    U"킬로미터",
 });
 
 constexpr std::size_t kMinTermChars = 2;
@@ -71,6 +96,10 @@ bool contains(std::span<const std::u32string_view> table, std::u32string_view wo
 
 bool has_digit(std::u32string_view word) {
   return std::ranges::any_of(word, [](char32_t c) { return c >= U'0' && c <= U'9'; });
+}
+
+bool starts_with_counter(std::u32string_view word) {
+  return std::ranges::any_of(kCounters, [&](std::u32string_view c) { return word.starts_with(c); });
 }
 
 bool is_number(std::u32string_view word) {
@@ -101,7 +130,14 @@ std::u32string term_of(std::u32string word) {
   if (has_digit(word)) {
     return strip_particle(std::move(word));
   }
-  if (ends_with_any(word, kPredicateEndings) && !contains(kPredicateLookalikes, word)) {
+  // A particle of two or more syllables goes first: "에서", "보다", "에게" end like the
+  // predicates "-서", "-다", "-게", so "지도에서" would otherwise be dropped as a verb.
+  const auto* long_particle = std::ranges::find_if(kParticles, [&](std::u32string_view p) {
+    return p.size() > 1 && word.size() >= p.size() + kMinTermChars && word.ends_with(p);
+  });
+  if (long_particle != kParticles.end()) {
+    word.resize(word.size() - long_particle->size());
+  } else if (ends_with_any(word, kPredicateEndings) && !contains(kPredicateLookalikes, word)) {
     return {};
   }
   word = strip_particle(std::move(word));
@@ -128,8 +164,7 @@ std::vector<Term> content_terms(std::span<const Word> heard) {
   for (std::size_t i = 0; i < words.size(); ++i) {
     const std::size_t first = i;
     // A numeral and its counter spoken as two words ("두 번" -> "2", "회") form one term.
-    if (is_number(words.at(i)) && i + 1 < words.size() && !words.at(i + 1).empty() &&
-        !has_digit(words.at(i + 1))) {
+    if (is_number(words.at(i)) && i + 1 < words.size() && starts_with_counter(words.at(i + 1))) {
       words.at(i) += words.at(i + 1);
       ++i;
     }

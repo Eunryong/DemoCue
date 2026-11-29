@@ -50,6 +50,19 @@ TEST(TermsTest, NumbersStayTermsInTheirUnifiedForm) {
   EXPECT_EQ(terms("급가속이 두 번 감지됐어요."), (std::vector<std::string>{"급가속", "2회"}));
 }
 
+// Particles that end like a predicate ending ("에서" like "-서", "보다" like "-다") are stripped,
+// not taken for a verb; nouns that end like a predicate stay.
+TEST(TermsTest, NounsWithPredicateLikeEndingsStay) {
+  EXPECT_EQ(terms("지도에서 목록에서 확인해요"), (std::vector<std::string>{"지도", "목록"}));
+  EXPECT_EQ(terms("어제보다 회원에게 보고서 필요"),
+            (std::vector<std::string>{"어제", "회원", "보고서", "필요"}));
+}
+
+TEST(TermsTest, ANumberJoinsOnlyACounterAfterIt) {
+  EXPECT_EQ(terms("모두 3 건이 남았어요"), (std::vector<std::string>{"모두", "3건"}));
+  EXPECT_EQ(terms("3 있어요"), (std::vector<std::string>{"3"}));
+}
+
 TEST(TermsTest, TermsKeepTheTimeTheyWereHeard) {
   const std::vector<Term> t = content_terms(words("지금 속도를 보세요"));
   ASSERT_EQ(t.size(), 1U);
