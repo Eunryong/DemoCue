@@ -6,6 +6,7 @@ add_executable(democue_compare_tests
   numbers_test.cpp
   align_test.cpp
   screen_test.cpp
+  screen_view_test.cpp
   terms_test.cpp
   sync_test.cpp
   analyze_test.cpp

@@ -15,9 +15,9 @@
 
 #include "democue/compare/align.h"
 #include "democue/compare/report.h"
+#include "democue/compare/screen_view.h"
 #include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
-#include "screen.h"
 #include "thresholds_json.h"  // IWYU pragma: keep (Thresholds to_json)
 
 namespace democue::compare {
@@ -148,21 +148,16 @@ json screen_json(const ContentSync& screen) {
   };
 }
 
-// UI block texts of the scene in detection order, subtitles left out by compare's own rule.
-json screen_top_text(const Snapshot& snapshot, std::optional<std::int64_t> scene_id) {
-  json texts = json::array();
+json screen_top_text(const Snapshot& snapshot, std::optional<std::int64_t> scene_id,
+                     const Thresholds& thresholds) {
   if (!scene_id) {
-    return texts;
+    return json::array();
   }
   const auto scene = std::ranges::find(snapshot.scenes, *scene_id, &Scene::scene_id);
   assert(scene != snapshot.scenes.end());  // the report was computed from this snapshot
-  if (const auto* ocr = std::get_if<OcrResult>(&scene->ocr)) {
-    for (const TextBlock& block :
-         read_screen(scene->scene_id, *ocr).ui | std::views::take(kScreenTopTexts)) {
-      texts.push_back(block.text);
-    }
-  }
-  return texts;
+  const auto* ocr = std::get_if<OcrResult>(&scene->ocr);
+  return ocr != nullptr ? json(top_text(view_screen(*scene_id, *ocr, thresholds), kScreenTopTexts))
+                        : json::array();
 }
 
 json line_json(const NarrationCheck& check) {
@@ -170,7 +165,8 @@ json line_json(const NarrationCheck& check) {
   return line != nullptr ? json(line->index) : json(nullptr);
 }
 
-json check_item(const SessionDir& session, const NarrationCheck& check, const ReportItem& item) {
+json check_item(const SessionDir& session, const NarrationCheck& check, const ReportItem& item,
+                const Thresholds& thresholds) {
   const auto* sync = std::get_if<SyncScore>(&check.screen);
   const std::optional<std::int64_t> scene_id = sync != nullptr ? sync->scene_id : std::nullopt;
   const json speech = check.speech ? speech_json(*check.speech) : json(nullptr);
@@ -182,7 +178,7 @@ json check_item(const SessionDir& session, const NarrationCheck& check, const Re
       {"intended_text", check.speech ? json(check.speech->intended) : json(nullptr)},
       {"heard_text", check.heard ? json(check.heard->text) : json(nullptr)},
       {"scene_id", or_null(scene_id)},
-      {"screen_top_text", screen_top_text(session.snapshot, scene_id)},
+      {"screen_top_text", screen_top_text(session.snapshot, scene_id, thresholds)},
       {"dtw_offset_ms", or_null(check.dtw_offset_ms)},
       {"code_evidence", json::array()},
       {
@@ -247,7 +243,8 @@ json finding_json(const Report& report, std::size_t index) {
   };
 }
 
-json finding_item(const SessionDir& session, const Report& report, const ReportItem& item) {
+json finding_item(const SessionDir& session, const Report& report, const ReportItem& item,
+                  const Thresholds& thresholds) {
   const std::int64_t scene_id = report.findings.at(item.index).scene_id;
   return {
       {"t", {{"t_ms", item.t_ms}, {"wall", nullptr}}},
@@ -257,7 +254,7 @@ json finding_item(const SessionDir& session, const Report& report, const ReportI
       {"intended_text", nullptr},
       {"heard_text", nullptr},
       {"scene_id", scene_id},
-      {"screen_top_text", screen_top_text(session.snapshot, scene_id)},
+      {"screen_top_text", screen_top_text(session.snapshot, scene_id, thresholds)},
       {"dtw_offset_ms", nullptr},
       {"code_evidence", json::array()},
       {"evidence", finding_json(report, item.index)},
@@ -350,8 +347,8 @@ std::string report_json(const SessionDir& session, const Report& report,
   json items = json::array();
   for (const ReportItem& item : listed_items(report, include_ok)) {
     items.push_back(item.type == ItemType::kInternalConsistency
-                        ? finding_item(session, report, item)
-                        : check_item(session, report.checks.at(item.index), item));
+                        ? finding_item(session, report, item, thresholds)
+                        : check_item(session, report.checks.at(item.index), item, thresholds));
   }
   out.update(json{
       {"summary", summary_json(session, report)},

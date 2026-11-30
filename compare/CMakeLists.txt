@@ -10,7 +10,8 @@ add_library(democue_compare STATIC
   src/analyze.cpp
   src/status.cpp
   src/lists.cpp
-  src/consistency.cpp)
+  src/consistency.cpp
+  src/screen_view.cpp)
 target_include_directories(democue_compare PUBLIC include)
 target_link_libraries(democue_compare PUBLIC democue_speech)
 target_compile_options(democue_compare PRIVATE ${DEMOCUE_WARNINGS})
