@@ -72,13 +72,22 @@ std::variant<std::string, LineFailure> read_line(int fd, Deadline deadline) {
 }
 
 std::optional<LineFailure> write_line(int fd, std::string_view line, Deadline deadline) {
-  // macOS has no MSG_NOSIGNAL; the socket option is how a send to a gone peer avoids SIGPIPE.
-  // It also ignores MSG_DONTWAIT on Unix sockets, so the fd itself is made non-blocking: a large
-  // line must not block in send past the deadline once the peer stops reading.
+  // A send to a gone peer must not raise SIGPIPE: macOS has no MSG_NOSIGNAL and needs the socket
+  // option, Linux has the send flag. macOS also ignores MSG_DONTWAIT on Unix sockets, so the fd
+  // itself is made non-blocking: a large line must not block in send past the deadline once the
+  // peer stops reading.
+#ifdef SO_NOSIGPIPE
   const int on = 1;
+  if (::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on) != 0) {
+    return LineFailure::kClosed;
+  }
+  constexpr int kSendFlags = 0;
+#else
+  constexpr int kSendFlags = MSG_NOSIGNAL;
+#endif
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): fcntl(2) is variadic
   const int flags = ::fcntl(fd, F_GETFL);
-  if (::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on) != 0 || flags < 0 ||
+  if (flags < 0 ||
       ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {  // NOLINT: vararg, POSIX signed flags
     return LineFailure::kClosed;
   }
@@ -89,7 +98,7 @@ std::optional<LineFailure> write_line(int fd, std::string_view line, Deadline de
     if (!ready(fd, POLLOUT, deadline)) {
       return LineFailure::kTimedOut;
     }
-    const auto n = ::send(fd, rest.data(), rest.size(), 0);
+    const auto n = ::send(fd, rest.data(), rest.size(), kSendFlags);
     if (n < 0 && (errno == EINTR || errno == EAGAIN)) {
       continue;
     }

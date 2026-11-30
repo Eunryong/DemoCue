@@ -44,7 +44,8 @@ bool on(const Values& values, sv name) { return values.contains(name); }
 
 ReportQuery report_query(const Values& values) {
   std::vector<ItemType> types;
-  for (const Choice c : maybe<std::vector<Choice>>(values, "types").value_or({})) {
+  for (const Choice c :
+       maybe<std::vector<Choice>>(values, "types").value_or(std::vector<Choice>{})) {
     types.push_back(static_cast<ItemType>(c.index));
   }
   return {
