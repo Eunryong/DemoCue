@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
-#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -12,239 +11,19 @@
 #include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
-#include "democue/compare/wire.h"
-#include "democue/protocol/envelope.h"
-#include "democue/protocol/errors.h"
-#include "democue/protocol/request.h"
 #include "democue/protocol/time.h"
 #include "democue/speech.h"
-#include "democue_test/schema.h"
+#include "report_fixture.h"
 
 namespace democue::compare {
 namespace {
 
 using nlohmann::json;
-
-constexpr int kWidth = 1280;
-constexpr int kHeight = 720;
-
-// A UI block at the left edge, far from the subtitle band.
-ScreenBlock ui(const std::string& text, int y) {
-  constexpr Box kLeftColumn{.x = 20, .y = 0, .w = 200, .h = 30};
-  Box box = kLeftColumn;
-  box.y = y;
-  return {.text = text, .confidence = 1, .box = box};
-}
-
-// Scene 3 shows ten blocks: a bottom-centred subtitle and nine UI texts. Scene 4 lost its OCR.
-SessionDir session() {
-  const OcrResult ocr{
-      .image_w = kWidth,
-      .image_h = kHeight,
-      .blocks =
-          {
-              ui("도착 5분", 10),
-              {
-                  .text = "자막 한 줄",
-                  .confidence = 1,
-                  .box = {.x = 440, .y = 650, .w = 400, .h = 40},
-              },
-              ui("ui 2", 50),
-              ui("ui 3", 90),
-              ui("ui 4", 130),
-              ui("ui 5", 170),
-              ui("ui 6", 210),
-              ui("ui 7", 250),
-              ui("ui 8", 290),
-              ui("ui 9", 330),
-          },
-  };
-  const SessionDir s{
-      .session_id = "a-20261128-123600",
-      .snapshot =
-          {
-              .scenes =
-                  {
-                      {.scene_id = 3, .t_start_ms = 1000, .t_end_ms = 5000, .ocr = ocr},
-                      {.scene_id = 4, .t_start_ms = 5000, .t_end_ms = 9000, .ocr = NoOcr::kDropped},
-                  },
-              .finals = {},
-          },
-      .intents = {},
-      .script = {"도착까지 5분 남았습니다", "배터리는 80%입니다"},
-      .input = AnalyzeInput{.video = "demo.mp4", .tts_audio = true, .tts_offset_ms = 1200},
-      .wall = std::nullopt,
-      .summary = SessionSummary{.wall_time_ms = 4500, .dropped_total = 0, .asr_gap_ms = 0},
-      .media_end_ms = 9000,
-      .ocr_skipped_scenes = 0,
-  };
-  return s;
-}
-
-// Check 0: heard as written but the screen lacks a term (cause content). Check 1: a substituted and
-// an inserted word (cause tts). Check 2: nothing to compare (ok). One count mismatch in scene 3.
-Report report() {
-  const ScriptAlignment heard_as_written{
-      .diffs = {{.kind = DiffKind::kMatch, .intended = "도착까지", .heard = "도착까지"}},
-      .matched = 1,
-      .substituted = 0,
-      .missing = 0,
-      .inserted = 0,
-      .wer = 0,
-      .coverage = 1,
-      .actual_start_ms = std::nullopt,
-      .actual_end_ms = std::nullopt,
-  };
-  const ScriptAlignment misheard{
-      .diffs =
-          {
-              {.kind = DiffKind::kMatch, .intended = "배터리는", .heard = "배터리는", .t_ms = 5200},
-              {
-                  .kind = DiffKind::kSubstituted,
-                  .intended = "80%입니다",
-                  .heard = "팔십입니다",
-                  .t_ms = 5600,
-                  .similarity = 0.4F,
-              },
-              {.kind = DiffKind::kInserted, .intended = "", .heard = "음", .t_ms = 5900},
-          },
-      .matched = 1,
-      .substituted = 1,
-      .missing = 0,
-      .inserted = 1,
-      .wer = 1,
-      .coverage = 0.5,
-      .actual_start_ms = std::nullopt,
-      .actual_end_ms = std::nullopt,
-  };
-  const SyncScore off_screen{
-      .score = 0.25,
-      .ok = false,
-      .scene_id = 3,
-      .terms =
-          {
-              {
-                  .term = "도착",
-                  .t_ms = 1600,
-                  .match =
-                      MatchedBlock{
-                          .scene_id = 3,
-                          .block = 0,
-                          .ocr_text = "도착 5분",
-                          .similarity = 0.95,
-                      },
-              },
-              {.term = "남았", .t_ms = 2400, .match = std::nullopt},
-          },
-      .shift = ShiftProbe{.best_shift_ms = -3000, .score_at_best = 0.9},
-  };
-  const Report r{
-      .checks =
-          {
-              {
-                  .t_ms = 1500,
-                  .speech =
-                      SpeechCheck{
-                          .unit = ScriptLine{.index = 0},
-                          .intended = "도착까지 5분 남았습니다",
-                          .alignment = heard_as_written,
-                          .ok = true,
-                      },
-                  .heard =
-                      Heard{
-                          .text = "도착까지 5분 남았습니다",
-                          .t_start_ms = 1500,
-                          .t_end_ms = 3000,
-                      },
-                  .screen = off_screen,
-                  .dtw_offset_ms = 3200,
-                  .cause = Cause::kContent,
-              },
-              {
-                  .t_ms = 5200,
-                  .speech =
-                      SpeechCheck{
-                          .unit = ScriptLine{.index = 1},
-                          .intended = "배터리는 80%입니다",
-                          .alignment = misheard,
-                          .ok = false,
-                      },
-                  .heard =
-                      Heard{.text = "배터리는 팔십입니다 음", .t_start_ms = 5200, .t_end_ms = 6000},
-                  .screen = NotComparable::kNoOcr,
-                  .dtw_offset_ms = std::nullopt,
-                  .cause = Cause::kTts,
-              },
-              {
-                  .t_ms = 7000,
-                  .speech = std::nullopt,
-                  .heard = Heard{.text = "좋습니다", .t_start_ms = 7000, .t_end_ms = 7600},
-                  .screen = NotComparable::kNoContentTerms,
-                  .dtw_offset_ms = std::nullopt,
-                  .cause = Cause::kNone,
-              },
-          },
-      .findings =
-          {
-              {
-                  .scene_id = 3,
-                  .what =
-                      CountMismatch{
-                          .label = "급가속",
-                          .summary_count = 2,
-                          .list_items = 0,
-                          .list_truncated = true,
-                      },
-                  .evidence = {{.block = 0, .text = "급가속 2회"}},
-                  .confidence = 0.45,
-              },
-          },
-      .items =
-          {
-              {
-                  .t_ms = 1000,
-                  .type = ItemType::kInternalConsistency,
-                  .cause = Cause::kContent,
-                  .severity = 1,
-                  .index = 0,
-              },
-              {
-                  .t_ms = 1500,
-                  .type = ItemType::kContentSync,
-                  .cause = Cause::kContent,
-                  .severity = 0.75,
-                  .index = 0,
-              },
-              {
-                  .t_ms = 5200,
-                  .type = ItemType::kSpeechFidelity,
-                  .cause = Cause::kTts,
-                  .severity = 0.5,
-                  .index = 1,
-              },
-          },
-  };
-  return r;
-}
-
-proto::ReportArgs every_item(bool include_ok) {
-  constexpr std::int64_t kMaxLimit = 1000;  // design.md 8.8 --limit
-  return {
-      .query = {.types = {}, .min_severity = 0, .include_ok = include_ok, .limit = kMaxLimit},
-      .cursor = std::nullopt,
-  };
-}
-
-// report_reply's data, as plain JSON for comparisons.
-json data(const SessionDir& s, const Report& r, const proto::ReportArgs& args,
-          const Thresholds& thresholds = kThresholds) {
-  const proto::Reply reply = report_reply(s, r, thresholds, args);
-  return json::parse(std::get<nlohmann::ordered_json>(reply).dump());
-}
-
-json data(const SessionDir& s, const Report& r) { return data(s, r, every_item(false)); }
-
-json written(bool include_ok) { return data(session(), report(), every_item(include_ok)); }
+using report_fixture::data;
+using report_fixture::every_item;
+using report_fixture::report;
+using report_fixture::session;
+using report_fixture::written;
 
 TEST(ReportJsonTest, ContentSyncItemCarriesTermsShiftProbeAndUiTextOnly) {
   const json item = written(false).at("items").at(1);
@@ -382,76 +161,6 @@ TEST(ReportJsonTest, AnalyzeRunsCarryInputAndProcessing) {
   EXPECT_FALSE(report_only.contains("processing"));
 }
 
-// Scene 4 lost its OCR: the report says that stretch was not checked (6.8).
-TEST(ReportJsonTest, DroppedOcrSceneIsAPipelineGap) {
-  const json item = written(false).at("items").at(2);
-  EXPECT_EQ(item.at("t").at("t_ms"), 5000);
-  EXPECT_EQ(item.at("type"), "pipeline_gap");
-  EXPECT_EQ(item.at("cause"), "unknown");
-  EXPECT_DOUBLE_EQ(item.at("severity_score").get<double>(), 1);
-  EXPECT_EQ(item.at("scene_id"), 4);
-  EXPECT_EQ(item.at("screen_top_text"), json::array());
-  EXPECT_EQ(item.at("evidence"), json::parse(R"({"gap":"ocr_dropped","scene_id":4,
-      "t_start_ms":5000,"t_end_ms":9000})"));
-}
-
-json filtered(const std::vector<proto::ItemType>& types, double min_severity, bool include_ok) {
-  proto::ReportArgs args = every_item(include_ok);
-  args.query.types = types;
-  args.query.min_severity = min_severity;
-  return data(session(), report(), args);
-}
-
-std::vector<std::string> types_of(const json& out) {
-  std::vector<std::string> types;
-  for (const json& item : out.at("items")) {
-    types.push_back(item.at("type"));
-  }
-  return types;
-}
-
-TEST(ReportJsonTest, FiltersByTypeAndSeverityButSummarizesEverything) {
-  constexpr double kSevere = 0.6;
-  const json speech = filtered({proto::ItemType::kSpeechFidelity}, 0, false);
-  EXPECT_EQ(types_of(speech), std::vector<std::string>{"speech_fidelity"});
-  EXPECT_EQ(speech.at("summary"), written(false).at("summary"));
-  // Severities: finding 1, content 0.75, gap 1, speech 0.5.
-  EXPECT_EQ(types_of(filtered({}, kSevere, false)),
-            (std::vector<std::string>{"internal_consistency", "content_sync", "pipeline_gap"}));
-  EXPECT_EQ(
-      types_of(filtered({proto::ItemType::kPipelineGap, proto::ItemType::kContentSync}, 0, true)),
-      (std::vector<std::string>{"content_sync", "pipeline_gap", "content_sync"}));
-}
-
-TEST(ReportJsonTest, PagesWithTheCursorUntilTheEnd) {
-  proto::ReportArgs args = every_item(true);
-  args.query.limit = 2;
-  const json first = data(session(), report(), args);
-  EXPECT_EQ(types_of(first), (std::vector<std::string>{"internal_consistency", "content_sync"}));
-  EXPECT_EQ(first.at("next_cursor"), "o:2");
-  args.cursor = first.at("next_cursor").get<std::string>();
-  const json second = data(session(), report(), args);
-  EXPECT_EQ(types_of(second), (std::vector<std::string>{"pipeline_gap", "speech_fidelity"}));
-  args.cursor = second.at("next_cursor").get<std::string>();
-  const json last = data(session(), report(), args);
-  EXPECT_EQ(types_of(last), std::vector<std::string>{"content_sync"});
-  EXPECT_TRUE(last.at("next_cursor").is_null());
-  args.cursor = "o:9";
-  EXPECT_EQ(data(session(), report(), args).at("items"), json::array());
-}
-
-TEST(ReportJsonTest, CursorNoReportGaveIsAnArgumentError) {
-  for (const char* cursor : {"x", "o:", "o:-1", "o:2x", "2"}) {
-    proto::ReportArgs args = every_item(false);
-    args.cursor = cursor;
-    const proto::Reply reply = report_reply(session(), report(), kThresholds, args);
-    ASSERT_TRUE(std::holds_alternative<proto::Error>(reply)) << cursor;
-    const auto& error = std::get<proto::Error>(reply);
-    EXPECT_EQ(error.code, proto::ErrorCode::kInvalidArgument) << cursor;
-    EXPECT_EQ(error.details.at("flag"), "--cursor");
-  }
-}
-
 // session.json gives the session's wall clock; at speed 2 a media ms is half a wall ms.
 TEST(ReportJsonTest, ItemTimesCarryWallTimeFromTheSessionClock) {
   constexpr std::int64_t kHeardMs = 1500;
@@ -488,21 +197,6 @@ TEST(ReportJsonTest, IntentEvidenceCarriesDelayAndOverlap) {
   const json& speech = items.at(3).at("evidence").at("speech");
   EXPECT_EQ(speech.at("delay_ms"), 350);
   EXPECT_EQ(speech.at("overlap"), json::parse(R"({"with_utterance_id":4,"overlap_ms":120})"));
-}
-
-// While the session runs there is no summary.json: the report is partial and leaves out what only
-// the summary knows.
-TEST(ReportJsonTest, LiveSessionIsPartialWithoutProcessingOrAsrGap) {
-  constexpr std::uint64_t kSkipped = 2;
-  SessionDir live = session();
-  live.summary.reset();
-  live.ocr_skipped_scenes = kSkipped;
-  const json out = data(live, report());
-  EXPECT_EQ(out.at("partial"), true);
-  EXPECT_FALSE(out.contains("processing"));
-  EXPECT_FALSE(out.contains("input"));
-  EXPECT_TRUE(out.at("summary").at("coverage").at("asr_gap_ms").is_null());
-  EXPECT_EQ(out.at("summary").at("coverage").at("ocr_skipped_scenes"), kSkipped);
 }
 
 TEST(ReportJsonTest, EchoesEveryThresholdByItsCppName) {
@@ -546,50 +240,6 @@ TEST(ReportJsonTest, SentenceHeardBeforeTheFirstSceneNamesNoScene) {
   EXPECT_TRUE(items.at(0).at("scene_id").is_null());
   EXPECT_EQ(items.at(0).at("screen_top_text"), json::array());
   EXPECT_TRUE(items.at(0).at("evidence").at("screen").at("best_scene_id").is_null());
-}
-
-// schemas/report.json is strict (every field required, no others), so a field a report can emit
-// that the schema lacks fails here. Between them these reports hold every item type, an ok check,
-// a heard sentence, an unheard line, an intent, a wall clock and a partial session.
-TEST(ReportJsonTest, EveryReportShapeMatchesTheSchema) {
-  constexpr std::int64_t kEarlyMs = -200;
-  constexpr std::int64_t kSharedMs = 80;
-  const auto schema = test::load_schema("report.json");
-  SessionDir live = session();
-  live.summary.reset();
-  live.wall = proto::WallClock{};
-  Report unheard = report();
-  unheard.checks.at(0).heard.reset();
-  SpeechCheck line = unheard.checks.at(0).speech.value_or(SpeechCheck{});
-  line.unit = IntentTiming{.intent_id = 1, .delay_ms = std::nullopt, .overlap = std::nullopt};
-  unheard.checks.at(0).speech = line;
-  unheard.checks.at(0).screen = NotComparable::kIntroHint;
-  SpeechCheck overlapping = unheard.checks.at(1).speech.value_or(SpeechCheck{});
-  overlapping.unit = IntentTiming{
-      .intent_id = 2,
-      .delay_ms = kEarlyMs,
-      .overlap = Overlap{.with_utterance_id = 0, .overlap_ms = kSharedMs},
-  };
-  unheard.checks.at(1).speech = overlapping;
-  proto::ReportArgs paged = every_item(true);
-  paged.query.limit = 1;
-  const std::vector<json> outputs{
-      written(false),
-      written(true),
-      data(live, report()),
-      data(session(), unheard),
-      data(live, unheard, paged),
-  };
-  for (const json& out : outputs) {
-    EXPECT_TRUE(test::matches_schema(schema, out));
-  }
-  std::set<std::string> types;
-  for (const json& out : outputs) {
-    for (const json& item : out.at("items")) {
-      types.insert(item.at("type").get<std::string>());
-    }
-  }
-  EXPECT_EQ(types.size(), 4U);
 }
 
 }  // namespace

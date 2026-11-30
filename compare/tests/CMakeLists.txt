@@ -13,7 +13,8 @@ add_executable(democue_compare_tests
   intent_test.cpp
   consistency_test.cpp
   session_dir_test.cpp
-  report_json_test.cpp)
+  report_json_test.cpp
+  report_reply_test.cpp)
 # The heuristics behind analyze() (subtitles, terms, lists) are tested directly through the
 # private headers; no other target can include compare/src.
 target_include_directories(democue_compare_tests PRIVATE ../src)
