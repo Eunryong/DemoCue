@@ -42,7 +42,7 @@ class Daemon {
   [[nodiscard]] bool finished() const;
 
   // Idle kIdleExit after construction, or a forgotten session: its inputs have ended and no
-  // request came for kRetention (candidate 1 Q1, provisional).
+  // request came for kRetention (daemon-cli-stage6.md, provisional).
   [[nodiscard]] bool abandoned(std::chrono::steady_clock::time_point now) const;
 
   // The process's last step: stops a session still running, completes a drain stop cut short

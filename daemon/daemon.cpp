@@ -105,7 +105,8 @@ std::string Daemon::serve_line(std::string_view line) {
   }
   const auto& request = std::get<proto::Request>(parsed);
   if (request.command == Command::kAnalyze) {
-    // Beside a live session it would compete for the models and outlive stop (candidate 1).
+    // Beside a live session it would compete for the models and outlive stop
+    // (daemon-cli-stage6.md).
     return line_of(meta_of(Command::kAnalyze, nullptr),
                    proto::Error{
                        .code = ErrorCode::kInvalidArgument,

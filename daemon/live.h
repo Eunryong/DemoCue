@@ -41,11 +41,11 @@ std::chrono::steady_clock::time_point wake_at(const Live& live, const Recheck& r
                                               std::int64_t now_ms,
                                               std::chrono::steady_clock::time_point deadline);
 
-// The one read-then-wait loop (candidate 1 Q3). Each turn copies project(state) and the version
-// under the shared lock, evaluates eval(copy, now_ms) outside it, then waits for a store change
-// until the deadline or the recheck time. Returns eval's result, or nullopt once the deadline has
-// passed or the store has closed without one. The waiter registers nowhere, so a client that has
-// gone leaves nothing to clean up.
+// The one read-then-wait loop (daemon-cli-stage6.md). Each turn copies project(state) and the
+// version under the shared lock, evaluates eval(copy, now_ms) outside it, then waits for a store
+// change until the deadline or the recheck time. Returns eval's result, or nullopt once the
+// deadline has passed or the store has closed without one. The waiter registers nowhere, so a
+// client that has gone leaves nothing to clean up.
 template <class Project, class Eval>
 auto await(const Live& live, Project project, Eval eval,
            std::chrono::steady_clock::time_point deadline) {

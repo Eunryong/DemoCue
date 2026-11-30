@@ -26,10 +26,10 @@ namespace {
 using sv = std::string_view;
 using enum Kind;
 
-// Stage 6 plays files only: live capture and loopback audio are stage 7 (synthesis.md change 9).
+// Stage 6 plays files only: live capture and loopback audio are stage 7 (daemon-cli-stage6.md).
 constexpr std::array<sv, 1> kVideoKinds{"file"};
 constexpr std::array<sv, 2> kAudioKinds{"file", "from_video"};
-constexpr std::array<sv, 1> kProfiles{"default"};  // until profiles exist (synthesis.md change 8)
+constexpr std::array<sv, 1> kProfiles{"default"};  // until profiles exist (daemon-cli-stage6.md)
 constexpr std::array<sv, 3> kHints{"auto", "screen", "none"};
 constexpr std::array<sv, 4> kMatches{"contains", "exact", "regex", "fuzzy"};
 constexpr std::array<sv, 4> kItemTypes{

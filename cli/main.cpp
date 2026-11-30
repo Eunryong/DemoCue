@@ -151,7 +151,7 @@ proto::Error engine_error(const std::string& message, const fs::path& path) {
 }
 
 // democued serve in its own session with `fds` as fds 3, 4, ... and their flags naming them, no
-// stdin or stdout, and stderr appended to democued.log (candidate 1 Q1). Its own session also
+// stdin or stdout, and stderr appended to democued.log (daemon-cli-stage6.md). Its own session also
 // lets an analysis finish and register its log dir when the CLI that asked for it is killed.
 std::optional<proto::Error> spawn_daemon(const proto::RuntimeDir& runtime,
                                          std::span<const DaemonFd> fds) {
@@ -228,7 +228,7 @@ std::variant<proto::UniqueFd, proto::Error> bind_and_spawn(const proto::RuntimeD
   return fd;
 }
 
-// start: the running daemon, or a new one on a socket this CLI binds (candidate 1 Q1). While
+// start: the running daemon, or a new one on a socket this CLI binds (daemon-cli-stage6.md). While
 // another CLI holds the lock it is spawning one, or a stopped daemon is still draining.
 std::variant<proto::UniqueFd, proto::Error> connect_or_spawn(const proto::RuntimeDir& runtime) {
   const int opened = ::open(runtime.lock.c_str(), O_RDWR | O_CREAT, kOwnerOnly);  // NOLINT: vararg
@@ -332,7 +332,7 @@ json ask_daemon(const proto::RawRequest& raw, proto::Meta meta) {
   return std::get<json>(std::move(replied));
 }
 
-// analyze (candidate 1 Q6 one_shot): a democued of its own on a socketpair, waited for without a
+// analyze (daemon-cli-stage6.md): a democued of its own on a socketpair, waited for without a
 // deadline however long the video takes (D-29 A).
 json analyze_one_shot(const proto::RawRequest& raw, const proto::Meta& meta) {
   auto runtime = proto::runtime_dir();

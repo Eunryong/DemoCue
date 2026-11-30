@@ -197,7 +197,7 @@ TEST_F(CliTest, ADaemonThatHangsUpIsUnreachable) {
   EXPECT_EQ(details_pid(r), std::nullopt);
 }
 
-// A hung daemon is reported with its pid and never killed (synthesis.md change 5). observe's
+// A hung daemon is reported with its pid and never killed (daemon-cli-stage6.md). observe's
 // reply deadline is 5 s, so this test takes that long.
 TEST_F(CliTest, ADaemonThatNeverRepliesIsUnreachableWithItsPid) {
   constexpr std::int64_t kPid = 4242;
