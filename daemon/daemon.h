@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -33,6 +34,9 @@ class Daemon {
 
   // One request line in, one envelope line out (design.md 9.6). Never throws.
   std::string serve_line(std::string_view line);
+
+  // Requests waiting on the session's store now, for tests that must know a wait is parked.
+  [[nodiscard]] std::size_t waiters() const;
 
   // Stopped: the server stops accepting and exits.
   [[nodiscard]] bool finished() const;

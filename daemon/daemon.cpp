@@ -59,6 +59,9 @@ proto::Reply handle(const proto::Request& request, Session& session) {
   if (const auto* args = std::get_if<proto::ObserveArgs>(&request.args)) {
     return observe(*args, session.engine->store(), session.now_ms(), session.wall);
   }
+  if (const auto* args = std::get_if<proto::WaitChangeArgs>(&request.args)) {
+    return wait_change(*args, session.live());
+  }
   if (const auto* args = std::get_if<proto::WaitSpeechEndArgs>(&request.args)) {
     return wait_speech_end(*args, session.live());
   }
@@ -212,6 +215,11 @@ void Daemon::watch_input(Session& session) {
   if (auto* running = std::get_if<Running>(&state_)) {
     running->input_ended = true;
   }
+}
+
+std::size_t Daemon::waiters() const {
+  const std::scoped_lock lock(mutex_);
+  return session_ != nullptr ? session_->engine->store().waiters() : 0;
 }
 
 bool Daemon::finished() const {

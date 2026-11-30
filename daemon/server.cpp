@@ -100,7 +100,13 @@ void answer(const proto::UniqueFd& connection, Daemon& daemon, const proto::Runt
     std::filesystem::remove(runtime.socket, ignored);
   }
   if (proto::write_line(connection.get(), reply, steady_clock::now() + kLineIo)) {
-    log_event({{"event", "client_gone"}, {"before", "reply"}});
+    // A CLI killed during a wait: nothing to release, the waiter registered nowhere (9.6).
+    const json sent = json::parse(reply);
+    log_event({
+        {"event", "client_gone"},
+        {"before", "reply"},
+        {"command", sent.at("meta").at("command")},
+    });
   }
   if (finished) {
     wake(wake_fd);
@@ -160,6 +166,7 @@ int serve(int listen_fd, int lock_fd, const proto::RuntimeDir& runtime, Daemon& 
     ::fcntl(fd, F_SETFL, O_NONBLOCK);  // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl(2)
   }
   g_wake_fd = wake_write.get();
+  g_signal = 0;  // an earlier serve in this process may have ended on a signal
   std::signal(SIGTERM, on_signal);
   std::signal(SIGINT, on_signal);
   std::list<Connection> connections;

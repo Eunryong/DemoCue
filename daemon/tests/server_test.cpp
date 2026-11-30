@@ -7,16 +7,24 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <csignal>
 #include <filesystem>
+#include <future>
 #include <iterator>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <opencv2/core.hpp>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "daemon.h"
+#include "democue/engine.h"
+#include "democue/ocr.h"
 #include "democue/protocol/framing.h"
 #include "democue/protocol/runtime.h"
 #include "democue_test/schema.h"
@@ -41,9 +49,12 @@ sockaddr_un address_of(const fs::path& socket_path) {
 // serve() on its own thread, over a socket bound the way democue binds it.
 class ServerTest : public testing::Test {
  protected:
+  explicit ServerTest(LoadEngines load = fakes::load_fake_engines) : load_(std::move(load)) {}
+
   void SetUp() override {
     fs::create_directories(runtime_.dir);
-    constexpr double kSecondsPerScreen = 0.5;
+    // Long enough that each screen settles and is read even when a loaded machine drops frames.
+    constexpr double kSecondsPerScreen = 2;
     fakes::write_screens_video(dir_ / "screens.avi", kSecondsPerScreen);
     fakes::write_tone_bursts(dir_ / "narration.wav");
     const sockaddr_un address = address_of(runtime_.socket);
@@ -52,8 +63,8 @@ class ServerTest : public testing::Test {
     ASSERT_EQ(::bind(listening, reinterpret_cast<const sockaddr*>(&address), sizeof address), 0);
     ASSERT_EQ(::listen(listening, SOMAXCONN), 0);
     lock_.reset(::open(runtime_.lock.c_str(), O_RDWR | O_CREAT, 0600));  // NOLINT: open(2) vararg
-    daemon_ = std::make_unique<Daemon>(
-        Models{.files = model_files(dir_ / "models"), .load = fakes::load_fake_engines}, runtime_);
+    daemon_ = std::make_unique<Daemon>(Models{.files = model_files(dir_ / "models"), .load = load_},
+                                       runtime_);
     server_ = std::thread(
         [this, listening] { exit_code_ = serve(listening, lock_.get(), runtime_, *daemon_); });
   }
@@ -66,15 +77,23 @@ class ServerTest : public testing::Test {
     fs::remove_all(dir_);
   }
 
-  // One request over a new connection, as democue sends it.
-  [[nodiscard]] json ask(const std::string& line) const {
+  // A new connection that has sent `line`, as democue sends it; closed if connect failed.
+  [[nodiscard]] proto::UniqueFd send(const std::string& line) const {
     const sockaddr_un address = address_of(runtime_.socket);
-    const proto::UniqueFd fd(::socket(AF_UNIX, SOCK_STREAM, 0));
+    proto::UniqueFd fd(::socket(AF_UNIX, SOCK_STREAM, 0));
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the sockets API takes sockaddr
     if (::connect(fd.get(), reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) {
-      return nullptr;
+      return proto::UniqueFd();
     }
     EXPECT_EQ(proto::write_line(fd.get(), line, std::nullopt), std::nullopt);
+    return fd;
+  }
+  // One request over a new connection.
+  [[nodiscard]] json ask(const std::string& line) const {
+    const proto::UniqueFd fd = send(line);
+    if (fd.get() < 0) {
+      return nullptr;
+    }
     const auto reply = proto::read_line(fd.get(), std::nullopt);
     const std::string printed = std::get<std::string>(reply) + '\n';
     EXPECT_TRUE(democue::test::valid_envelope(printed));
@@ -97,8 +116,10 @@ class ServerTest : public testing::Test {
     return exit_code_;
   }
   [[nodiscard]] const proto::RuntimeDir& runtime() const { return runtime_; }
+  [[nodiscard]] const Daemon& daemon() const { return *daemon_; }
 
  private:
+  LoadEngines load_;
   fs::path dir_ = democue::test::short_temp_path();
   proto::RuntimeDir runtime_{
       .dir = dir_ / "run",
@@ -130,6 +151,97 @@ TEST_F(ServerTest, SigtermStopsTheSessionAsStopWould) {
   EXPECT_EQ(wait_exit(), 0);
   EXPECT_FALSE(fs::exists(runtime().socket));
   EXPECT_TRUE(fs::exists(fs::path(started.at("data").at("log_dir")) / "summary.json"));
+}
+
+// Reads "도착했어요" on every keyframe, from the moment the test opens it.
+class GatedOcr final : public OcrEngine {
+ public:
+  explicit GatedOcr(const std::atomic<bool>& open) : open_(open) {}
+  std::vector<Quad> detect(const cv::Mat& /*bgr*/) override {
+    constexpr float kSide = 40;
+    return {
+        Quad{
+            cv::Point2f{0, 0},
+            cv::Point2f{kSide, 0},
+            cv::Point2f{kSide, kSide},
+            cv::Point2f{0, kSide},
+        },
+    };
+  }
+  std::vector<OcrBlock> recognize(const cv::Mat& /*bgr*/, const std::vector<Quad>& boxes) override {
+    constexpr float kConfidence = 0.9F;
+    open_.wait(false);
+    return {{.text = "도착했어요", .confidence = kConfidence, .box = boxes.at(0)}};
+  }
+
+ private:
+  const std::atomic<bool>& open_;
+};
+
+class GatedOcrServerTest : public ServerTest {
+ protected:
+  GatedOcrServerTest()
+      : ServerTest([this](const ModelFiles& /*files*/) {
+          return Engines{.ocr = std::make_unique<GatedOcr>(open_), .transcribe = std::nullopt};
+        }) {}
+  void TearDown() override {
+    open_ocr();  // the engine cannot stop while its OCR waits
+    ServerTest::TearDown();
+  }
+  void open_ocr() {
+    open_ = true;
+    open_.notify_all();
+  }
+  // Returns once a request waits on the session's store.
+  void wait_parked() const {
+    constexpr std::chrono::seconds kNever{30};
+    const auto deadline = std::chrono::steady_clock::now() + kNever;
+    while (daemon().waiters() == 0 && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::yield();
+    }
+    ASSERT_EQ(daemon().waiters(), 1U);
+  }
+
+ private:
+  std::atomic<bool> open_{false};
+};
+
+constexpr const char* kObserve = R"({"cmd":"observe","args":{},"session":null})";
+
+// design.md 12 stage 6: observe answers while wait-change waits.
+TEST_F(GatedOcrServerTest, ObserveAnswersWhileWaitChangeWaits) {
+  ASSERT_TRUE(start().at("ok").get<bool>());
+  auto waiting = std::async(std::launch::async, [this] {
+    return ask(R"({"cmd":"wait-change","args":{"text-appears":"도착","timeout-ms":"30000"},)"
+               R"("session":null})");
+  });
+  wait_parked();
+  const json observed = ask(kObserve);
+  EXPECT_TRUE(observed.at("ok").get<bool>()) << observed.dump();
+  EXPECT_EQ(waiting.wait_for(std::chrono::seconds{0}), std::future_status::timeout);
+  open_ocr();
+  const json arrived = waiting.get();
+  ASSERT_TRUE(arrived.at("ok").get<bool>()) << arrived.dump();
+  EXPECT_TRUE(arrived.at("data").at("satisfied").get<bool>());
+  EXPECT_EQ(arrived.at("data").at("matched").at("text"), "도착했어요");
+}
+
+TEST_F(GatedOcrServerTest, AClientGoneDuringAWaitIsLoggedAndTheDaemonKeepsServing) {
+  ASSERT_TRUE(start().at("ok").get<bool>());
+  testing::internal::CaptureStderr();
+  // Closed at once, as by a killed CLI.
+  static_cast<void>(
+      send(R"({"cmd":"wait-change","args":{"text-appears":"출발","timeout-ms":"30000"},)"
+           R"("session":null})"));
+  wait_parked();
+  open_ocr();
+  EXPECT_TRUE(ask(kObserve).at("ok").get<bool>());
+  EXPECT_TRUE(ask(R"({"cmd":"stop","args":{},"session":null})").at("ok").get<bool>());
+  EXPECT_EQ(wait_exit(), 0);
+  const std::string log = testing::internal::GetCapturedStderr();
+  EXPECT_NE(log.find(R"({"event":"client_gone","before":"reply","command":"wait-change"})"),
+            std::string::npos)
+      << log;
 }
 
 }  // namespace

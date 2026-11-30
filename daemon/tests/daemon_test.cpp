@@ -49,7 +49,8 @@ class DaemonTest : public testing::Test {
  protected:
   void SetUp() override {
     fs::create_directories(dir_ / "run");
-    constexpr double kSecondsPerScreen = 0.5;
+    // Long enough that each screen settles and is read even when a loaded machine drops frames.
+    constexpr double kSecondsPerScreen = 2;
     fakes::write_screens_video(dir_ / "screens.avi", kSecondsPerScreen);
     fakes::write_tone_bursts(dir_ / "narration.wav");
   }
@@ -155,7 +156,7 @@ TEST_F(DaemonTest, ASessionWhoseInputsEndedIsForgottenAfterTheRetentionWithoutRe
   EXPECT_FALSE(daemon().abandoned(steady_clock::now()));
   const auto deadline = steady_clock::now() + kNever;
   while (!daemon().abandoned(later()) && steady_clock::now() < deadline) {
-    std::this_thread::yield();  // until the inputs, 1.5 s of media at speed 8, have ended
+    std::this_thread::yield();  // until the inputs, 6 s of media at speed 8, have ended
   }
   EXPECT_TRUE(daemon().abandoned(later()));
   EXPECT_FALSE(daemon().abandoned(steady_clock::now()));

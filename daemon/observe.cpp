@@ -28,22 +28,6 @@ namespace {
 
 using json = nlohmann::ordered_json;
 
-// design.md 8.4 ocr_status; `failed` waits for a stage that catches per-request OCR failures.
-const char* ocr_status(const LiveScene& scene) {
-  if (std::holds_alternative<compare::OcrResult>(scene.ocr)) {
-    return "ready";
-  }
-  switch (std::get<OcrPhase>(scene.ocr)) {
-    case OcrPhase::kNone:
-      return "none";
-    case OcrPhase::kPending:
-      return "pending";
-    case OcrPhase::kDropped:
-      return "dropped";
-  }
-  return "none";
-}
-
 json scene_json(const LiveScene& scene, std::int64_t now_ms, const proto::WallClock& wall) {
   const bool ready = std::holds_alternative<compare::OcrResult>(scene.ocr) && scene.stable;
   return {
@@ -92,6 +76,22 @@ Listed listed(const compare::ScreenView& view, const proto::ObserveArgs& args) {
 }
 
 }  // namespace
+
+// `failed` waits for a stage that catches per-request OCR failures.
+const char* ocr_status(const LiveScene& scene) {
+  if (std::holds_alternative<compare::OcrResult>(scene.ocr)) {
+    return "ready";
+  }
+  switch (std::get<OcrPhase>(scene.ocr)) {
+    case OcrPhase::kNone:
+      return "none";
+    case OcrPhase::kPending:
+      return "pending";
+    case OcrPhase::kDropped:
+      return "dropped";
+  }
+  return "none";
+}
 
 proto::Reply observe(const proto::ObserveArgs& args, const StateStore& store, std::int64_t now_ms,
                      const proto::WallClock& wall) {

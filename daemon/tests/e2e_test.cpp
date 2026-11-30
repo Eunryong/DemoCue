@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -48,7 +49,8 @@ class EndToEndTest : public testing::Test {
     // NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner): set before any thread starts
     ::setenv("XDG_RUNTIME_DIR", base_.c_str(), 1);
     runtime_ = std::get<proto::RuntimeDir>(proto::runtime_dir());
-    constexpr double kSecondsPerScreen = 0.5;
+    // Long enough that each screen settles and is read even when a loaded machine drops frames.
+    constexpr double kSecondsPerScreen = 2;
     fakes::write_screens_video(base_ / "screens.avi", kSecondsPerScreen);
     fakes::write_tone_bursts(base_ / "narration.wav");
   }
@@ -178,6 +180,32 @@ TEST_F(EndToEndTest, AModelThatFailsToLoadIsModelLoadFailed) {
   EXPECT_EQ(r.exit_code, 1);
   EXPECT_EQ(code(r), "MODEL_LOAD_FAILED");
   EXPECT_EQ(r.envelope.at("error").at("details").at("path"), (runtime().dir / "models").string());
+}
+
+TEST_F(EndToEndTest, WaitChangeAnswersSatisfiedOrTimedOutAndExitsZero) {
+  ASSERT_EQ(start().exit_code, 0);
+  const Printed shown = democue({"wait-change", "--text-appears", "출발", "--timeout-ms", "20000"});
+  EXPECT_EQ(shown.exit_code, 0) << shown.envelope.dump();
+  EXPECT_TRUE(shown.envelope.at("data").at("satisfied").get<bool>());
+  EXPECT_EQ(shown.envelope.at("data").at("matched").at("text"), "출발");
+  const Printed absent =
+      democue({"wait-change", "--text-appears", "없는 글자", "--timeout-ms", "10"});
+  EXPECT_EQ(absent.exit_code, 0) << absent.envelope.dump();
+  EXPECT_FALSE(absent.envelope.at("data").at("satisfied").get<bool>());
+  EXPECT_TRUE(absent.envelope.at("data").at("last_observed").is_object());
+}
+
+TEST_F(EndToEndTest, ObserveAnswersWhileAWaitChangeProcessWaits) {
+  ASSERT_EQ(start().exit_code, 0);
+  auto waiting = std::async(std::launch::async, [this] {
+    return democue({"wait-change", "--text-appears", "없는 글자", "--timeout-ms", "3000"});
+  });
+  const Printed observed = democue({"observe"});
+  EXPECT_EQ(observed.exit_code, 0) << observed.envelope.dump();
+  EXPECT_EQ(waiting.wait_for(std::chrono::seconds{0}), std::future_status::timeout);
+  const Printed timed_out = waiting.get();
+  EXPECT_EQ(timed_out.exit_code, 0) << timed_out.envelope.dump();
+  EXPECT_FALSE(timed_out.envelope.at("data").at("satisfied").get<bool>());
 }
 
 TEST_F(EndToEndTest, WaitSpeechEndAnswersOnceTheNarrationHasEnded) {
