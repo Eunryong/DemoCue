@@ -6,6 +6,7 @@
 #include "daemon.h"
 #include "democue/protocol/runtime.h"
 #include "models.h"
+#include "session.h"
 
 namespace democue::daemon {
 
@@ -16,7 +17,13 @@ namespace democue::daemon {
 // finishes the session and joins every connection. Returns the exit code.
 int serve(int listen_fd, int lock_fd, const proto::RuntimeDir& runtime, Daemon& daemon);
 
-// `serve --listen-fd <fd> --lock-fd <fd>` for democued and the test daemon.
+// `serve --conn-fd <fd>` (candidate 1 Q6 one_shot): answers the one request on the connected
+// socket `fd`, which only analyze may be, and closes it. It takes no lock, so an analysis never
+// contends with a live session's daemon.
+void serve_connection(int fd, const proto::RuntimeDir& runtime, const Models& models);
+
+// `serve --listen-fd <fd> --lock-fd <fd>` or `serve --conn-fd <fd>`, for democued and the test
+// daemon.
 int run_serve(std::span<const std::string_view> args, const ModelFiles& files,
               const LoadEngines& load);
 

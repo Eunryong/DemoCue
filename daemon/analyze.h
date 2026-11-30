@@ -2,6 +2,8 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include "democue/compare/report.h"
@@ -33,5 +35,10 @@ proto::Reply report_of(const std::filesystem::path& log_dir, const compare::Thre
 // `democue report --session` finds it, and its report through the request's filters.
 std::pair<proto::Meta, proto::Reply> analyze(const proto::AnalyzeArgs& args, const Models& models,
                                              const proto::RuntimeDir& runtime);
+
+// One request line for the one-shot daemon (serve --conn-fd): the envelope line of analyze, or
+// INVALID_ARGUMENT for any other command, which belongs on the session daemon's socket.
+std::string serve_analyze_line(std::string_view line, const Models& models,
+                               const proto::RuntimeDir& runtime);
 
 }  // namespace democue::daemon

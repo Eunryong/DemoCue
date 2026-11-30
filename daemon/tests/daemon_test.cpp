@@ -114,6 +114,16 @@ TEST_F(DaemonTest, BeforeStartEveryCommandIsSessionNotStarted) {
   }
 }
 
+// analyze runs in a democued of its own (serve --conn-fd), never beside a live session.
+TEST_F(DaemonTest, AnalyzeIsInvalidArgumentAndLeavesTheDaemonAsItWas) {
+  make_daemon();
+  const json analyzed = serve("analyze", {{"video", "/demo.mp4"}});
+  EXPECT_EQ(code(analyzed), "INVALID_ARGUMENT");
+  EXPECT_EQ(analyzed.at("meta").at("command"), "analyze");
+  EXPECT_FALSE(daemon().finished());
+  EXPECT_TRUE(start().at("ok").get<bool>());
+}
+
 TEST_F(DaemonTest, OneStartRunsTheSessionUntilStop) {
   make_daemon();
   const json started = start();

@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
   const auto runtime = democue::proto::runtime_dir();
   if (args.size() < 2 || args.at(1) != "serve" ||
       std::holds_alternative<democue::proto::Error>(runtime)) {
-    std::cerr << "usage: democued serve --listen-fd <fd> --lock-fd <fd>\n";
+    std::cerr << "usage: democued serve --listen-fd <fd> --lock-fd <fd> | --conn-fd <fd>\n";
     return democue::proto::kExitArgument;
   }
   const auto& dir = std::get<democue::proto::RuntimeDir>(runtime).dir;

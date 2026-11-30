@@ -26,6 +26,7 @@
 #include <thread>
 #include <variant>
 
+#include "analyze.h"
 #include "daemon.h"
 #include "democue/protocol/commands.h"
 #include "democue/protocol/envelope.h"
@@ -33,6 +34,7 @@
 #include "democue/protocol/framing.h"
 #include "democue/protocol/runtime.h"
 #include "models.h"
+#include "session.h"
 
 namespace democue::daemon {
 
@@ -76,9 +78,10 @@ void write_pid(int lock_fd) {
   }
 }
 
-// One request line in, one envelope line out (design.md 9.6).
-void answer(const proto::UniqueFd& connection, Daemon& daemon, const proto::RuntimeDir& runtime,
-            int wake_fd) {
+// One request line in, one envelope line out (design.md 9.6); `serve` turns the line into the
+// reply. Logs a client that leaves before either.
+template <class Serve>
+void exchange(const proto::UniqueFd& connection, Serve serve) {
   const auto line = proto::read_line(connection.get(), steady_clock::now() + kLineIo);
   if (const auto* failure = std::get_if<proto::LineFailure>(&line);
       failure != nullptr && *failure != proto::LineFailure::kTooLong) {
@@ -87,18 +90,13 @@ void answer(const proto::UniqueFd& connection, Daemon& daemon, const proto::Runt
   }
   const auto* text = std::get_if<std::string>(&line);
   const std::string reply = text != nullptr
-                                ? daemon.serve_line(*text)
+                                ? serve(*text)
                                 : proto::envelope({},
                                                   proto::Error{
                                                       .code = proto::ErrorCode::kInvalidArgument,
                                                       .message = "the request line is too long",
                                                   })
                                       .dump();
-  const bool finished = daemon.finished();
-  if (finished) {  // before the reply, so a start that follows it spawns a new daemon
-    std::error_code ignored;
-    std::filesystem::remove(runtime.socket, ignored);
-  }
   if (proto::write_line(connection.get(), reply, steady_clock::now() + kLineIo)) {
     // A CLI killed during a wait: nothing to release, the waiter registered nowhere (9.6).
     const json sent = json::parse(reply);
@@ -108,6 +106,20 @@ void answer(const proto::UniqueFd& connection, Daemon& daemon, const proto::Runt
         {"command", sent.at("meta").at("command")},
     });
   }
+}
+
+void answer(const proto::UniqueFd& connection, Daemon& daemon, const proto::RuntimeDir& runtime,
+            int wake_fd) {
+  bool finished = false;
+  exchange(connection, [&](std::string_view line) {
+    std::string reply = daemon.serve_line(line);
+    finished = daemon.finished();
+    if (finished) {  // before the reply, so a start that follows it spawns a new daemon
+      std::error_code ignored;
+      std::filesystem::remove(runtime.socket, ignored);
+    }
+    return reply;
+  });
   if (finished) {
     wake(wake_fd);
   }
@@ -207,18 +219,30 @@ int serve(int listen_fd, int lock_fd, const proto::RuntimeDir& runtime, Daemon& 
   return proto::kExitOk;
 }
 
+void serve_connection(int fd, const proto::RuntimeDir& runtime, const Models& models) {
+  exchange(proto::UniqueFd(fd),
+           [&](std::string_view line) { return serve_analyze_line(line, models, runtime); });
+}
+
 int run_serve(std::span<const std::string_view> args, const ModelFiles& files,
               const LoadEngines& load) {
   const auto listen_fd = fd_flag(args, "--listen-fd");
   const auto lock_fd = fd_flag(args, "--lock-fd");
-  if (args.size() != 4 || !listen_fd || !lock_fd) {
-    std::cerr << "usage: democued serve --listen-fd <fd> --lock-fd <fd>\n";
+  const auto conn_fd = fd_flag(args, "--conn-fd");
+  const bool listening = args.size() == 4 && listen_fd && lock_fd;
+  if (!listening && (args.size() != 2 || !conn_fd)) {
+    std::cerr << "usage: democued serve --listen-fd <fd> --lock-fd <fd> | --conn-fd <fd>\n";
     return proto::kExitArgument;
   }
   auto runtime = proto::runtime_dir();
   if (const auto* error = std::get_if<proto::Error>(&runtime)) {
     log_event({{"event", "no_runtime_dir"}, {"message", error->message}});
     return proto::kExitError;
+  }
+  if (!listening) {
+    serve_connection(*conn_fd, std::get<proto::RuntimeDir>(runtime),
+                     {.files = files, .load = load});
+    return proto::kExitOk;
   }
   Daemon daemon({.files = files, .load = load}, std::get<proto::RuntimeDir>(runtime));
   return serve(*listen_fd, *lock_fd, std::get<proto::RuntimeDir>(runtime), daemon);

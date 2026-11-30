@@ -104,6 +104,14 @@ std::string Daemon::serve_line(std::string_view line) {
     last_request_ = received;
   }
   const auto& request = std::get<proto::Request>(parsed);
+  if (request.command == Command::kAnalyze) {
+    // Beside a live session it would compete for the models and outlive stop (candidate 1).
+    return line_of(meta_of(Command::kAnalyze, nullptr),
+                   proto::Error{
+                       .code = ErrorCode::kInvalidArgument,
+                       .message = "analyze runs in a democued of its own; run democue analyze",
+                   });
+  }
   if (const auto* args = std::get_if<proto::StartArgs>(&request.args)) {
     // Answer before the CLI stops waiting for the reply.
     const auto timeout = proto::reply_timeout(request_raw);

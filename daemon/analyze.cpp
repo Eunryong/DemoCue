@@ -205,4 +205,36 @@ std::pair<proto::Meta, proto::Reply> analyze(const proto::AnalyzeArgs& args, con
   return {meta, std::move(reply)};
 }
 
+std::string serve_analyze_line(std::string_view line, const Models& models,
+                               const proto::RuntimeDir& runtime) {
+  const auto dump = [](const proto::Meta& meta, const proto::Reply& reply) {
+    return proto::envelope(meta, reply).dump(-1, ' ', false, json::error_handler_t::replace);
+  };
+  const auto raw = proto::read_request_line(line);
+  if (const auto* error = std::get_if<proto::Error>(&raw)) {
+    return dump({}, *error);
+  }
+  const auto& request = std::get<proto::RawRequest>(raw);
+  const proto::Meta meta{
+      .command = proto::kCommands.at(static_cast<std::size_t>(request.command)).name,
+      .session_id = std::nullopt,
+      .now_ms = std::nullopt,
+  };
+  if (request.command != proto::Command::kAnalyze) {
+    return dump(meta, proto::Error{
+                          .code = ErrorCode::kInvalidArgument,
+                          .message = "this democued runs one analyze; " +
+                                     std::string(meta.command.value_or("")) +
+                                     " goes to the session daemon's socket",
+                      });
+  }
+  const auto parsed = proto::parse_request(request);
+  if (const auto* error = std::get_if<proto::Error>(&parsed)) {
+    return dump(meta, *error);
+  }
+  const auto [analyzed, reply] =
+      analyze(std::get<proto::AnalyzeArgs>(std::get<proto::Request>(parsed).args), models, runtime);
+  return dump(analyzed, reply);
+}
+
 }  // namespace democue::daemon

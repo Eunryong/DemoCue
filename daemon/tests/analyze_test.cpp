@@ -1,7 +1,9 @@
 #include "analyze.h"
 
 #include <gtest/gtest.h>
+#include <sys/socket.h>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -10,6 +12,7 @@
 #include <regex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -17,12 +20,14 @@
 #include "democue/engine.h"
 #include "democue/protocol/envelope.h"
 #include "democue/protocol/errors.h"
+#include "democue/protocol/framing.h"
 #include "democue/protocol/request.h"
 #include "democue/protocol/runtime.h"
 #include "democue_test/schema.h"
 #include "democue_test/temp_path.h"
 #include "fake_engines.h"
 #include "models.h"
+#include "server.h"
 
 namespace democue::daemon {
 namespace {
@@ -59,6 +64,26 @@ class AnalyzeTest : public testing::Test {
   std::pair<proto::Meta, proto::Reply> run(const proto::AnalyzeArgs& analyze_args,
                                            const LoadEngines& load = fakes::load_fake_engines) {
     return analyze(analyze_args, {.files = model_files(dir_ / "models"), .load = load}, runtime_);
+  }
+
+  // serve --conn-fd on one end of a socketpair: the reply to `line`, checked as the CLI prints it,
+  // once the server has returned.
+  json serve_once(const json& line) {
+    std::array<int, 2> ends{};
+    EXPECT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, ends.data()), 0);
+    const proto::UniqueFd ours(ends.at(0));
+    std::thread server([&] {
+      serve_connection(ends.at(1), runtime_,
+                       {.files = model_files(dir_ / "models"), .load = fakes::load_fake_engines});
+    });
+    EXPECT_EQ(proto::write_line(ours.get(), line.dump(), std::nullopt), std::nullopt);
+    const auto reply = proto::read_line(ours.get(), std::nullopt);
+    server.join();
+    const auto* text = std::get_if<std::string>(&reply);
+    EXPECT_NE(text, nullptr);
+    const std::string printed = text != nullptr ? *text + '\n' : "";
+    EXPECT_TRUE(democue::test::valid_envelope(printed));
+    return json::parse(printed, nullptr, false);
   }
 
   // The last registry line, or the last one for `id`.
@@ -162,6 +187,31 @@ TEST_F(AnalyzeTest, AnUndecodableVideoIsSourceUnavailable) {
   without_tts.tts_offset_ms = 0;
   EXPECT_EQ(error_of(run(with_tts)).code, proto::ErrorCode::kSourceUnavailable);
   EXPECT_EQ(error_of(run(without_tts)).code, proto::ErrorCode::kSourceUnavailable);
+}
+
+TEST_F(AnalyzeTest, TheOneShotDaemonAnswersAnalyzeOnceAndEnds) {
+  const json reply = serve_once({
+      {"cmd", "analyze"},
+      {
+          "args",
+          {
+              {"video", (dir() / "screens.avi").string()},
+              {"tts-audio", (dir() / "narration.wav").string()},
+              {"tts-offset-ms", std::to_string(kTtsOffsetMs)},
+              {"out", (dir() / "sessions").string()},
+          },
+      },
+      {"session", nullptr},
+  });
+  EXPECT_TRUE(reply.at("ok").get<bool>()) << reply.dump();
+  EXPECT_EQ(reply.at("meta").at("session_id"), reply.at("data").at("session_id"));
+}
+
+TEST_F(AnalyzeTest, TheOneShotDaemonServesNothingButAnalyze) {
+  const json reply =
+      serve_once({{"cmd", "observe"}, {"args", json::object()}, {"session", nullptr}});
+  EXPECT_EQ(reply.at("error").at("code"), "INVALID_ARGUMENT");
+  EXPECT_EQ(reply.at("meta").at("command"), "observe");
 }
 
 }  // namespace
