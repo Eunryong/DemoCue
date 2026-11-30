@@ -185,6 +185,7 @@ TEST_F(BrokenOcrServerTest, AnExceptionInARequestIsAnEngineErrorAndTheDaemonEnds
   ASSERT_FALSE(started.at("ok").get<bool>()) << started.dump();
   EXPECT_EQ(started.at("error").at("code"), "ENGINE_ERROR");
   EXPECT_EQ(started.at("error").at("message"), "broken detector");
+  EXPECT_EQ(started.at("meta").at("command"), "start");
   EXPECT_NE(log.find(R"("event":"request_failed")"), std::string::npos) << log;
 }
 

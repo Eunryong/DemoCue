@@ -119,8 +119,18 @@ void answer(const proto::UniqueFd& connection, Daemon& daemon, const proto::Runt
       reply = daemon.serve_line(line);
     } catch (const std::exception& e) {
       log_event({{"event", "request_failed"}, {"message", e.what()}});
+      const auto raw = proto::read_request_line(line);
+      const auto* request = std::get_if<proto::RawRequest>(&raw);
+      const proto::Meta meta{
+          .command = request != nullptr
+                         ? std::optional(
+                               proto::kCommands.at(static_cast<std::size_t>(request->command)).name)
+                         : std::nullopt,
+          .session_id = std::nullopt,
+          .now_ms = std::nullopt,
+      };
       reply = proto::envelope(
-                  {}, proto::Error{.code = proto::ErrorCode::kEngineError, .message = e.what()})
+                  meta, proto::Error{.code = proto::ErrorCode::kEngineError, .message = e.what()})
                   .dump(-1, ' ', false, json::error_handler_t::replace);
     }
     finished = daemon.finished();
