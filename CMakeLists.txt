@@ -34,8 +34,8 @@ target_link_libraries(democue_test_schema INTERFACE
 target_compile_definitions(democue_test_schema INTERFACE
   DEMOCUE_SCHEMAS="${PROJECT_SOURCE_DIR}/schemas")
 
-add_subdirectory(protocol)
-add_subdirectory(compare)
-add_subdirectory(engine)
-add_subdirectory(cli)
-add_subdirectory(daemon)
+add_subdirectory(src/protocol)
+add_subdirectory(src/compare)
+add_subdirectory(src/engine)
+add_subdirectory(src/cli)
+add_subdirectory(src/daemon)

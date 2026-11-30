@@ -27,12 +27,12 @@
 
 | 모듈 | 하는 일 |
 |------|---------|
-| `protocol/` (`democue_protocol`, std + nlohmann + POSIX) | 에러 코드 9개와 `retryable` 표, 응답 봉투와 `exit_code`(종료 코드를 정하는 유일한 곳), `<time>` 해석과 `WallClock`, 소켓 줄 송수신, 런타임 디렉터리와 세션 기록(`sessions.jsonl`), 명령 8개의 인자 표 `kCommands`와 검증 함수 `parse_request`. CLI와 데몬이 같은 표와 같은 검증 함수를 쓴다 |
-| `cli/` (`democue`) | 인자 검증(틀리면 종료 코드 2, 데몬에 연결하지 않음), 명령별 경로: 데몬에 묻기, `start`의 소켓 활성화, `report`는 로컬, `analyze`는 일회용 데몬 |
-| `engine/` | `Engine` 파사드(5.10): 파일 입력, 큐, 처리 스레드, 세션 로그, `StateStore`. T7 저널 스레드. 발화 시작·끝 이벤트(T5), 움직임 값(T2의 원자 변수) |
-| `compare/` | 순수 함수 추가: 시각이 있는 의도를 비교 단위로(`TimedIntents`), `check_status`, `view_screen`(읽기 순서, 줄 번호, 자막 역할, 정합성), `find_text`(contains/exact/regex/fuzzy), `top_text` |
+| `src/protocol/` (`democue_protocol`, std + nlohmann + POSIX) | 에러 코드 9개와 `retryable` 표, 응답 봉투와 `exit_code`(종료 코드를 정하는 유일한 곳), `<time>` 해석과 `WallClock`, 소켓 줄 송수신, 런타임 디렉터리와 세션 기록(`sessions.jsonl`), 명령 8개의 인자 표 `kCommands`와 검증 함수 `parse_request`. CLI와 데몬이 같은 표와 같은 검증 함수를 쓴다 |
+| `src/cli/` (`democue`) | 인자 검증(틀리면 종료 코드 2, 데몬에 연결하지 않음), 명령별 경로: 데몬에 묻기, `start`의 소켓 활성화, `report`는 로컬, `analyze`는 일회용 데몬 |
+| `src/engine/` | `Engine` 파사드(5.10): 파일 입력, 큐, 처리 스레드, 세션 로그, `StateStore`. T7 저널 스레드. 발화 시작·끝 이벤트(T5), 움직임 값(T2의 원자 변수) |
+| `src/compare/` | 순수 함수 추가: 시각이 있는 의도를 비교 단위로(`TimedIntents`), `check_status`, `view_screen`(읽기 순서, 줄 번호, 자막 역할, 정합성), `find_text`(contains/exact/regex/fuzzy), `top_text` |
 | `democue_report` | 진행 중인 로그도 읽는 `read_session_dir`, `check_data`(8.5 비교 결과 모양), `report_reply`(필터, 커서, `pipeline_gap`), `finding_json` |
-| `daemon/` (`democued_server`, `democued`) | `Daemon` 상태 기계 `Idle | Starting | Running | Stopped`, 연결마다 스레드 하나, 명령 처리기(start, stop, observe, check, wait-change, wait-speech-end), 일회용 analyze, `dev p4` |
+| `src/daemon/` (`democued_server`, `democued`) | `Daemon` 상태 기계 `Idle | Starting | Running | Stopped`, 연결마다 스레드 하나, 명령 처리기(start, stop, observe, check, wait-change, wait-speech-end), 일회용 analyze, `dev p4` |
 | `schemas/` | `defs.json`, `envelope.json`, 명령마다 `<명령>.json`(draft-07 표기, `$defs` 참조). 모든 필드를 `required`로, `additionalProperties: false`로 둬서 스키마에 없는 필드가 나오면 테스트가 깨진다 |
 
 ## 프로세스와 소켓
@@ -181,4 +181,4 @@ design.md 본문은 이 PR에서 고치지 않았다. 고쳐야 할 곳을 적�
 - 장면 안정 판정은 최근 5개 처리 프레임의 움직임 평균이다. 프레임을 버리면(부하가 큰 `ctest -j 18`의 속도 8 재생에서 봤다) 짧은 장면이 안정되기 전에 끝날 수 있다. 테스트 영상은 화면마다 2 s로 늘렸다. 실시간 세션에서 같은 일이 생기는지는 P1 재측정 대상이다.
 - CLI가 대기 중에 죽으면 기다리던 데몬 스레드는 기한(최대 60 s)까지 살아 있다가 응답을 못 쓰고 `client_gone`을 로그에 남긴다.
 - EOF 없이 끝나는 일회용 analyze 데몬(응답 없이 종료)은 손으로만 확인했다.
-- 앞 단계 검증에서 나온 후속 항목 중 이번에 손대지 않은 것: `dev bench` `ocr_latency_from_stable_ms`가 속도 1에서만 유효하다는 경고 없음, `DevBenchTest`의 `cout` rdbuf 복원, R-2 지표가 장면 시작 기준, 오디오만 `dev run`도 `--det/--rec/--dict`를 요구, `요`로 끝나는 명사(주요/필요/중요)에서 들은 문장이 잘림(`compare/src/align.cpp`), `no_ocr` 단위의 점수 근거 손실, `--thresholds` 값 범위 검사 없음. 실패한 실행이 예전 `summary.json`/`report.json`을 남기는 문제는 세션마다 새 디렉터리를 만드는 `start`/`analyze`에는 해당하지 않지만 `dev run`/`dev analyze`에는 그대로다.
+- 앞 단계 검증에서 나온 후속 항목 중 이번에 손대지 않은 것: `dev bench` `ocr_latency_from_stable_ms`가 속도 1에서만 유효하다는 경고 없음, `DevBenchTest`의 `cout` rdbuf 복원, R-2 지표가 장면 시작 기준, 오디오만 `dev run`도 `--det/--rec/--dict`를 요구, `요`로 끝나는 명사(주요/필요/중요)에서 들은 문장이 잘림(`src/compare/src/align.cpp`), `no_ocr` 단위의 점수 근거 손실, `--thresholds` 값 범위 검사 없음. 실패한 실행이 예전 `summary.json`/`report.json`을 남기는 문제는 세션마다 새 디렉터리를 만드는 `start`/`analyze`에는 해당하지 않지만 `dev run`/`dev analyze`에는 그대로다.

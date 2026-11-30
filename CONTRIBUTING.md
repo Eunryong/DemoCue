@@ -34,7 +34,7 @@
 ## 2. 주석과 문서
 
 - 주석은 코드로 표현할 수 없는 **이유, 제약, 출처**만 적는다. 예: `// 300 ms: UI 전환 애니메이션보다 길게 (design.md 5.3)`.
-- 공개 헤더(`engine/include/democue/`)의 함수에는 한 줄 설명을 단다. 내부 함수에는 달지 않는다.
+- 공개 헤더(`src/engine/include/democue/`)의 함수에는 한 줄 설명을 단다. 내부 함수에는 달지 않는다.
 - 새 파일 상단에 저작권·작성자·날짜 배너를 넣지 않는다.
 
 ## 3. 크기 제한
@@ -58,7 +58,7 @@
   - 예외: 오프라인 분석 모드(`speed=max`)에서는 T2가 OCR 요청 큐에 자리가 나기를, 그리고 세션 로그의 락을 기다리고, T4가 `AudioRing`에 자리가 나기를 기다린다. 실시간 제약이 없고 버린 작업만큼 검사가 빠지기 때문이다(design.md 9.7, 소유자 결정 2026-11-29). 실시간 속도에서는 기다리지 않고 버린 뒤 센다.
 - 에러 처리: 경계 함수는 결과 타입(`Status` 또는 `std::expected`)을 돌려준다. 내부 불변식 위반은 `assert`. 예외는 생성자 실패와 모델 로드처럼 복구할 수 없는 경우에만.
 - `using namespace` 를 헤더에 쓰지 않는다.
-- 비교 계층(`compare/`: `align`, `scoring`, `consistency`)은 순수 함수로 쓴다. 입력은 엔진 스냅샷, 출력은 결과 객체. 전역 상태 금지.
+- 비교 계층(`src/compare/`: `align`, `scoring`, `consistency`)은 순수 함수로 쓴다. 입력은 엔진 스냅샷, 출력은 결과 객체. 전역 상태 금지.
 - 포맷과 정적 분석: `clang-format`, `clang-tidy` 설정 파일을 따른다. 경고를 `NOLINT`로 끌 때는 같은 줄에 이유를 적는다.
 
 ### CLI 출력 (design.md 8.1)
@@ -75,7 +75,7 @@
 - 테스트는 동작을 검증한다. 내부 구현을 그대로 다시 계산하는 테스트, mock만 확인하는 테스트는 쓰지 않는다.
 - mock은 경계(캡처 장치, 모델 추론, 시계)에만. 시간에 의존하는 코드는 `SessionClock`을 주입해서 테스트한다. 테스트에서 `sleep` 금지.
 - 성능 주장은 테스트가 아니라 `democue dev bench` 결과(p50/p95/max, 하드웨어 정보)로 남긴다.
-- 테스트는 GoogleTest. 위치는 각 모듈의 `tests/`(`engine/tests/`, `compare/tests/`, `cli/tests/`).
+- 테스트는 GoogleTest. 위치는 각 모듈의 `tests/`(`src/engine/tests/`, `src/compare/tests/`, `src/cli/tests/`).
 
 ## 6. 완료 기준
 

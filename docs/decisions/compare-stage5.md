@@ -26,10 +26,10 @@
 
 | 결정 | 내용 | 구현 |
 |------|------|------|
-| D-8 | A. 내용어 퍼지 매칭 + IDF 가중(7.6). 임계값은 평가 세트 첫 측정으로 정한다 | `compare/src/terms.cpp`, `sync.cpp`. `T_sync`를 car에서 ROC로 0.65로 정했다(아래 "임계값") |
-| D-10 | 범용 규칙만(수량 vs 목록 항목 수, 배타 상태어 사전). 앱별 규칙 파일은 오탐이 보이면 나중에 | `compare/src/consistency.cpp`. 7.8 표의 value_mismatch도 범용 규칙으로 넣었다 |
+| D-8 | A. 내용어 퍼지 매칭 + IDF 가중(7.6). 임계값은 평가 세트 첫 측정으로 정한다 | `src/compare/src/terms.cpp`, `sync.cpp`. `T_sync`를 car에서 ROC로 0.65로 정했다(아래 "임계값") |
+| D-10 | 범용 규칙만(수량 vs 목록 항목 수, 배타 상태어 사전). 앱별 규칙 파일은 오탐이 보이면 나중에 | `src/compare/src/consistency.cpp`. 7.8 표의 value_mismatch도 범용 규칙으로 넣었다 |
 | D-16 | C. 에이전트 힌트 우선 + 보수적 자동 규칙(7.5 #2, #3)만 | #2(내용어 0개), #3(창 안 장면에 UI 글자 없음)을 구현했다. 힌트는 오프라인 대본(D-27 A)에 실을 자리가 없어 6단계 `check`의 의도 경로와 함께 넣는다 |
-| D-15 | 자막이 있으면 찾고, 없으면 쓸 것이 없다. 자막 블록은 `role=subtitle`로 비교 ②에서 뺀다. ASR 증거로 쓰지 않는다 | `compare/src/screen.cpp`. 아래 "자막 검출" |
+| D-15 | 자막이 있으면 찾고, 없으면 쓸 것이 없다. 자막 블록은 `role=subtitle`로 비교 ②에서 뺀다. ASR 증거로 쓰지 않는다 | `src/compare/src/screen.cpp`. 아래 "자막 검출" |
 | 오프라인 모드 | `speed=max`에서는 T2가 OCR 큐 자리를 기다려 아무것도 버리지 않는다. 실시간은 버리고 센다 | `OcrRequestQueue`와 `SessionLog`가 `Backpressure`를 받는다. CONTRIBUTING.md 4에 오프라인 예외를 같은 커밋에서 적었다 |
 | D-18 | 목표 수치 없음. 첫 측정을 기준선으로 보고 | 이 문서 |
 | count_mismatch (2026-11-30) | 코드는 두고 기본 리포트에서 끈다. `--thresholds`로 켤 수 있다. 앱별 규칙(D-10 B/C)이나 새 화면으로 정밀도가 오른 뒤에 다시 켠다 | `Thresholds::count_mismatch`(기본 `false`). `dev report --thresholds <json>`에 `{"count_mismatch": true}`. 리포트의 `thresholds`에 찍힌다. 요구사항 예시 테스트는 켜고 돈다 |
@@ -43,18 +43,18 @@
 
 | 모듈 | 하는 일 | 순수 함수 여부 |
 |------|---------|----------------|
-| `compare/src/screen.cpp` | 장면 OCR 블록을 정규화하고 자막 블록을 UI 블록에서 뺀다 | 순수 |
-| `compare/src/terms.cpp` | 들은 단어에서 내용어(7.3): 조사 하나 떼기, 용언·부사·의존명사 빼기, 수사+단위 하나로 | 순수 |
-| `compare/src/sync.cpp` | 내용어 × OCR 장면 일치 표(자모 부분 문자열 유사도 × `w_conf`), IDF, 비교 ② 점수, 비교 대상 아님, 시간 이동 탐색 | 순수 |
-| `compare/src/dtw.cpp` | 7.7 단조 장면-발화 정렬, `dtw_offset_ms` | 순수 |
-| `compare/src/consistency.cpp` | 7.8 수량·목록·상태어 규칙 | 순수 |
-| `compare/src/analyze.cpp` | 단위(대본 줄 또는 들은 문장) → 비교 ①·② → 원인 → 리포트 항목 | 순수. 공개 함수는 `analyze(snapshot, script, thresholds)` 하나 |
-| `compare/src/session_dir.cpp`, `report_json.cpp` (`democue_report`) | 로그 디렉터리 → `Snapshot`, `Report` → `report.json`, `--thresholds` 읽기 | 파일 I/O. 순수 계층(`democue_compare`)과 다른 빌드 대상이라 순수 계층은 이것을 include할 수 없다 |
-| `daemon/dev_analyze.cpp` | `dev analyze`, `dev report` | |
-| `daemon/report_eval.cpp`, `dev_eval.cpp` | `dev eval`: 리포트와 라벨로 10.2 지표 | |
+| `src/compare/src/screen.cpp` | 장면 OCR 블록을 정규화하고 자막 블록을 UI 블록에서 뺀다 | 순수 |
+| `src/compare/src/terms.cpp` | 들은 단어에서 내용어(7.3): 조사 하나 떼기, 용언·부사·의존명사 빼기, 수사+단위 하나로 | 순수 |
+| `src/compare/src/sync.cpp` | 내용어 × OCR 장면 일치 표(자모 부분 문자열 유사도 × `w_conf`), IDF, 비교 ② 점수, 비교 대상 아님, 시간 이동 탐색 | 순수 |
+| `src/compare/src/dtw.cpp` | 7.7 단조 장면-발화 정렬, `dtw_offset_ms` | 순수 |
+| `src/compare/src/consistency.cpp` | 7.8 수량·목록·상태어 규칙 | 순수 |
+| `src/compare/src/analyze.cpp` | 단위(대본 줄 또는 들은 문장) → 비교 ①·② → 원인 → 리포트 항목 | 순수. 공개 함수는 `analyze(snapshot, script, thresholds)` 하나 |
+| `src/compare/src/session_dir.cpp`, `report_json.cpp` (`democue_report`) | 로그 디렉터리 → `Snapshot`, `Report` → `report.json`, `--thresholds` 읽기 | 파일 I/O. 순수 계층(`democue_compare`)과 다른 빌드 대상이라 순수 계층은 이것을 include할 수 없다 |
+| `src/daemon/dev_analyze.cpp` | `dev analyze`, `dev report` | |
+| `src/daemon/report_eval.cpp`, `dev_eval.cpp` | `dev eval`: 리포트와 라벨로 10.2 지표 | |
 
 - 비교 ②의 모든 질문(창 점수, 시간 이동 탐색, DTW 비용)은 한 번 만든 "내용어 × 장면" 일치 표를 읽는다. 같은 매칭을 세 번 하지 않는다.
-- 로그 형식은 엔진(`SessionLog`)이 쓰고 `democue_report`가 읽는다. `engine/tests/session_log_roundtrip_test.cpp`가 쓴 것을 읽어 필드마다 비교하므로 한쪽만 바뀌면 테스트가 깨진다. 6단계 `democue report`는 엔진 없이 `democue_report`에 링크할 수 있다.
+- 로그 형식은 엔진(`SessionLog`)이 쓰고 `democue_report`가 읽는다. `src/engine/tests/session_log_roundtrip_test.cpp`가 쓴 것을 읽어 필드마다 비교하므로 한쪽만 바뀌면 테스트가 깨진다. 6단계 `democue report`는 엔진 없이 `democue_report`에 링크할 수 있다.
 - 오프라인에서 T5는 대본 정렬(`alignments.jsonl`)을 하지 않는다. 대본 시각이 없으므로 비교 ①은 비교 계층이 세션 전체에 대해 한다.
 
 ## 자막 검출 (D-15)
