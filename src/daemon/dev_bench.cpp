@@ -22,6 +22,7 @@
 #include "democue/audio_ring.h"
 #include "democue/compare/align.h"
 #include "democue/shared/log_names.h"
+#include "democue/shared/report_names.h"
 #include "democue/shared/wire_name.h"
 #include "democue/sources.h"
 #include "democue/speech.h"
@@ -322,11 +323,11 @@ void print_wer(const std::vector<TimelineEntry>& timeline, const std::vector<Utt
   std::cout << "wer_strict\t" << a.wer << "\tS " << a.substituted << "\tD " << a.missing << "\tI "
             << a.inserted << "\tscript_words " << a.matched + a.substituted + a.missing << '\n';
   for (const compare::WordDiff& d : a.diffs) {
-    if (d.kind == compare::DiffKind::kSubstituted) {
+    if (d.kind == DiffKind::kSubstituted) {
       std::cout << "wer_error\tsubstituted\t" << d.intended << '\t' << d.heard << '\n';
-    } else if (d.kind == compare::DiffKind::kMissing) {
+    } else if (d.kind == DiffKind::kMissing) {
       std::cout << "wer_error\tmissing\t" << d.intended << '\n';
-    } else if (d.kind == compare::DiffKind::kInserted) {
+    } else if (d.kind == DiffKind::kInserted) {
       std::cout << "wer_error\tinserted\t\t" << d.heard << '\n';
     }
   }

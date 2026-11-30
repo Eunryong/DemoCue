@@ -7,13 +7,14 @@
 #include <span>
 #include <variant>
 
-#include "cause_json.h"  // IWYU pragma: keep (Cause to_json)
 #include "democue/compare/align.h"
 #include "democue/compare/report.h"
 #include "democue/compare/screen_view.h"
 #include "democue/compare/snapshot.h"
 #include "democue/compare/wire.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/report_names.h"
+#include "democue/shared/wire_name.h"
 
 namespace democue::compare {
 
@@ -197,7 +198,7 @@ nlohmann::ordered_json check_data(const NarrationCheck& check, const Snapshot& s
   return {
       {"speech", check.speech ? speech_json(check, *check.speech, wall) : json(nullptr)},
       {"screen", screen_json(check, snapshot, thresholds)},
-      {"cause", check.cause},
+      {"cause", wire_name(check.cause)},
       {"consistency", consistency},
   };
 }

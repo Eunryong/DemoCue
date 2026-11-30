@@ -10,12 +10,13 @@ target_compile_options(democued_scene_eval PRIVATE ${DEMOCUE_WARNINGS})
 
 add_library(democued_asr_eval STATIC asr_eval.cpp)
 target_include_directories(democued_asr_eval PUBLIC .)
-target_link_libraries(democued_asr_eval PUBLIC democue_engine)
+target_link_libraries(democued_asr_eval PUBLIC democue_engine PRIVATE democue_shared)
 target_compile_options(democued_asr_eval PRIVATE ${DEMOCUE_WARNINGS})
 
 add_library(democued_report_eval STATIC report_eval.cpp dev_eval.cpp)
 target_include_directories(democued_report_eval PUBLIC .)
-target_link_libraries(democued_report_eval PUBLIC democued_asr_eval PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(democued_report_eval
+  PUBLIC democued_asr_eval PRIVATE democue_shared nlohmann_json::nlohmann_json)
 target_compile_options(democued_report_eval PRIVATE ${DEMOCUE_WARNINGS})
 
 add_library(democued_dev_bench STATIC dev_bench.cpp)

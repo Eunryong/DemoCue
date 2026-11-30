@@ -23,6 +23,7 @@
 #include "democue/protocol/framing.h"
 #include "democue/protocol/request.h"
 #include "democue/protocol/runtime.h"
+#include "democue/shared/report_names.h"
 #include "democue_test/schema.h"
 #include "democue_test/temp_path.h"
 #include "fake_engines.h"
@@ -136,7 +137,7 @@ TEST_F(AnalyzeTest, TheReportFiltersOfTheRequestApply) {
   proto::AnalyzeArgs filtered = args();
   filtered.query.include_ok = false;
   filtered.query.min_severity = 1;
-  filtered.query.types = {proto::ItemType::kPipelineGap};
+  filtered.query.types = {ItemType::kPipelineGap};
   const auto [meta, reply] = run(filtered);
   ASSERT_TRUE(std::holds_alternative<json>(reply));
   // Offline nothing is dropped, so no scene lacks its OCR.

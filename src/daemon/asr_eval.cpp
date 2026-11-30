@@ -13,6 +13,8 @@
 
 #include "democue/audio_ring.h"
 #include "democue/compare/normalize.h"
+#include "democue/shared/report_names.h"
+#include "democue/shared/wire_name.h"
 #include "democue/speech.h"
 #include "democue/speech_segmenter.h"
 
@@ -53,7 +55,7 @@ std::vector<std::string> expected_labels(std::string_view expected) {
     const std::string_view kind = std::string_view(entry).substr(0, colon);
     const std::string_view rest = std::string_view(entry).substr(colon + 1);
     const std::size_t arrow = rest.find('>');
-    if (kind == "inserted") {
+    if (kind == wire_name(DiffKind::kInserted)) {
       out.push_back(diff_label(kind, "", rest));
     } else if (arrow == std::string_view::npos) {
       out.push_back(diff_label(kind, rest, ""));

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "democue/compare/normalize.h"
+#include "democue/shared/report_names.h"
 #include "democue/speech.h"
 #include "hangul.h"
 #include "heard.h"
@@ -394,20 +395,6 @@ IntentAlignment align_intent(const NarrationIntent& intent, std::span<const Utte
     out.delay_ms = *out.alignment.actual_start_ms - intent.t_start_ms;
   }
   return out;
-}
-
-std::string_view wire_name(DiffKind kind) {
-  switch (kind) {
-    case DiffKind::kMatch:
-      return "match";
-    case DiffKind::kSubstituted:
-      return "substituted";
-    case DiffKind::kMissing:
-      return "missing";
-    case DiffKind::kInserted:
-      return "inserted";
-  }
-  return "";
 }
 
 }  // namespace democue::compare

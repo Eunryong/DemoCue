@@ -16,6 +16,7 @@
 #include "democue/compare/align.h"
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
+#include "democue/shared/report_names.h"
 #include "democue/speech.h"
 #include "dtw.h"
 #include "heard.h"

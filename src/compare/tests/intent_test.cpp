@@ -12,6 +12,7 @@
 #include "democue/compare/align.h"
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
+#include "democue/shared/report_names.h"
 #include "test_snapshot.h"
 
 namespace democue::compare {

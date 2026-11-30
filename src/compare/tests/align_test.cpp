@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "democue/compare/normalize.h"
+#include "democue/shared/report_names.h"
 #include "democue/speech.h"
 
 namespace democue::compare {

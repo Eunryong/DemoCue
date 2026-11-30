@@ -9,7 +9,7 @@ add_library(democue_protocol STATIC
   src/time.cpp
   src/values.cpp)
 target_include_directories(democue_protocol PUBLIC include)
-target_link_libraries(democue_protocol PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(democue_protocol PUBLIC democue_shared nlohmann_json::nlohmann_json)
 target_compile_definitions(democue_protocol PRIVATE DEMOCUE_VERSION="${PROJECT_VERSION}")
 target_compile_options(democue_protocol PRIVATE ${DEMOCUE_WARNINGS})
 

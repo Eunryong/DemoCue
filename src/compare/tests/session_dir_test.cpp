@@ -15,6 +15,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/report_names.h"
 #include "democue/speech.h"
 #include "democue_test/temp_path.h"
 

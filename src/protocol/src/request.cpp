@@ -14,6 +14,7 @@
 #include "democue/protocol/commands.h"
 #include "democue/protocol/errors.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/report_names.h"
 #include "values.h"
 
 namespace democue::proto {

@@ -29,6 +29,7 @@
 #include "democue/ocr_worker.h"
 #include "democue/session_clock.h"
 #include "democue/shared/log_names.h"
+#include "democue/shared/report_names.h"
 #include "democue/shared/wire_name.h"
 #include "democue/speech.h"
 #include "democue/vision.h"
@@ -41,18 +42,6 @@ namespace fs = std::filesystem;
 
 std::int64_t to_ms(SessionTime t) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(t).count();
-}
-
-std::string_view name(compare::Hint h) {
-  switch (h) {
-    case compare::Hint::kAuto:
-      return "auto";
-    case compare::Hint::kScreen:
-      return "screen";
-    case compare::Hint::kNone:
-      return "none";
-  }
-  return "";
 }
 
 std::string json(const LatencyStats& s) {
@@ -185,10 +174,10 @@ std::string json(const compare::IntentAlignment& a) {
   }
   std::string diffs;
   for (const compare::WordDiff& d : s.diffs) {
-    if (d.kind != compare::DiffKind::kMatch) {
+    if (d.kind != DiffKind::kMatch) {
       diffs +=
           std::format(R"({}{{"kind":"{}","intended":{},"heard":{},"t_ms":{},"similarity":{:.3f}}})",
-                      diffs.empty() ? "" : ",", compare::wire_name(d.kind), json_string(d.intended),
+                      diffs.empty() ? "" : ",", wire_name(d.kind), json_string(d.intended),
                       json_string(d.heard), d.t_ms, d.similarity);
     }
   }
@@ -206,7 +195,7 @@ std::string json(const compare::TimedIntent& i) {
   return std::format(
       R"({{"event":"{}","intent_id":{},"text":{},"t_start_ms":{},"t_end_ms":{},"hint":"{}"}})",
       wire_name(LogEvent::kIntent), i.intent_id, json_string(i.text), i.t_start_ms,
-      json_or_null(i.t_end_ms), name(i.hint));
+      json_or_null(i.t_end_ms), wire_name(i.hint));
 }
 
 std::ofstream open_for_writing(const fs::path& file) {

@@ -13,7 +13,7 @@ add_library(democue_compare STATIC
   src/consistency.cpp
   src/screen_view.cpp)
 target_include_directories(democue_compare PUBLIC include)
-target_link_libraries(democue_compare PUBLIC democue_speech)
+target_link_libraries(democue_compare PUBLIC democue_shared democue_speech)
 target_compile_options(democue_compare PRIVATE ${DEMOCUE_WARNINGS})
 
 # Reads a session log directory and writes report.json. The file I/O and JSON stay out of

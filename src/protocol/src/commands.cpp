@@ -18,6 +18,8 @@
 #include <variant>
 
 #include "democue/protocol/errors.h"
+#include "democue/shared/report_names.h"
+#include "democue/shared/wire_name.h"
 
 namespace democue::proto {
 
@@ -30,14 +32,7 @@ using enum Kind;
 constexpr std::array<sv, 1> kVideoKinds{"file"};
 constexpr std::array<sv, 2> kAudioKinds{"file", "from_video"};
 constexpr std::array<sv, 1> kProfiles{"default"};  // until profiles exist (daemon-cli-stage6.md)
-constexpr std::array<sv, 3> kHints{"auto", "screen", "none"};
 constexpr std::array<sv, 4> kMatches{"contains", "exact", "regex", "fuzzy"};
-constexpr std::array<sv, 4> kItemTypes{
-    "speech_fidelity",
-    "content_sync",
-    "internal_consistency",
-    "pipeline_gap",
-};
 
 // Flag::with conditions.
 constexpr std::array<sv, 1> kOnAudioFile{"audio-kind=file"};
@@ -97,7 +92,12 @@ constexpr std::array kCheck{
     Flag{.name = "text-file", .kind = kPath, .group = "text"},
     Flag{.name = "start", .kind = kTime, .required = true},
     Flag{.name = "end", .kind = kTime},
-    Flag{.name = "hint", .kind = kEnum, .values = kHints, .fallback = "auto"},
+    Flag{
+        .name = "hint",
+        .kind = kEnum,
+        .values = WireNames<Hint>::kNames,
+        .fallback = wire_name(Hint::kAuto),
+    },
     Flag{.name = "wait-final-ms", .kind = kInt, .max = 10'000, .fallback = "0"},
 };
 
@@ -138,7 +138,7 @@ constexpr std::array kWaitSpeechEnd{
 
 // design.md 8.8; analyze takes the same filters (8.9).
 constexpr std::array kReportFilters{
-    Flag{.name = "types", .kind = kList, .values = kItemTypes},
+    Flag{.name = "types", .kind = kList, .values = WireNames<ItemType>::kNames},
     Flag{.name = "min-severity", .kind = kNumber, .max = 1, .fallback = "0"},
     Flag{.name = "include-ok", .kind = kSwitch},
     Flag{.name = "limit", .kind = kInt, .min = 1, .max = 1'000, .fallback = "200"},

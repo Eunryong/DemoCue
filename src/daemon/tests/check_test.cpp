@@ -26,6 +26,7 @@
 #include "democue/protocol/time.h"
 #include "democue/session_clock.h"
 #include "democue/session_log.h"
+#include "democue/shared/report_names.h"
 #include "democue/speech.h"
 #include "democue/state_store.h"
 #include "democue/vision.h"
@@ -105,7 +106,7 @@ Utterance heard(std::int64_t id, std::int64_t t_start_ms, std::int64_t t_end_ms,
 }
 
 proto::CheckArgs asked(const std::string& text, std::int64_t start_ms,
-                       std::optional<std::int64_t> end_ms, proto::Hint hint = proto::Hint::kAuto) {
+                       std::optional<std::int64_t> end_ms, Hint hint = Hint::kAuto) {
   return {
       .text = text,
       .start = proto::SessionMs{start_ms},
@@ -191,10 +192,10 @@ TEST_F(CheckTest, ARepeatIsTheSameIntentAndOnlyAChangeIsJournaled) {
   EXPECT_EQ(again.at("check_id"), 2);
   EXPECT_EQ(again.at("intent_id"), 1);
   EXPECT_EQ(journaled().size(), 1U);
-  const json ended = data_of(asked("도착했어요", 900, 2600, proto::Hint::kNone));
+  const json ended = data_of(asked("도착했어요", 900, 2600, Hint::kNone));
   EXPECT_EQ(ended.at("intent_id"), 1);
   EXPECT_EQ(ended.at("screen").at("not_comparable_reason"), "intro_hint");
-  data_of(asked("도착했어요", 900, std::nullopt, proto::Hint::kNone));  // keeps the end
+  data_of(asked("도착했어요", 900, std::nullopt, Hint::kNone));  // keeps the end
   const auto lines = journaled();
   ASSERT_EQ(lines.size(), 2U);
   EXPECT_EQ(lines.at(1), R"({"event":"intent","intent_id":1,"text":"도착 했어요","t_start_ms":900,)"

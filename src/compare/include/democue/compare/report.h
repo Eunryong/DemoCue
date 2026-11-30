@@ -11,6 +11,7 @@
 
 #include "democue/compare/align.h"
 #include "democue/compare/snapshot.h"
+#include "democue/shared/report_names.h"
 
 namespace democue::compare {
 
@@ -46,11 +47,6 @@ inline constexpr Thresholds kThresholds{
 inline constexpr std::array<std::int64_t, 10> kShiftProbeMs{
     -10000, -5000, -3000, -2000, -1000, 1000, 2000, 3000, 5000, 10000,
 };
-
-enum class Cause : std::uint8_t { kNone, kTts, kScreenTiming, kContent, kUnknown };
-
-// design.md 6.5 comparable_hint (D-16 C). kScreen is scored like kAuto until a rule needs it.
-enum class Hint : std::uint8_t { kAuto, kScreen, kNone };
 
 // The agent's check (design.md 6.5, 8.5) as a narration unit, in media time.
 struct TimedIntent {
@@ -191,17 +187,10 @@ struct ConsistencyFinding {
   double confidence = 0;  // min OCR confidence of the evidence (x 0.5 when truncated)
 };
 
-// design.md 6.8 order. analyze() gives no kPipelineGap: the report adds one per scene whose OCR the
-// snapshot shows dropped.
-enum class ItemType : std::uint8_t {
-  kSpeechFidelity,
-  kContentSync,
-  kInternalConsistency,
-  kPipelineGap,
-};
-
 // design.md 6.8, problems only: a unit with cause != none gives one item whose type follows the
 // cause (tts: speech_fidelity, else content_sync); a finding gives one internal_consistency item.
+// analyze() gives no kPipelineGap: the report adds one per scene whose OCR the snapshot shows
+// dropped.
 struct ReportItem {
   std::int64_t t_ms = 0;
   ItemType type = ItemType::kContentSync;

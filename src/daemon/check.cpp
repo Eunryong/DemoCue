@@ -38,13 +38,6 @@ using json = nlohmann::ordered_json;
 // design.md 8.5: an intent spans at most 60 s.
 constexpr std::int64_t kMaxIntentMs = 60'000;
 
-// Indexed by proto::Hint; both list design.md 8.5's hints in the same order.
-constexpr std::array<compare::Hint, 3> kHints{
-    compare::Hint::kAuto,
-    compare::Hint::kScreen,
-    compare::Hint::kNone,
-};
-
 // Indexed by compare::Maturity.
 constexpr std::array<std::string_view, 3> kStatus{"final", "pending", "no_speech"};
 
@@ -196,7 +189,7 @@ proto::Reply check(const proto::CheckArgs& args, const Live& live, IntentBook& i
           .text = args.text,
           .t_start_ms = t0,
           .t_end_ms = t1,
-          .hint = kHints.at(static_cast<std::size_t>(args.hint)),
+          .hint = args.hint,
       },
       live.now_ms());
   if (!registered) {

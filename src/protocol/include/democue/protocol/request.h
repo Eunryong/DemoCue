@@ -11,19 +11,13 @@
 #include "democue/protocol/commands.h"
 #include "democue/protocol/errors.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/report_names.h"
 
 namespace democue::proto {
 
 // Each enum lists its flag's values in table order.
 enum class AudioKind : std::uint8_t { kFile, kFromVideo };
-enum class Hint : std::uint8_t { kAuto, kScreen, kNone };
 enum class MatchMode : std::uint8_t { kContains, kExact, kRegex, kFuzzy };
-enum class ItemType : std::uint8_t {
-  kSpeechFidelity,
-  kContentSync,
-  kInternalConsistency,
-  kPipelineGap,
-};
 
 struct TextAppears {
   std::string text;

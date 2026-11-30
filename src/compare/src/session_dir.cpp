@@ -23,6 +23,7 @@
 #include "democue/compare/snapshot.h"
 #include "democue/protocol/time.h"
 #include "democue/shared/log_names.h"
+#include "democue/shared/report_names.h"
 #include "democue/shared/wire_name.h"
 #include "democue/speech.h"
 #include "thresholds_json.h"  // IWYU pragma: keep (Thresholds to_json and from_json)
@@ -231,16 +232,11 @@ proto::WallClock read_wall_clock(const fs::path& file) {
 }
 
 Hint hint(const std::string& name) {
-  constexpr std::array<std::pair<std::string_view, Hint>, 3> kHints{{
-      {"auto", Hint::kAuto},
-      {"screen", Hint::kScreen},
-      {"none", Hint::kNone},
-  }};  // NOLINT(readability-trailing-comma): the outer braces are std::array's own aggregate
-  const auto* it = std::ranges::find(kHints, name, &std::pair<std::string_view, Hint>::first);
-  if (it == kHints.end()) {
+  const std::optional<Hint> parsed = parse_wire<Hint>(name);
+  if (!parsed) {
     throw std::invalid_argument("unknown hint " + name);
   }
-  return it->second;
+  return *parsed;
 }
 
 // intents.jsonl: a line per registration or update of an intent; the last line per id holds it.

@@ -15,6 +15,7 @@
 #include "democue/protocol/errors.h"
 #include "democue/protocol/request.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/report_names.h"
 #include "democue_test/schema.h"
 #include "report_fixture.h"
 
@@ -41,7 +42,7 @@ TEST(ReportReplyTest, DroppedOcrSceneIsAPipelineGap) {
       "t_start_ms":5000,"t_end_ms":9000})"));
 }
 
-json filtered(const std::vector<proto::ItemType>& types, double min_severity, bool include_ok) {
+json filtered(const std::vector<ItemType>& types, double min_severity, bool include_ok) {
   proto::ReportArgs args = every_item(include_ok);
   args.query.types = types;
   args.query.min_severity = min_severity;
@@ -58,15 +59,14 @@ std::vector<std::string> types_of(const json& out) {
 
 TEST(ReportReplyTest, FiltersByTypeAndSeverityButSummarizesEverything) {
   constexpr double kSevere = 0.6;
-  const json speech = filtered({proto::ItemType::kSpeechFidelity}, 0, false);
+  const json speech = filtered({ItemType::kSpeechFidelity}, 0, false);
   EXPECT_EQ(types_of(speech), std::vector<std::string>{"speech_fidelity"});
   EXPECT_EQ(speech.at("summary"), written(false).at("summary"));
   // Severities: finding 1, content 0.75, gap 1, speech 0.5.
   EXPECT_EQ(types_of(filtered({}, kSevere, false)),
             (std::vector<std::string>{"internal_consistency", "content_sync", "pipeline_gap"}));
-  EXPECT_EQ(
-      types_of(filtered({proto::ItemType::kPipelineGap, proto::ItemType::kContentSync}, 0, true)),
-      (std::vector<std::string>{"content_sync", "pipeline_gap", "content_sync"}));
+  EXPECT_EQ(types_of(filtered({ItemType::kPipelineGap, ItemType::kContentSync}, 0, true)),
+            (std::vector<std::string>{"content_sync", "pipeline_gap", "content_sync"}));
 }
 
 TEST(ReportReplyTest, PagesWithTheCursorUntilTheEnd) {

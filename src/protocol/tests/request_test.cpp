@@ -13,6 +13,7 @@
 #include "democue/protocol/commands.h"
 #include "democue/protocol/errors.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/report_names.h"
 
 namespace {
 
@@ -89,7 +90,7 @@ TEST(RequestTest, CheckTakesTextAndTimes) {
   EXPECT_EQ(check.text, "도착 후에는");
   EXPECT_TRUE(std::holds_alternative<proto::WallTime>(check.start));
   EXPECT_TRUE(check.end.has_value());
-  EXPECT_EQ(check.hint, proto::Hint::kNone);
+  EXPECT_EQ(check.hint, democue::Hint::kNone);
   EXPECT_EQ(check.wait_final_ms, 2000);
 }
 
@@ -149,7 +150,7 @@ TEST(RequestTest, ReportAndAnalyzeShareTheFilters) {
   const auto report = args_of<proto::ReportArgs>(
       parse_line("report --types content_sync,pipeline_gap --include-ok --cursor o:200"));
   EXPECT_EQ(report.query.types,
-            (std::vector{proto::ItemType::kContentSync, proto::ItemType::kPipelineGap}));
+            (std::vector{democue::ItemType::kContentSync, democue::ItemType::kPipelineGap}));
   EXPECT_TRUE(report.query.include_ok);
   EXPECT_EQ(report.query.limit, 200);
   EXPECT_EQ(report.cursor, "o:200");

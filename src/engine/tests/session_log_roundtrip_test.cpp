@@ -16,6 +16,7 @@
 #include "democue/ocr_worker.h"
 #include "democue/session_log.h"
 #include "democue/shared/log_names.h"
+#include "democue/shared/report_names.h"
 #include "democue/speech.h"
 #include "democue/vision.h"
 #include "log_files.h"
@@ -138,14 +139,14 @@ TEST(SessionLogRoundTripTest, WritesAnIntentLinePerRecord) {
       .text = "도착 \"후\"",
       .t_start_ms = 1000,
       .t_end_ms = std::nullopt,
-      .hint = compare::Hint::kAuto,
+      .hint = Hint::kAuto,
   };
   const compare::TimedIntent ended{
       .intent_id = 1,
       .text = "도착 \"후\"",
       .t_start_ms = 1000,
       .t_end_ms = 4000,
-      .hint = compare::Hint::kScreen,
+      .hint = Hint::kScreen,
   };
   const test::TempDir dir;
   PipelineMetrics metrics;
@@ -173,21 +174,21 @@ TEST(SessionLogRoundTripTest, TheReportReadsTheLastLineOfEachIntent) {
       .text = "도착 후에는",
       .t_start_ms = 1000,
       .t_end_ms = std::nullopt,
-      .hint = compare::Hint::kAuto,
+      .hint = Hint::kAuto,
   };
   const compare::TimedIntent ended{
       .intent_id = 1,
       .text = "도착 후에는",
       .t_start_ms = 1000,
       .t_end_ms = 4000,
-      .hint = compare::Hint::kNone,
+      .hint = Hint::kNone,
   };
   const compare::TimedIntent second{
       .intent_id = 2,
       .text = "출발",
       .t_start_ms = 5000,
       .t_end_ms = 6000,
-      .hint = compare::Hint::kScreen,
+      .hint = Hint::kScreen,
   };
   ASSERT_TRUE(log.record(first));
   ASSERT_TRUE(log.record(second));
@@ -200,9 +201,9 @@ TEST(SessionLogRoundTripTest, TheReportReadsTheLastLineOfEachIntent) {
   EXPECT_EQ(read.intents.at(0).text, "도착 후에는");
   EXPECT_EQ(read.intents.at(0).t_start_ms, 1000);
   EXPECT_EQ(read.intents.at(0).t_end_ms, 4000);
-  EXPECT_EQ(read.intents.at(0).hint, compare::Hint::kNone);
+  EXPECT_EQ(read.intents.at(0).hint, Hint::kNone);
   EXPECT_EQ(read.intents.at(1).intent_id, 2);
-  EXPECT_EQ(read.intents.at(1).hint, compare::Hint::kScreen);
+  EXPECT_EQ(read.intents.at(1).hint, Hint::kScreen);
 }
 
 }  // namespace

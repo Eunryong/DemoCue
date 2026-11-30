@@ -17,7 +17,6 @@
 #include <variant>
 #include <vector>
 
-#include "cause_json.h"  // IWYU pragma: keep (Cause to_json)
 #include "democue/compare/report.h"
 #include "democue/compare/screen_view.h"
 #include "democue/compare/session_dir.h"
@@ -27,17 +26,11 @@
 #include "democue/protocol/envelope.h"
 #include "democue/protocol/errors.h"
 #include "democue/protocol/request.h"
+#include "democue/shared/report_names.h"
+#include "democue/shared/wire_name.h"
 #include "thresholds_json.h"  // IWYU pragma: keep (Thresholds to_json)
 
 namespace democue::compare {
-
-// The wire names of report.json (design.md 8.8).
-NLOHMANN_JSON_SERIALIZE_ENUM(ItemType, {
-                                           {ItemType::kSpeechFidelity, "speech_fidelity"},
-                                           {ItemType::kContentSync, "content_sync"},
-                                           {ItemType::kInternalConsistency, "internal_consistency"},
-                                           {ItemType::kPipelineGap, "pipeline_gap"},
-                                       })
 
 namespace {
 
@@ -71,8 +64,6 @@ json or_null(const std::optional<T>& value) {
   return value ? json(*value) : json(nullptr);
 }
 
-std::string wire(const auto& value) { return json(value).template get<std::string>(); }
-
 json screen_top_text(const Snapshot& snapshot, std::optional<std::int64_t> scene_id,
                      const Thresholds& thresholds) {
   if (!scene_id) {
@@ -98,8 +89,8 @@ json item_json(const SessionDir& session, const ReportItem& item, const Threshol
                const ItemBody& body) {
   return {
       {"t", timestamp(item.t_ms, session.wall)},
-      {"type", item.type},
-      {"cause", item.cause},
+      {"type", wire_name(item.type)},
+      {"cause", wire_name(item.cause)},
       {"severity_score", item.severity},
       {"intended_text", body.intended_text},
       {"heard_text", body.heard_text},
@@ -262,18 +253,9 @@ std::vector<ReportItem> listed_items(std::vector<ReportItem> items, const Report
   return items;
 }
 
-// Indexed by proto::ItemType; both list design.md 8.8's types in the same order.
-constexpr std::array<ItemType, 4> kItemTypes{
-    ItemType::kSpeechFidelity,
-    ItemType::kContentSync,
-    ItemType::kInternalConsistency,
-    ItemType::kPipelineGap,
-};
-
 bool selected(const ReportItem& item, const proto::ReportQuery& query) {
-  const bool typed = query.types.empty() || std::ranges::any_of(query.types, [&](auto type) {
-                       return kItemTypes.at(static_cast<std::size_t>(type)) == item.type;
-                     });
+  const bool typed =
+      query.types.empty() || std::ranges::find(query.types, item.type) != query.types.end();
   return typed && item.severity >= query.min_severity;
 }
 
@@ -298,8 +280,8 @@ json summary_json(const SessionDir& session, const Report& report,
   std::map<std::string, int> by_type;
   std::map<std::string, int> by_cause;
   for (const ReportItem& item : problems) {
-    ++by_type.try_emplace(wire(item.type), 0).first->second;
-    ++by_cause.try_emplace(wire(item.cause), 0).first->second;
+    ++by_type.try_emplace(std::string(wire_name(item.type)), 0).first->second;
+    ++by_cause.try_emplace(std::string(wire_name(item.cause)), 0).first->second;
   }
   const auto& scenes = session.snapshot.scenes;
   const auto ocred = std::ranges::count_if(

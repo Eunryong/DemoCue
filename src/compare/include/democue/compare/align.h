@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "democue/shared/report_names.h"
 #include "democue/speech.h"
 
 namespace democue::compare {
@@ -18,11 +19,6 @@ struct AlignThresholds {
 // T_word 0.8 is the design.md 7.2 draft value; 1.0 counts every ASR slip, for WER.
 inline constexpr AlignThresholds kComparisonThresholds{.word_match_sim = 0.8};
 inline constexpr AlignThresholds kStrictThresholds{.word_match_sim = 1.0};
-
-enum class DiffKind : std::uint8_t { kMatch, kSubstituted, kMissing, kInserted };
-
-// The name of a diff kind in alignments.jsonl and report.json.
-std::string_view wire_name(DiffKind kind);
 
 // One row of comparison 1 (design.md 7.2 step 3). intended is empty for kInserted, heard is empty
 // for kMissing; both are surface text as written in the script and by whisper.

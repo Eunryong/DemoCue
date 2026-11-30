@@ -15,6 +15,8 @@
 #include <vector>
 
 #include "asr_eval.h"
+#include "democue/shared/report_names.h"
+#include "democue/shared/wire_name.h"
 
 namespace democue::dev {
 
@@ -24,16 +26,12 @@ using nlohmann::json;
 
 constexpr std::int64_t kWindowMs = 1000;  // design.md 10.2: within ±1 s of the labeled line
 
-constexpr std::array<std::string_view, 5> kCauses{
-    "none", "tts", "screen_timing", "content", "unknown",
-};
-
 LineType line_type(const std::string& name) {
   constexpr std::array<std::pair<std::string_view, LineType>, 4> kNames{{
       {"none", LineType::none},
       {"excluded", LineType::excluded},
-      {"speech_fidelity", LineType::speech_fidelity},
-      {"content_sync", LineType::content_sync},
+      {wire_name(ItemType::kSpeechFidelity), LineType::speech_fidelity},
+      {wire_name(ItemType::kContentSync), LineType::content_sync},
   }};  // NOLINT(readability-trailing-comma): the outer braces are std::array's own aggregate
   const auto* it = std::ranges::find(kNames, name, &std::pair<std::string_view, LineType>::first);
   if (it == kNames.end()) {
@@ -79,14 +77,15 @@ void add_item(const json& item, Report& report) {
   const std::int64_t t_ms = item.at("t").at("t_ms").get<std::int64_t>();
   const auto type = item.at("type").get<std::string>();
   const auto cause = item.at("cause").get<std::string>();
-  if (std::ranges::find(kCauses, cause) == kCauses.end()) {
+  if (!parse_wire<Cause>(cause)) {
     throw std::runtime_error("unknown cause " + cause);
   }
-  if (type == "internal_consistency") {
+  if (type == wire_name(ItemType::kInternalConsistency)) {
     report.findings.push_back(
         {.t_ms = t_ms, .kind = item.at("evidence").at("kind").get<std::string>()});
-  } else if (type == "speech_fidelity" || type == "content_sync") {
-    if (cause == "none") {
+  } else if (type == wire_name(ItemType::kSpeechFidelity) ||
+             type == wire_name(ItemType::kContentSync)) {
+    if (cause == wire_name(Cause::kNone)) {
       ++report.ok_checks;
       return;
     }
@@ -96,7 +95,7 @@ void add_item(const json& item, Report& report) {
         .cause = cause,
         .diffs = speech_diffs(item.at("evidence").at("speech")),
     });
-  } else if (type != "pipeline_gap") {
+  } else if (type != wire_name(ItemType::kPipelineGap)) {
     throw std::runtime_error("unknown item type " + type);
   }
 }
