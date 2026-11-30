@@ -39,10 +39,18 @@ struct Heard {
 // Whisper ends most sentences with . ? or !, but drops them in long finals (demo2's 25 s forced
 // finals). Narration is polite or formal speech, whose sentences end in one of these endings.
 constexpr std::array<std::string_view, 3> kSentenceEndings{"니다", "요", "까"};
+// Sino-Korean nouns that end in 요 and stand as their own word ("주요 기능", "필요 없는"); with a
+// particle or 하다 after them ("필요해요") the word ends elsewhere or really ends the sentence.
+constexpr std::array<std::string_view, 6> kNounsEndingInYo{
+    "주요", "필요", "중요", "불필요", "개요", "수요",
+};
 
 bool ends_sentence(std::string_view word) {
   if (!word.empty() && std::string_view(".?!").find(word.back()) != std::string_view::npos) {
     return true;
+  }
+  if (std::ranges::find(kNounsEndingInYo, word) != kNounsEndingInYo.end()) {
+    return false;
   }
   return std::ranges::any_of(kSentenceEndings,
                              [&](std::string_view ending) { return word.ends_with(ending); });
