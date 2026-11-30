@@ -4,6 +4,8 @@ project(DemoCue VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# democue finds democued as its sibling, so every executable goes to one directory.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Applied per target, never globally, so third-party code keeps its own flags (CLAUDE.md 4).
 if(MSVC)
