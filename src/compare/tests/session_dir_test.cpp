@@ -196,15 +196,20 @@ TEST(SessionDirTest, AnalysisWithoutAScriptDropsAnEarlierScript) {
   EXPECT_TRUE(read_session_dir(session.path()).script.empty());
 }
 
-// A pipeline run rewrites the logs, so a later report must not read an earlier analysis's inputs,
-// even when the run fails before it saves its own. Removing twice is not an error.
-TEST(SessionDirTest, RemovedAnalyzeInputsDoNotReadBack) {
+// A run that fails before it writes its own logs and summary must leave nothing of an earlier run
+// to be read as its result (a stale summary.json made a failed run look finished). Removing twice
+// is not an error, and session.json stays.
+TEST(SessionDirTest, RemovingRunOutputsLeavesOnlySessionJson) {
   const SessionCopy session;
-  remove_analyze_inputs(session.path());
-  remove_analyze_inputs(session.path());
-  const SessionDir read = read_session_dir(session.path());
-  EXPECT_FALSE(read.input.has_value());
-  EXPECT_TRUE(read.script.empty());
+  session.write("report.json", "{}\n");
+  session.write("session.json", "{}\n");
+  remove_run_outputs(session.path());
+  remove_run_outputs(session.path());
+  std::vector<std::string> left;
+  for (const auto& entry : fs::directory_iterator(session.path())) {
+    left.push_back(entry.path().filename().string());
+  }
+  EXPECT_EQ(left, std::vector<std::string>{"session.json"});
 }
 
 TEST(SessionDirTest, MalformedLineIsNamedByFileAndLine) {

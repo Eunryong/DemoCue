@@ -129,8 +129,8 @@ std::optional<std::int64_t> parse_ms(std::optional<std::string_view> text) {
   return ms;
 }
 
-// A run clears analyze.json and script.txt in its output directory before it starts
-// (remove_analyze_inputs), so a script kept in that directory could be deleted.
+// A run clears what an earlier run left in its output directory, script.txt included, before it
+// starts (remove_run_outputs), so a script kept in that directory could be deleted.
 bool inside(const std::filesystem::path& file, const std::filesystem::path& dir) {
   const auto parent =
       std::filesystem::weakly_canonical(std::filesystem::absolute(file)).parent_path();

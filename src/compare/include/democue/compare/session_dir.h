@@ -59,9 +59,10 @@ std::vector<std::string> read_script(const std::filesystem::path& file);
 void write_analyze_inputs(const std::filesystem::path& dir, const AnalyzeInput& input,
                           const std::optional<std::filesystem::path>& script);
 
-// Removes analyze.json and script.txt from `dir` if they exist, so a run that rewrites the logs
-// leaves none of an earlier analysis's inputs behind. Throws on a removal failure.
-void remove_analyze_inputs(const std::filesystem::path& dir);
+// Removes what an earlier run wrote to `dir` (the event logs, summary.json, report.json and an
+// analysis's inputs) if present, so a run that fails partway leaves none of it to be read as its
+// own. session.json, written by the daemon before the run, stays. Throws on a removal failure.
+void remove_run_outputs(const std::filesystem::path& dir);
 
 // kThresholds with the fields present in the JSON object in `file` replaced. Throws
 // std::runtime_error naming the file for an unknown key, a wrong type or malformed JSON.

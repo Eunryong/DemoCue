@@ -114,8 +114,8 @@ std::optional<proto::Error> run_analysis(const proto::AnalyzeArgs& args, const f
   // declared first, so it outlives the engine that reads it.
   std::optional<SteadySessionClock> clock;
   try {
-    // The engine truncates the logs of an earlier run in `log_dir`; its inputs must go with them.
-    compare::remove_analyze_inputs(log_dir);
+    // Nothing of an earlier run in `log_dir` may be read as this one's, should this one fail.
+    compare::remove_run_outputs(log_dir);
     auto opened = open_engine(
         {
             .video = args.video,

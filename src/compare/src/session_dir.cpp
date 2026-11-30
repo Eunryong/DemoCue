@@ -355,9 +355,14 @@ void write_analyze_inputs(const fs::path& dir, const AnalyzeInput& input,
   }
 }
 
-void remove_analyze_inputs(const fs::path& dir) {
-  fs::remove(dir / "analyze.json");
-  fs::remove(dir / "script.txt");
+void remove_run_outputs(const fs::path& dir) {
+  constexpr std::array<std::string_view, 9> kRunOutputs{
+      "metrics.jsonl", "scenes.jsonl", "utterances.jsonl", "alignments.jsonl", "intents.jsonl",
+      "summary.json",  "report.json",  "analyze.json",     "script.txt",
+  };
+  for (const std::string_view name : kRunOutputs) {
+    fs::remove(dir / name);
+  }
 }
 
 Thresholds read_thresholds(const fs::path& file) {
