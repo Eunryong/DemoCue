@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <mutex>
 #include <nlohmann/json.hpp>
@@ -138,7 +139,7 @@ Daemon::Reply Daemon::start(const proto::StartArgs& args, steady_clock::time_poi
         std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
     auto made = create_log_dir(args.out, now, "s");
     if (auto* error = std::get_if<proto::Error>(&made)) {
-      state_ = Stopped{};
+      stop_now();
       return {meta, std::move(*error)};
     }
     log_dir = std::get<std::filesystem::path>(std::move(made));
@@ -156,7 +157,7 @@ Daemon::Reply Daemon::start(const proto::StartArgs& args, steady_clock::time_poi
 Daemon::Reply Daemon::started(std::variant<Started, proto::Error> result) {
   const std::scoped_lock lock(mutex_);
   const bool finishing = !std::holds_alternative<Starting>(state_);
-  state_ = Stopped{};
+  stop_now();
   if (auto* error = std::get_if<proto::Error>(&result)) {
     return {meta_of(Command::kStart, nullptr), std::move(*error)};
   }
@@ -202,7 +203,7 @@ Daemon::Reply Daemon::stop(const proto::Request& request) {
                      " had not finished starting; it is cancelled and stops once built",
           .details = {{"session_id", starting->session_id}},
       };
-      state_ = Stopped{};
+      stop_now();
       return {meta_of(Command::kStop, nullptr), std::move(cancelled)};
     }
     auto found = running(request.session);
@@ -210,7 +211,7 @@ Daemon::Reply Daemon::stop(const proto::Request& request) {
       return {meta_of(Command::kStop, nullptr), std::move(*error)};
     }
     session = std::get<Session*>(found);
-    state_ = Stopped{};
+    stop_now();
   }
   const std::chrono::milliseconds drain{std::get<proto::StopArgs>(request.args).drain_timeout_ms};
   proto::Reply reply = stop_session(*session, drain);
@@ -241,6 +242,18 @@ std::size_t Daemon::waiters() const {
   return session_ != nullptr ? session_->engine->store().waiters() : 0;
 }
 
+void Daemon::on_stopped(std::function<void()> wake) {
+  const std::scoped_lock lock(mutex_);
+  on_stopped_ = std::move(wake);
+}
+
+void Daemon::stop_now() {
+  state_ = Stopped{};
+  if (on_stopped_) {
+    on_stopped_();
+  }
+}
+
 bool Daemon::finished() const {
   const std::scoped_lock lock(mutex_);
   return std::holds_alternative<Stopped>(state_);
@@ -250,7 +263,7 @@ void Daemon::finish() {
   Session* session = nullptr;
   {
     const std::scoped_lock lock(mutex_);
-    state_ = Stopped{};
+    stop_now();
     session = session_.get();
   }
   if (session != nullptr) {

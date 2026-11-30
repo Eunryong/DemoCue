@@ -203,6 +203,7 @@ int serve(int listen_fd, int lock_fd, const proto::RuntimeDir& runtime, Daemon& 
   g_signal = 0;  // an earlier serve in this process may have ended on a signal
   std::signal(SIGTERM, on_signal);
   std::signal(SIGINT, on_signal);
+  daemon.on_stopped([fd = wake_write.get()] { wake(fd); });
   std::list<Connection> connections;
   for (;;) {
     std::array<pollfd, 2> watched{{
@@ -228,9 +229,10 @@ int serve(int listen_fd, int lock_fd, const proto::RuntimeDir& runtime, Daemon& 
   std::error_code ignored;
   std::filesystem::remove(runtime.socket, ignored);
   ::close(listen_fd);
-  daemon.finish();      // closes the store, which ends every wait
-  connections.clear();  // joins
-  daemon.finish();      // a start that was loading models when the loop ended
+  daemon.finish();        // closes the store, which ends every wait
+  connections.clear();    // joins
+  daemon.on_stopped({});  // the wake pipe closes on return
+  daemon.finish();        // a start that was loading models when the loop ended
   std::signal(SIGTERM, SIG_DFL);
   std::signal(SIGINT, SIG_DFL);
   g_wake_fd = -1;
