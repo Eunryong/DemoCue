@@ -44,11 +44,14 @@ target_compile_options(democued_server_tests PRIVATE ${DEMOCUE_WARNINGS})
 
 gtest_discover_tests(democued_server_tests)
 
-add_executable(democued_e2e_tests e2e_test.cpp)
+add_executable(democued_e2e_tests analyze_e2e_test.cpp e2e_test.cpp)
+# analyze_e2e_test reuses the CLI tests' CliTest fixture on the fake-bin democue.
+target_include_directories(democued_e2e_tests PRIVATE ${PROJECT_SOURCE_DIR}/cli/tests)
 target_link_libraries(democued_e2e_tests PRIVATE
   democued_fakes democue_test_schema GTest::gtest_main)
 add_dependencies(democued_e2e_tests fake_democued fake_democue)
-target_compile_definitions(democued_e2e_tests PRIVATE DEMOCUE_FAKE_BIN="${DEMOCUE_FAKE_BIN}")
+target_compile_definitions(democued_e2e_tests PRIVATE
+  DEMOCUE_FAKE_BIN="${DEMOCUE_FAKE_BIN}" DEMOCUE="${DEMOCUE_FAKE_BIN}/democue")
 target_compile_options(democued_e2e_tests PRIVATE ${DEMOCUE_WARNINGS})
 
 gtest_discover_tests(democued_e2e_tests)

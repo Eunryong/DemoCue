@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -128,11 +129,18 @@ proto::Error unreachable(const proto::RuntimeDir& runtime, const std::string& me
 
 constexpr std::chrono::milliseconds kSpawnRetry{5};
 constexpr std::chrono::seconds kSpawnWait{1};
-// democued serve's arguments: the fds it finds the listening socket and the held lock on.
-constexpr int kDaemonListenFd = 3;
-constexpr int kDaemonLockFd = 4;
+// The fds democued serve finds its sockets and lock on: 3 after stdin, stdout and stderr, and at
+// most the listening socket and the lock.
+constexpr int kFirstDaemonFd = 3;
+constexpr int kMostDaemonFds = 2;
 constexpr auto kOwnerOnly =
     static_cast<unsigned short>(fs::perms::owner_read | fs::perms::owner_write);
+
+// A democued serve flag and the fd of this process it names.
+struct DaemonFd {
+  std::string_view flag;
+  int fd;
+};
 
 proto::Error engine_error(const std::string& message, const fs::path& path) {
   return {
@@ -142,15 +150,21 @@ proto::Error engine_error(const std::string& message, const fs::path& path) {
   };
 }
 
-// democued serve --listen-fd 3 --lock-fd 4 in its own session, with the socket and the lock
-// as those fds, no stdin or stdout, and stderr appended to democued.log (candidate 1 Q1).
-std::optional<proto::Error> spawn_daemon(const proto::RuntimeDir& runtime, int listening,
-                                         int lock) {
+// democued serve in its own session with `fds` as fds 3, 4, ... and their flags naming them, no
+// stdin or stdout, and stderr appended to democued.log (candidate 1 Q1). Its own session also
+// lets an analysis finish and register its log dir when the CLI that asked for it is killed.
+std::optional<proto::Error> spawn_daemon(const proto::RuntimeDir& runtime,
+                                         std::span<const DaemonFd> fds) {
+  assert(std::ssize(fds) <= kMostDaemonFds);
   const fs::path daemon = proto::sibling_executable("democued");
+  std::vector<std::string> args{daemon.string(), "serve"};
   posix_spawn_file_actions_t actions{};
   posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_adddup2(&actions, listening, kDaemonListenFd);
-  posix_spawn_file_actions_adddup2(&actions, lock, kDaemonLockFd);
+  for (int slot = kFirstDaemonFd; const DaemonFd& mapped : fds) {
+    posix_spawn_file_actions_adddup2(&actions, mapped.fd, slot);
+    args.emplace_back(mapped.flag);
+    args.push_back(std::to_string(slot++));
+  }
   posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
   posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
   posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, runtime.daemon_log.c_str(),
@@ -158,11 +172,6 @@ std::optional<proto::Error> spawn_daemon(const proto::RuntimeDir& runtime, int l
   posix_spawnattr_t attributes{};
   posix_spawnattr_init(&attributes);
   posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT);
-  std::vector<std::string> args{
-      daemon.string(), "serve",
-      "--listen-fd",   std::to_string(kDaemonListenFd),
-      "--lock-fd",     std::to_string(kDaemonLockFd),
-  };
   std::vector<char*> argv;
   argv.reserve(args.size() + 1);
   for (std::string& arg : args) {
@@ -184,8 +193,9 @@ std::optional<proto::Error> spawn_daemon(const proto::RuntimeDir& runtime, int l
 // `fd` moved above the daemon's fds, so mapping one onto its slot cannot overwrite the other.
 proto::UniqueFd above_daemon_fds(int fd) {
   const proto::UniqueFd original(fd);
+  constexpr int kAbove = kFirstDaemonFd + kMostDaemonFds;
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): fcntl(2) is variadic
-  return proto::UniqueFd(fd < 0 ? -1 : ::fcntl(fd, F_DUPFD_CLOEXEC, kDaemonLockFd + 1));
+  return proto::UniqueFd(fd < 0 ? -1 : ::fcntl(fd, F_DUPFD_CLOEXEC, kAbove));
 }
 
 // The lock is ours, so any socket file is stale: a live daemon would hold the lock.
@@ -203,7 +213,11 @@ std::variant<proto::UniqueFd, proto::Error> bind_and_spawn(const proto::RuntimeD
       ::listen(listening.get(), SOMAXCONN) != 0) {
     return engine_error("cannot listen on the daemon socket", runtime.socket);
   }
-  if (auto error = spawn_daemon(runtime, listening.get(), lock.get())) {
+  const std::array fds{
+      DaemonFd{.flag = "--listen-fd", .fd = listening.get()},
+      DaemonFd{.flag = "--lock-fd", .fd = lock.get()},
+  };
+  if (auto error = spawn_daemon(runtime, fds)) {
     return *std::move(error);
   }
   // The connection waits in the backlog until the daemon accepts it: no polling, no race.
@@ -268,7 +282,27 @@ bool is_envelope(const json& line) {
            line.at("error").contains("code") && line.at("error").at("code").is_string()));
 }
 
-// One request line out, one envelope line back (design.md 9.6).
+// One request line out, one envelope line back (design.md 9.6), or how the exchange broke off.
+std::variant<json, proto::LineFailure> exchange(const proto::UniqueFd& fd,
+                                                const proto::RawRequest& raw,
+                                                const proto::Meta& meta, proto::Deadline deadline) {
+  if (auto failure = proto::write_line(fd.get(), proto::request_line(raw), deadline)) {
+    return *failure;
+  }
+  const auto line = proto::read_line(fd.get(), deadline);
+  if (const auto* failure = std::get_if<proto::LineFailure>(&line)) {
+    return *failure;
+  }
+  auto reply = json::parse(std::get<std::string>(line), nullptr, false);
+  if (!is_envelope(reply)) {
+    return proto::envelope(meta, proto::Error{
+                                     .code = proto::ErrorCode::kEngineError,
+                                     .message = "the daemon's reply is not an envelope",
+                                 });
+  }
+  return reply;
+}
+
 json ask_daemon(const proto::RawRequest& raw, proto::Meta meta) {
   auto runtime = proto::runtime_dir();
   if (auto* error = std::get_if<proto::Error>(&runtime)) {
@@ -289,23 +323,43 @@ json ask_daemon(const proto::RawRequest& raw, proto::Meta meta) {
   const auto timeout = proto::reply_timeout(raw);
   const proto::Deadline deadline =
       timeout ? proto::Deadline(std::chrono::steady_clock::now() + *timeout) : std::nullopt;
-  if (proto::write_line(fd.get(), proto::request_line(raw), deadline)) {
-    return proto::envelope(meta, unreachable(dir, "the daemon does not take requests"));
-  }
-  const auto line = proto::read_line(fd.get(), deadline);
-  if (const auto* failure = std::get_if<proto::LineFailure>(&line)) {
+  auto replied = exchange(fd, raw, meta, deadline);
+  if (const auto* failure = std::get_if<proto::LineFailure>(&replied)) {
     const bool late = *failure == proto::LineFailure::kTimedOut;
     return proto::envelope(meta, unreachable(dir, late ? "the daemon did not reply in time"
                                                        : "the daemon closed without a reply"));
   }
-  auto reply = json::parse(std::get<std::string>(line), nullptr, false);
-  if (!is_envelope(reply)) {
+  return std::get<json>(std::move(replied));
+}
+
+// analyze (candidate 1 Q6 one_shot): a democued of its own on a socketpair, waited for without a
+// deadline however long the video takes (D-29 A).
+json analyze_one_shot(const proto::RawRequest& raw, const proto::Meta& meta) {
+  auto runtime = proto::runtime_dir();
+  if (auto* error = std::get_if<proto::Error>(&runtime)) {
+    return proto::envelope(meta, *error);
+  }
+  const auto& dir = std::get<proto::RuntimeDir>(runtime);
+  std::array<int, 2> ends{};
+  if (::socketpair(AF_UNIX, SOCK_STREAM, 0, ends.data()) != 0) {
+    return proto::envelope(meta, engine_error("cannot make the daemon's socket pair", dir.dir));
+  }
+  const proto::UniqueFd ours(ends.at(0));
+  proto::UniqueFd theirs = above_daemon_fds(ends.at(1));
+  if (auto error =
+          spawn_daemon(dir, std::array{DaemonFd{.flag = "--conn-fd", .fd = theirs.get()}})) {
+    return proto::envelope(meta, *error);
+  }
+  theirs.reset();  // the daemon's copy is then the last, so its exit reaches us as EOF
+  auto replied = exchange(ours, raw, meta, std::nullopt);
+  if (std::holds_alternative<proto::LineFailure>(replied)) {
     return proto::envelope(meta, proto::Error{
                                      .code = proto::ErrorCode::kEngineError,
-                                     .message = "the daemon's reply is not an envelope",
+                                     .message = "democued ended without a reply",
+                                     .details = {{"log", dir.daemon_log}},
                                  });
   }
-  return reply;
+  return std::get<json>(std::move(replied));
 }
 
 json run(std::span<const std::string_view> argv) {
@@ -328,6 +382,9 @@ json run(std::span<const std::string_view> argv) {
   }
   if (request.command == proto::Command::kReport) {
     return democue::cli::report_locally(std::get<proto::Request>(parsed), meta);
+  }
+  if (request.command == proto::Command::kAnalyze) {
+    return analyze_one_shot(request, meta);
   }
   return ask_daemon(request, meta);
 }
