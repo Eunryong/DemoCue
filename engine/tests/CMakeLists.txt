@@ -13,6 +13,7 @@ add_executable(democue_engine_tests
   file_video_source_test.cpp
   vision_worker_test.cpp
   session_log_test.cpp
+  session_log_queue_test.cpp
   session_log_roundtrip_test.cpp
   state_store_test.cpp
   engine_test.cpp
