@@ -4,6 +4,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/videoio.hpp>
 #include <optional>
+#include <stop_token>
 #include <thread>
 #include <vector>
 
@@ -31,11 +32,17 @@ class FileVideoSource {
   // The queue is closed at the end of the file.
   void start(FrameQueue& queue, SessionClock& clock, PipelineMetrics& metrics);
 
+  // Ends T1 before the next frame, which closes the queue as the end of the file would.
+  void stop();
+
  private:
-  void run(FrameQueue& queue, SessionClock& clock, PipelineMetrics& metrics);
+  void run(const std::stop_token& stop, FrameQueue& queue, SessionClock& clock,
+           PipelineMetrics& metrics);
 
   cv::VideoCapture capture_;
   std::optional<double> speed_;
+  // Not the thread's own stop token, so destroying the source still plays the file to its end.
+  std::stop_source stop_;
   std::jthread thread_;  // last, so it is joined before capture_ is destroyed
 };
 
@@ -64,12 +71,17 @@ class FileAudioSource {
   // end.
   void start(AudioRing& ring, SessionClock& clock, PipelineMetrics& metrics);
 
+  // Ends T4 before the next block, which closes the ring as the end of the track would.
+  void stop();
+
  private:
-  void run(AudioRing& ring, SessionClock& clock, PipelineMetrics& metrics);
+  void run(const std::stop_token& stop, AudioRing& ring, SessionClock& clock,
+           PipelineMetrics& metrics);
 
   std::vector<float> pcm_;
   std::optional<double> speed_;
-  std::jthread thread_;  // last, so it is joined before pcm_ is destroyed
+  std::stop_source stop_;  // as FileVideoSource
+  std::jthread thread_;    // last, so it is joined before pcm_ is destroyed
 };
 
 }  // namespace democue

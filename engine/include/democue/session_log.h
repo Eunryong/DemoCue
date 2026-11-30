@@ -66,6 +66,8 @@ struct SessionSummary {
   std::int64_t media_end_ms = 0;  // the later of the last frame time and the last audio block end
   Counts counts;
   Latency latency_ms;
+  // False for the counts so far of a stop that did not drain; summary.json waits for the drain.
+  bool report_ready = true;
 };
 
 // The session log directory (design.md 9.5): metrics.jsonl once a second, scenes.jsonl per scene
@@ -115,10 +117,11 @@ class SessionLog {
   // std::runtime_error on a write failure.
   void write_metrics(SessionTime now, std::size_t frame_queue_depth, std::size_t ocr_queue_depth);
 
-  // Totals and whole-session latency at `now`, once T7 has written its last batch.
+  // Totals and whole-session latency at `now`; final once T7 has written its last batch.
   [[nodiscard]] SessionSummary summary(SessionTime now) const;
 
-  // Writes summary.json. Throws std::runtime_error on a write failure.
+  // Writes summary.json from a summary with report_ready. Throws std::runtime_error on a write
+  // failure.
   void write_summary(const SessionSummary& summary) const;
 
  private:
@@ -149,8 +152,9 @@ class SessionLog {
   std::uint32_t seen_ = 0;
   std::vector<JournalEvent> writing_;
   std::vector<JournalEvent> writing_asr_;
-  std::uint64_t finals_written_ = 0;
-  std::uint64_t partials_written_ = 0;
+  // Written by T7; summary() may read them while T7 still runs (a stop that did not drain).
+  std::atomic<std::uint64_t> finals_written_{0};
+  std::atomic<std::uint64_t> partials_written_{0};
   // Values at the previous metrics line; touched only by T6.
   SessionTime last_time_{0};
   std::uint64_t last_in_ = 0;

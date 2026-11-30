@@ -6,6 +6,7 @@
 #include <opencv2/videoio.hpp>
 #include <optional>
 #include <stdexcept>
+#include <stop_token>
 #include <thread>
 
 #include "democue/frame_queue.h"
@@ -30,13 +31,17 @@ cv::Size FileVideoSource::frame_size() const {
 }
 
 void FileVideoSource::start(FrameQueue& queue, SessionClock& clock, PipelineMetrics& metrics) {
-  thread_ = std::jthread([this, &queue, &clock, &metrics] { run(queue, clock, metrics); });
+  thread_ = std::jthread(
+      [this, &queue, &clock, &metrics] { run(stop_.get_token(), queue, clock, metrics); });
 }
 
-void FileVideoSource::run(FrameQueue& queue, SessionClock& clock, PipelineMetrics& metrics) {
+void FileVideoSource::stop() { stop_.request_stop(); }
+
+void FileVideoSource::run(const std::stop_token& stop, FrameQueue& queue, SessionClock& clock,
+                          PipelineMetrics& metrics) {
   Frame frame;
   std::optional<double> first_pts_ms;
-  while (capture_.read(frame.bgr)) {
+  while (!stop.stop_requested() && capture_.read(frame.bgr)) {
     const double pts_ms = capture_.get(cv::CAP_PROP_POS_MSEC);
     // Files may start at a nonzero timestamp; the session timeline starts at the first frame.
     first_pts_ms = first_pts_ms.value_or(pts_ms);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -389,8 +390,8 @@ SessionSummary SessionLog::summary(SessionTime now) const {
               .ocr_dropped_queue_full = metrics_.ocr_dropped_queue_full.load(),
               .ocr_dropped_superseded = metrics_.ocr_dropped_superseded.load(),
               .audio_dropped_samples = metrics_.audio_dropped_samples.load(),
-              .utterances_final = finals_written_,
-              .utterances_partial = partials_written_,
+              .utterances_final = finals_written_.load(),
+              .utterances_partial = partials_written_.load(),
               .asr_partial_skipped = metrics_.asr_partial_skipped.load(),
               .asr_audio_skipped_ms = metrics_.asr_audio_skipped_ms.load(),
           },
@@ -400,10 +401,12 @@ SessionSummary SessionLog::summary(SessionTime now) const {
               .decode_late = latency_stats(metrics_.decode_late.counts(), LatencyCounts{}),
               .audio_late = latency_stats(metrics_.audio_late.counts(), LatencyCounts{}),
           },
+      .report_ready = true,
   };
 }
 
 void SessionLog::write_summary(const SessionSummary& summary) const {
+  assert(summary.report_ready);
   const fs::path file = dir_ / "summary.json";
   std::ofstream out = open_for_writing(file);
   const SessionSummary::Counts& c = summary.counts;
