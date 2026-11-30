@@ -37,6 +37,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ItemType, {
                                        })
 NLOHMANN_JSON_SERIALIZE_ENUM(NotComparable,
                              {
+                                 {NotComparable::kIntroHint, "intro_hint"},
                                  {NotComparable::kNoContentTerms, "no_content_terms"},
                                  {NotComparable::kNoScreenText, "no_screen_text"},
                                  {NotComparable::kNoOcr, "no_ocr"},
@@ -164,6 +165,11 @@ json screen_top_text(const Snapshot& snapshot, std::optional<std::int64_t> scene
   return texts;
 }
 
+json line_json(const NarrationCheck& check) {
+  const auto* line = check.speech ? std::get_if<ScriptLine>(&check.speech->unit) : nullptr;
+  return line != nullptr ? json(line->index) : json(nullptr);
+}
+
 json check_item(const SessionDir& session, const NarrationCheck& check, const ReportItem& item) {
   const auto* sync = std::get_if<SyncScore>(&check.screen);
   const std::optional<std::int64_t> scene_id = sync != nullptr ? sync->scene_id : std::nullopt;
@@ -182,7 +188,7 @@ json check_item(const SessionDir& session, const NarrationCheck& check, const Re
       {
           "evidence",
           {
-              {"line", check.speech ? json(check.speech->line) : json(nullptr)},
+              {"line", line_json(check)},
               {"speech", speech},
               {"screen", screen_json(check.screen)},
           },

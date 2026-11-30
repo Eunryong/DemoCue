@@ -44,7 +44,10 @@ void run_dev_analyze(const DevAnalyzeArgs& args) {
 void write_report(const std::filesystem::path& dir, const compare::Thresholds& thresholds,
                   bool include_ok) {
   const compare::SessionDir session = compare::read_session_dir(dir);
-  const compare::Report report = compare::analyze(session.snapshot, session.script, thresholds);
+  const compare::Units units = session.script.empty()
+                                   ? compare::Units{compare::HeardSentences{}}
+                                   : compare::Units{compare::ScriptLines{session.script}};
+  const compare::Report report = compare::analyze(session.snapshot, units, thresholds);
   // Built before the file is opened, so a failure leaves an earlier report.json as it was.
   const std::string text = compare::report_json(session, report, thresholds, include_ok);
   const std::filesystem::path file = dir / "report.json";

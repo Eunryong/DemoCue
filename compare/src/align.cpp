@@ -366,13 +366,9 @@ std::vector<std::vector<Word>> heard_sentences(std::span<const Utterance> finals
 }
 
 bool in_comparison_window(const NarrationIntent& intent, const Utterance& final) {
-  // 2 s before and T_late = 5 s after the intent (design.md 7.2 drafts): a TTS start can lag by
-  // seconds, and half of the largest eval shift (10 s) still counts as the same sentence.
-  constexpr std::int64_t kLeadMs = 2000;
-  constexpr std::int64_t kLateMs = 5000;
   const bool overlaps = final.t_start_ms <= intent.t_end_ms && final.t_end_ms >= intent.t_start_ms;
-  return overlaps || (final.t_start_ms >= intent.t_start_ms - kLeadMs &&
-                      final.t_start_ms <= intent.t_end_ms + kLateMs);
+  return overlaps || (final.t_start_ms >= intent.t_start_ms - kIntentLeadMs &&
+                      final.t_start_ms <= intent.t_end_ms + kIntentLateMs);
 }
 
 IntentAlignment align_intent(const NarrationIntent& intent, std::span<const Utterance> finals) {

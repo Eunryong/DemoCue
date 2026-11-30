@@ -10,71 +10,29 @@
 #include <utility>
 #include <vector>
 
-#include "democue/compare/normalize.h"
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
-#include "democue/speech.h"
+#include "test_snapshot.h"
 
 namespace democue::compare {
 namespace {
 
-constexpr std::int64_t kWordMs = 400;
-constexpr int kWidth = 1920;
-constexpr int kHeight = 1080;
-constexpr int kRowHeight = 40;
+using test::final_at;
+using test::kColumnWidth;
+using test::kColumnX;
+using test::kHeight;
+using test::kRowHeight;
+using test::kWidth;
+using test::ready;
+using test::speech_of;
+using test::sync_of;
+using test::unmatched;
+
 constexpr std::int64_t kDrivingSceneId = 44;
 constexpr std::int64_t kDrivingEndMs = 8000;
-constexpr int kColumnX = 100;
-constexpr int kColumnWidth = 300;
 constexpr int kSubtitleX = 660;
 constexpr int kSubtitleY = 1000;
 constexpr int kSubtitleWidth = 600;
-
-// A scene whose OCR read `texts`, one block per row from the top left.
-Scene ready(std::int64_t id, std::int64_t t0, std::int64_t t1, std::vector<std::string> texts) {
-  OcrResult ocr{.image_w = kWidth, .image_h = kHeight, .blocks = {}};
-  int y = 0;
-  for (std::string& text : texts) {
-    ocr.blocks.push_back({
-        .text = std::move(text),
-        .confidence = 1,
-        .box = {.x = kColumnX, .y = y, .w = kColumnWidth, .h = kRowHeight},
-    });
-    y += 2 * kRowHeight;
-  }
-  return {.scene_id = id, .t_start_ms = t0, .t_end_ms = t1, .ocr = std::move(ocr)};
-}
-
-Utterance final_at(std::int64_t t0, std::string_view text) {
-  Utterance u;
-  u.t_start_ms = t0;
-  u.text = text;
-  std::int64_t t = t0;
-  for (const std::string& w : split_words(text)) {
-    u.words.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1});
-    t += kWordMs;
-  }
-  u.t_end_ms = t;
-  u.final = FinalInfo{};
-  return u;
-}
-
-const SyncScore& sync_of(const NarrationCheck& check) { return std::get<SyncScore>(check.screen); }
-
-std::vector<std::string> unmatched(const SyncScore& sync) {
-  std::vector<std::string> out;
-  for (const TermEvidence& t : sync.terms) {
-    if (!t.match) {
-      out.push_back(t.term);
-    }
-  }
-  return out;
-}
-
-const SpeechCheck& speech_of(const NarrationCheck& check) {
-  assert(check.speech.has_value());
-  return *check.speech;
-}
 
 const ShiftProbe& shift_of(const SyncScore& sync) {
   assert(sync.shift.has_value());
@@ -93,7 +51,7 @@ TEST(AnalyzeTest, ArrivalNarrationOverDrivingScreenIsAContentMismatch) {
       .scenes = {driving()},
       .finals = {final_at(1000, kArrival)},
   };
-  const Report report = analyze(snapshot, {}, kThresholds);
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   ASSERT_EQ(report.checks.size(), 1U);
   const SyncScore& sync = sync_of(report.checks.at(0));
   EXPECT_EQ(sync.score, 0.0);
@@ -111,7 +69,7 @@ TEST(AnalyzeTest, ScriptReadAsWrittenOverTheRightScreenIsNoIssue) {
       .scenes = {ready(0, 0, 5000, {"오늘의 운전", "급가속 2회"})},
       .finals = {final_at(500, "급가속이 두 번 감지됐어요")},
   };
-  const Report report = analyze(snapshot, script, kThresholds);
+  const Report report = analyze(snapshot, ScriptLines{script}, kThresholds);
   ASSERT_EQ(report.checks.size(), 1U);
   EXPECT_TRUE(speech_of(report.checks.at(0)).ok);
   EXPECT_TRUE(sync_of(report.checks.at(0)).ok);
@@ -124,7 +82,7 @@ TEST(AnalyzeTest, SpeechHeardBeforeItsScreenIsScreenTiming) {
       .scenes = {ready(0, 0, 6000, {"쉼터 추천"}), ready(1, 6000, 12000, {"급가속 알림"})},
       .finals = {final_at(3000, "급가속 알림이 떠요")},
   };
-  const Report report = analyze(snapshot, {}, kThresholds);
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   const SyncScore& sync = sync_of(report.checks.at(0));
   EXPECT_FALSE(sync.ok);
   EXPECT_GT(shift_of(sync).best_shift_ms, 0);  // the screen came later than the speech
@@ -137,7 +95,7 @@ TEST(AnalyzeTest, WrongWordFromTheTtsIsASpeechFidelityIssueOnly) {
       .scenes = {ready(0, 0, 5000, {"서울숲 가는 길"})},
       .finals = {final_at(500, "남산 경로를 안내해요")},
   };
-  const Report report = analyze(snapshot, script, kThresholds);
+  const Report report = analyze(snapshot, ScriptLines{script}, kThresholds);
   EXPECT_FALSE(speech_of(report.checks.at(0)).ok);
   EXPECT_EQ(report.checks.at(0).cause, Cause::kTts);
   ASSERT_EQ(report.items.size(), 1U);
@@ -152,7 +110,7 @@ TEST(AnalyzeTest, SentencesHeardOutOfOrderKeepFullCoverage) {
       .scenes = {ready(0, 0, 6000, {"쉼터 추천"}), ready(1, 6000, 12000, {"급가속 알림"})},
       .finals = {final_at(1500, "급가속 알림이 떠요"), final_at(8000, "쉼터를 추천해 드려요")},
   };
-  const Report report = analyze(snapshot, script, kThresholds);
+  const Report report = analyze(snapshot, ScriptLines{script}, kThresholds);
   ASSERT_EQ(report.checks.size(), 2U);
   for (const NarrationCheck& check : report.checks) {
     EXPECT_EQ(speech_of(check).alignment.coverage, 1.0);
@@ -173,7 +131,7 @@ TEST(AnalyzeTest, SceneAlignmentReportsHowFarASentenceIsFromItsScreen) {
           },
       .finals = {final_at(2000, "급가속 알림이 떠요"), final_at(13000, "쉼터를 추천해 드려요")},
   };
-  const Report report = analyze(snapshot, script, kThresholds);
+  const Report report = analyze(snapshot, ScriptLines{script}, kThresholds);
   ASSERT_EQ(report.checks.size(), 2U);
   EXPECT_FALSE(report.checks.at(0).dtw_offset_ms.has_value());
   EXPECT_EQ(report.checks.at(1).dtw_offset_ms, std::optional<std::int64_t>(-3600));
@@ -200,10 +158,11 @@ TEST(AnalyzeTest, ALineSaidTwiceIsCheckedAtEachTime) {
               final_at(13000, "급가속 알림이 떠요"),
           },
   };
-  const Report report = analyze(snapshot, script, kThresholds);
+  const Report report = analyze(snapshot, ScriptLines{script}, kThresholds);
   ASSERT_EQ(report.checks.size(), 3U);
-  const auto third = std::ranges::find_if(
-      report.checks, [](const NarrationCheck& c) { return c.speech->line == 2; });
+  const auto third = std::ranges::find_if(report.checks, [](const NarrationCheck& c) {
+    return std::get<ScriptLine>(speech_of(c).unit).index == 2;
+  });
   ASSERT_NE(third, report.checks.end());
   EXPECT_EQ(third->t_ms, 13000);
   EXPECT_NE(third->cause, Cause::kNone);
@@ -215,7 +174,7 @@ TEST(AnalyzeTest, UnspokenLineIsAllMissing) {
       .scenes = {ready(0, 0, 6000, {"쉼터 추천"})},
       .finals = {final_at(500, "쉼터를 추천해 드려요")},
   };
-  const Report report = analyze(snapshot, script, kThresholds);
+  const Report report = analyze(snapshot, ScriptLines{script}, kThresholds);
   const NarrationCheck& unspoken = report.checks.at(1);
   EXPECT_FALSE(unspoken.heard.has_value());
   EXPECT_EQ(speech_of(unspoken).alignment.missing, 3);
@@ -234,7 +193,7 @@ TEST(AnalyzeTest, SubtitleRepeatingTheNarrationIsNotScreenEvidence) {
       .scenes = {scene},
       .finals = {final_at(1000, kArrival)},
   };
-  const Report report = analyze(snapshot, {}, kThresholds);
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   EXPECT_EQ(sync_of(report.checks.at(0)).score, 0.0);
   EXPECT_EQ(report.checks.at(0).cause, Cause::kContent);
 }
@@ -244,7 +203,7 @@ TEST(AnalyzeTest, DroppedOcrMeansTheUnitCannotBeChecked) {
       .scenes = {{.scene_id = 0, .t_start_ms = 0, .t_end_ms = 8000, .ocr = NoOcr::kDropped}},
       .finals = {final_at(1000, kArrival)},
   };
-  const Report report = analyze(snapshot, {}, kThresholds);
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   EXPECT_EQ(std::get<NotComparable>(report.checks.at(0).screen), NotComparable::kNoOcr);
   EXPECT_EQ(report.checks.at(0).cause, Cause::kUnknown);
 }
@@ -255,7 +214,7 @@ TEST(AnalyzeTest, UnstableSceneMeansTheUnitCannotBeChecked) {
       .scenes = {{.scene_id = 0, .t_start_ms = 0, .t_end_ms = 8000, .ocr = NoOcr::kUnstable}},
       .finals = {final_at(1000, kArrival)},
   };
-  const Report report = analyze(snapshot, {}, kThresholds);
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   EXPECT_EQ(std::get<NotComparable>(report.checks.at(0).screen), NotComparable::kNoOcr);
   EXPECT_EQ(report.checks.at(0).cause, Cause::kUnknown);
 }
@@ -271,7 +230,7 @@ TEST(AnalyzeTest, FailedMatchBesideAnUnreadSceneCannotBeChecked) {
           },
       .finals = {final_at(5200, kArrival)},
   };
-  const Report report = analyze(snapshot, {}, kThresholds);
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   EXPECT_EQ(std::get<NotComparable>(report.checks.at(0).screen), NotComparable::kNoOcr);
   EXPECT_EQ(report.checks.at(0).cause, Cause::kUnknown);
 }
@@ -285,7 +244,7 @@ TEST(AnalyzeTest, MatchBesideAnUnreadSceneStillPasses) {
           },
       .finals = {final_at(4000, "급가속이 두 번 감지됐어요")},
   };
-  const Report report = analyze(snapshot, {}, kThresholds);
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   EXPECT_TRUE(sync_of(report.checks.at(0)).ok);
   EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
 }
@@ -295,7 +254,7 @@ TEST(AnalyzeTest, ScreenWithoutTextIsNotComparable) {
       .scenes = {ready(0, 0, 8000, {"Q", "+"})},
       .finals = {final_at(1000, kArrival)},
   };
-  const Report report = analyze(snapshot, {}, kThresholds);
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   EXPECT_EQ(std::get<NotComparable>(report.checks.at(0).screen), NotComparable::kNoScreenText);
   EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
   EXPECT_TRUE(report.items.empty());
@@ -339,8 +298,8 @@ TEST(AnalyzeTest, SummaryCountMissingFromTheEventListIsReported) {
   };
   Thresholds with_count_mismatch = kThresholds;
   with_count_mismatch.count_mismatch = true;
-  EXPECT_TRUE(analyze(snapshot, {}, kThresholds).findings.empty());
-  const Report report = analyze(snapshot, {}, with_count_mismatch);
+  EXPECT_TRUE(analyze(snapshot, HeardSentences{}, kThresholds).findings.empty());
+  const Report report = analyze(snapshot, HeardSentences{}, with_count_mismatch);
   ASSERT_EQ(report.findings.size(), 1U);
   const auto& mismatch = std::get<CountMismatch>(report.findings.at(0).what);
   EXPECT_EQ(mismatch.label, "급가속");

@@ -135,7 +135,7 @@ Report report() {
                   .t_ms = 1500,
                   .speech =
                       SpeechCheck{
-                          .line = 0,
+                          .unit = ScriptLine{.index = 0},
                           .intended = "도착까지 5분 남았습니다",
                           .alignment = heard_as_written,
                           .ok = true,
@@ -154,7 +154,7 @@ Report report() {
                   .t_ms = 5200,
                   .speech =
                       SpeechCheck{
-                          .line = 1,
+                          .unit = ScriptLine{.index = 1},
                           .intended = "배터리는 80%입니다",
                           .alignment = misheard,
                           .ok = false,
@@ -375,9 +375,9 @@ TEST(ReportJsonTest, SentenceHeardBeforeTheFirstSceneNamesNoScene) {
   heard.t_end_ms = t;
   s.snapshot.finals = {heard};
   s.script = {};
-  const json items =
-      json::parse(report_json(s, analyze(s.snapshot, s.script, kThresholds), kThresholds, false))
-          .at("items");
+  const json items = json::parse(report_json(s, analyze(s.snapshot, HeardSentences{}, kThresholds),
+                                             kThresholds, false))
+                         .at("items");
   ASSERT_EQ(items.size(), 1U);
   EXPECT_TRUE(items.at(0).at("scene_id").is_null());
   EXPECT_EQ(items.at(0).at("screen_top_text"), json::array());

@@ -60,7 +60,13 @@ struct IntentAlignment {
   std::optional<std::int64_t> delay_ms;  // actual_start_ms - intent t_start_ms
 };
 
-// True if `final` overlaps the intent or starts within [s - 2 s, e + T_late] (design.md 7.2).
+// 2 s before and T_late = 5 s after the intent (design.md 7.2 drafts): a TTS start can lag by
+// seconds, and half of the largest eval shift (10 s) still counts as the same sentence.
+inline constexpr std::int64_t kIntentLeadMs = 2000;
+inline constexpr std::int64_t kIntentLateMs = 5000;
+
+// True if `final` overlaps the intent or starts within [s - kIntentLeadMs, e + kIntentLateMs]
+// (design.md 7.2).
 bool in_comparison_window(const NarrationIntent& intent, const Utterance& final);
 
 // Aligns the intent text against those of `finals` (time order) that are in its window, at the

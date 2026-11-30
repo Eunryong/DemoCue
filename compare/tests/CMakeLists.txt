@@ -9,6 +9,7 @@ add_executable(democue_compare_tests
   terms_test.cpp
   sync_test.cpp
   analyze_test.cpp
+  intent_test.cpp
   consistency_test.cpp
   session_dir_test.cpp
   report_json_test.cpp)
