@@ -126,6 +126,7 @@ StartArgs start_args(const Values& values) {
       .audio_offset_ms = get<std::int64_t>(values, "audio-offset-ms"),
       .script_file = maybe<fs::path>(values, "script-file"),
       .out = get<fs::path>(values, "out"),
+      .model_dir = maybe<fs::path>(values, "model-dir"),
   };
 }
 
@@ -136,6 +137,7 @@ AnalyzeArgs analyze_args(const Values& values) {
       .tts_offset_ms = maybe<std::int64_t>(values, "tts-offset-ms").value_or(0),
       .script_file = maybe<fs::path>(values, "script-file"),
       .out = get<fs::path>(values, "out"),
+      .model_dir = maybe<fs::path>(values, "model-dir"),
       .query = report_query(values),
   };
 }
@@ -166,6 +168,7 @@ std::variant<Args, Error> args_of(const CommandSpec& spec, const Values& values)
       return ReportArgs{
           .query = report_query(values),
           .cursor = maybe<std::string>(values, "cursor"),
+          .out = get<fs::path>(values, "out"),
       };
     case Command::kAnalyze:
       return analyze_args(values);

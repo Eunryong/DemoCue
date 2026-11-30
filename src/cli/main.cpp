@@ -254,7 +254,7 @@ std::variant<proto::UniqueFd, proto::Error> connect_or_spawn(const proto::Runtim
 // No daemon answers: the registry tells a finished session from a crashed one (design.md 8.1).
 proto::Reply diagnose(const proto::RuntimeDir& runtime, const proto::RawRequest& raw,
                       proto::Meta& meta) {
-  auto found = proto::find_session(runtime, raw.session);
+  auto found = proto::find_session(runtime.registry, raw.session);
   if (auto* error = std::get_if<proto::Error>(&found)) {
     return std::move(*error);
   }

@@ -120,7 +120,7 @@ proto::SessionRecord record(const std::string& id) {
 
 std::optional<std::string> found_id(const proto::RuntimeDir& runtime,
                                     const std::optional<std::string>& id) {
-  auto found = proto::find_session(runtime, id);
+  auto found = proto::find_session(runtime.registry, id);
   EXPECT_TRUE(std::holds_alternative<std::optional<proto::SessionRecord>>(found));
   const auto* record = std::get_if<std::optional<proto::SessionRecord>>(&found);
   return record != nullptr && record->has_value() ? std::optional((*record)->session_id)
@@ -142,8 +142,8 @@ TEST_F(RuntimeTest, NoRegistryMeansNoSession) {
 
 TEST_F(RuntimeTest, RegistryFindsTheLastSessionOrOneById) {
   const proto::RuntimeDir runtime = open();
-  EXPECT_EQ(proto::append_session(runtime, record("s-20261130-091500")), std::nullopt);
-  EXPECT_EQ(proto::append_session(runtime, record("s-20261130-101500")), std::nullopt);
+  EXPECT_EQ(proto::append_session(runtime.registry, record("s-20261130-091500")), std::nullopt);
+  EXPECT_EQ(proto::append_session(runtime.registry, record("s-20261130-101500")), std::nullopt);
   EXPECT_EQ(found_id(runtime, std::nullopt), "s-20261130-101500");
   EXPECT_EQ(found_id(runtime, "s-20261130-091500"), "s-20261130-091500");
   EXPECT_EQ(found_id(runtime, "s-20261130-111500"), std::nullopt);
@@ -152,9 +152,9 @@ TEST_F(RuntimeTest, RegistryFindsTheLastSessionOrOneById) {
 
 TEST_F(RuntimeTest, RegistryRecordRoundTrips) {
   const proto::RuntimeDir runtime = open();
-  ASSERT_EQ(proto::append_session(runtime, record("s-1")), std::nullopt);
+  ASSERT_EQ(proto::append_session(runtime.registry, record("s-1")), std::nullopt);
   const auto found =
-      std::get<std::optional<proto::SessionRecord>>(proto::find_session(runtime, "s-1"));
+      std::get<std::optional<proto::SessionRecord>>(proto::find_session(runtime.registry, "s-1"));
   ASSERT_TRUE(found.has_value());
   const proto::SessionRecord got = found.value_or(proto::SessionRecord{});
   EXPECT_EQ(got.log_dir, record("s-1").log_dir);
@@ -164,9 +164,9 @@ TEST_F(RuntimeTest, RegistryRecordRoundTrips) {
 
 TEST_F(RuntimeTest, AMalformedRegistryLineIsAnError) {
   const proto::RuntimeDir runtime = open();
-  ASSERT_EQ(proto::append_session(runtime, record("s-1")), std::nullopt);
+  ASSERT_EQ(proto::append_session(runtime.registry, record("s-1")), std::nullopt);
   std::ofstream(runtime.registry, std::ios::app) << "{\"event\":\"start\"}\n";
-  const auto found = proto::find_session(runtime, std::nullopt);
+  const auto found = proto::find_session(runtime.registry, std::nullopt);
   ASSERT_TRUE(std::holds_alternative<proto::Error>(found));
   EXPECT_EQ(std::get<proto::Error>(found).code, proto::ErrorCode::kEngineError);
 }

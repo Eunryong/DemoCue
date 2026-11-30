@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <system_error>
 
 #include "democue/asr.h"
 #include "democue/engine.h"
@@ -20,6 +21,19 @@ ModelFiles model_files(const std::filesystem::path& dir) {
       .dict = dir / kOcrDictFile,
       .whisper = dir / kAsrFile,
   };
+}
+
+std::filesystem::path default_model_dir(const char* env, const std::filesystem::path& exe_dir,
+                                        const std::filesystem::path& build_dir) {
+  if (env != nullptr && *env != '\0') {
+    return env;
+  }
+  std::error_code ec;
+  if (const auto installed = exe_dir.parent_path() / "share" / "democue" / "models";
+      std::filesystem::is_directory(installed, ec)) {
+    return installed;
+  }
+  return build_dir;
 }
 
 Engines load_models(const ModelFiles& files) {

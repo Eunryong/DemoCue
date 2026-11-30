@@ -135,26 +135,25 @@ std::optional<std::int64_t> lock_pid(const RuntimeDir& runtime) {
   return std::nullopt;
 }
 
-std::optional<Error> append_session(const RuntimeDir& runtime, const SessionRecord& record) {
+std::optional<Error> append_session(const fs::path& file, const SessionRecord& record) {
   const json fields{
       {"event", kStartEvent}, {"session_id", record.session_id},  {"log_dir", record.log_dir},
       {"pid", record.pid},    {"t", format_wall(record.started)},
   };
   const std::string line = fields.dump() + '\n';
-  const char* path = runtime.registry.c_str();
-  const UniqueFd fd(::open(path, kAppend, kOwnerOnlyFile));  // NOLINT: open(2) mode is a vararg
+  const UniqueFd fd(::open(file.c_str(), kAppend, kOwnerOnlyFile));  // NOLINT: open(2) vararg
   if (fd.get() < 0 || ::write(fd.get(), line.data(), line.size()) != std::ssize(line)) {
-    return runtime_error("cannot append to the session registry", runtime.registry);
+    return runtime_error("cannot append to the session list", file);
   }
   return std::nullopt;
 }
 
 std::variant<std::optional<SessionRecord>, Error> find_session(
-    const RuntimeDir& runtime, const std::optional<std::string>& session_id) {
+    const fs::path& file, const std::optional<std::string>& session_id) {
   std::optional<SessionRecord> found;
-  std::ifstream in(runtime.registry);
+  std::ifstream in(file);
   for (std::string line; std::getline(in, line);) {
-    auto record = parse_record(line, runtime.registry);
+    auto record = parse_record(line, file);
     if (auto* error = std::get_if<Error>(&record)) {
       return std::move(*error);
     }

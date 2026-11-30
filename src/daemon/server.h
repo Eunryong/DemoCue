@@ -20,7 +20,7 @@ int serve(int listen_fd, int lock_fd, const proto::RuntimeDir& runtime, Daemon& 
 // `serve --conn-fd <fd>` (daemon-cli-stage6.md): answers the one request on the connected
 // socket `fd`, which only analyze may be, and closes it. It takes no lock, so an analysis never
 // contends with a live session's daemon.
-void serve_connection(int fd, const proto::RuntimeDir& runtime, const Models& models);
+void serve_connection(int fd, const Models& models);
 
 // `serve --listen-fd <fd> --lock-fd <fd>` or `serve --conn-fd <fd>`, for democued and the test
 // daemon.

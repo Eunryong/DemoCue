@@ -46,7 +46,7 @@ target_link_libraries(democued PRIVATE
   democued_server democue_report democue_engine democue_shared
   opencv_videoio opencv_imgcodecs)
 # start takes no model paths (design.md 8.2); installation is outside stage 6 (provisional).
-target_compile_definitions(democued PRIVATE DEMOCUE_MODEL_DIR="${PROJECT_SOURCE_DIR}/models")
+target_compile_definitions(democued PRIVATE DEMOCUE_BUILD_MODEL_DIR="${PROJECT_SOURCE_DIR}/models")
 target_compile_options(democued PRIVATE ${DEMOCUE_WARNINGS})
 
 add_subdirectory(tests)

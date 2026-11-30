@@ -31,14 +31,12 @@ std::optional<proto::Error> run_analysis(const proto::AnalyzeArgs& args,
 proto::Reply report_of(const std::filesystem::path& log_dir, const compare::Thresholds& thresholds,
                        const proto::ReportArgs& args);
 
-// `democue analyze`: run_analysis into a new <out>/a-YYYYMMDD-HHMMSS, a registry line so that
-// `democue report --session` finds it, and its report through the request's filters.
-std::pair<proto::Meta, proto::Reply> analyze(const proto::AnalyzeArgs& args, const Models& models,
-                                             const proto::RuntimeDir& runtime);
+// `democue analyze`: run_analysis into a new <out>/a-YYYYMMDD-HHMMSS, a line in <out>'s session
+// list so that `democue report --session` finds it, and its report through the request's filters.
+std::pair<proto::Meta, proto::Reply> analyze(const proto::AnalyzeArgs& args, const Models& models);
 
 // One request line for the one-shot daemon (serve --conn-fd): the envelope line of analyze, or
 // INVALID_ARGUMENT for any other command, which belongs on the session daemon's socket.
-std::string serve_analyze_line(std::string_view line, const Models& models,
-                               const proto::RuntimeDir& runtime);
+std::string serve_analyze_line(std::string_view line, const Models& models);
 
 }  // namespace democue::daemon

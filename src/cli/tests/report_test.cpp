@@ -76,9 +76,8 @@ constexpr const char* kSummary =
 
 void write(const fs::path& file, const std::string& text) { std::ofstream(file) << text; }
 
-// A hand-built session log directory under the test's runtime base, named in the registry.
-fs::path logged_session(const proto::RuntimeDir& runtime, const fs::path& base,
-                        const std::string& id) {
+// A hand-built session log directory under <base>/sessions, named in that log root's session list.
+fs::path logged_session(const fs::path& base, const std::string& id) {
   const fs::path dir = base / "sessions" / id;
   fs::create_directories(dir);
   write(dir / "scenes.jsonl", kScenes);
@@ -91,7 +90,7 @@ fs::path logged_session(const proto::RuntimeDir& runtime, const fs::path& base,
       .pid = 1,
       .started = proto::WallTime{},
   };
-  EXPECT_EQ(proto::append_session(runtime, record), std::nullopt);
+  EXPECT_EQ(proto::append_session(base / "sessions" / proto::kSessionsFile, record), std::nullopt);
   return dir;
 }
 
@@ -106,7 +105,7 @@ std::vector<std::string> item_types(const Printed& r) {
 class ReportTest : public CliTest {
  protected:
   [[nodiscard]] Printed report(std::vector<std::string> args = {}) const {
-    args.insert(args.begin(), "report");
+    args.insert(args.begin(), {"report", "--out", (base() / "sessions").string()});
     return democue(args);
   }
 };
@@ -116,13 +115,13 @@ TEST_F(ReportTest, NoSessionRecordIsSessionNotStarted) {
   EXPECT_EQ(r.exit_code, 1);
   EXPECT_EQ(error_code(r), "SESSION_NOT_STARTED");
   EXPECT_EQ(r.envelope.at("error").at("message"), "no session record");
-  logged_session(runtime(), base(), "s-1");
+  logged_session(base(), "s-1");
   EXPECT_EQ(error_code(report({"--session", "s-9"})), "SESSION_NOT_STARTED");
 }
 
 // A finished session, read with no daemon running: every item type, in time order.
 TEST_F(ReportTest, FinishedSessionReportsEveryItemTypeWithoutADaemon) {
-  logged_session(runtime(), base(), "s-1");
+  logged_session(base(), "s-1");
   const Printed r = report();
   EXPECT_EQ(r.exit_code, 0);
   EXPECT_EQ(r.envelope.at("meta").at("session_id"), "s-1");
@@ -142,7 +141,7 @@ TEST_F(ReportTest, FinishedSessionReportsEveryItemTypeWithoutADaemon) {
 
 // While the daemon writes the log: no summary.json, and a line it has not finished.
 TEST_F(ReportTest, LiveSessionIsPartial) {
-  const fs::path dir = logged_session(runtime(), base(), "s-1");
+  const fs::path dir = logged_session(base(), "s-1");
   fs::remove(dir / "summary.json");
   std::ofstream(dir / "utterances.jsonl", std::ios::app) << R"({"event":"utterance","utter)";
   const Printed r = report();
@@ -155,7 +154,7 @@ TEST_F(ReportTest, LiveSessionIsPartial) {
 }
 
 TEST_F(ReportTest, SessionJsonGivesEveryTimeItsWallTime) {
-  const fs::path dir = logged_session(runtime(), base(), "s-1");
+  const fs::path dir = logged_session(base(), "s-1");
   write(dir / "session.json",
         R"({"session_id":"s-1","started_at":{"t_ms":0,"wall":"2026-11-28T11:27:00.000Z"},)"
         R"("speed":1,"video":"/v.mp4","audio_kind":"from_video","audio":null,)"
@@ -169,7 +168,7 @@ TEST_F(ReportTest, SessionJsonGivesEveryTimeItsWallTime) {
 
 // The agent's checked intents replace the script as the report's units.
 TEST_F(ReportTest, IntentsAreTheUnitsWhenTheAgentCheckedAny) {
-  const fs::path dir = logged_session(runtime(), base(), "s-1");
+  const fs::path dir = logged_session(base(), "s-1");
   write(dir / "intents.jsonl",
         R"({"event":"intent","intent_id":1,"text":"점수 기록은 남기지 않습니다",)"
         R"("t_start_ms":900,"t_end_ms":null,"hint":"auto"})"
@@ -186,7 +185,7 @@ TEST_F(ReportTest, IntentsAreTheUnitsWhenTheAgentCheckedAny) {
 }
 
 TEST_F(ReportTest, FiltersByTypeSeverityAndOk) {
-  logged_session(runtime(), base(), "s-1");
+  logged_session(base(), "s-1");
   EXPECT_EQ(item_types(report({"--types", "pipeline_gap,internal_consistency"})),
             (std::vector<std::string>{"internal_consistency", "pipeline_gap"}));
   for (const json& item : report({"--min-severity", "0.99"}).envelope.at("data").at("items")) {
@@ -200,7 +199,7 @@ TEST_F(ReportTest, FiltersByTypeSeverityAndOk) {
 }
 
 TEST_F(ReportTest, PagesWithLimitAndCursor) {
-  logged_session(runtime(), base(), "s-1");
+  logged_session(base(), "s-1");
   std::vector<std::string> seen;
   std::optional<std::string> cursor;
   for (int page = 0; page < 4; ++page) {
@@ -219,7 +218,7 @@ TEST_F(ReportTest, PagesWithLimitAndCursor) {
 }
 
 TEST_F(ReportTest, CursorNoReportGaveExitsTwo) {
-  logged_session(runtime(), base(), "s-1");
+  logged_session(base(), "s-1");
   const Printed r = report({"--cursor", "page-2"});
   EXPECT_EQ(r.exit_code, 2);
   EXPECT_EQ(error_code(r), "INVALID_ARGUMENT");
@@ -227,8 +226,8 @@ TEST_F(ReportTest, CursorNoReportGaveExitsTwo) {
 }
 
 TEST_F(ReportTest, SessionOptionPicksAnEarlierSession) {
-  logged_session(runtime(), base(), "s-1");
-  const fs::path later = logged_session(runtime(), base(), "s-2");
+  logged_session(base(), "s-1");
+  const fs::path later = logged_session(base(), "s-2");
   fs::remove(later / "summary.json");
   EXPECT_EQ(report().envelope.at("data").at("partial"), true);
   const Printed earlier = report({"--session", "s-1"});
@@ -237,7 +236,7 @@ TEST_F(ReportTest, SessionOptionPicksAnEarlierSession) {
 }
 
 TEST_F(ReportTest, UnreadableLogDirectoryIsAnEngineErrorNamingIt) {
-  const fs::path dir = logged_session(runtime(), base(), "s-1");
+  const fs::path dir = logged_session(base(), "s-1");
   fs::remove(dir / "scenes.jsonl");
   const Printed r = report();
   EXPECT_EQ(r.exit_code, 1);

@@ -49,6 +49,7 @@ TEST(RequestTest, StartTakesFileInputsAndDefaults) {
   EXPECT_EQ(start.speed, 1.0);
   EXPECT_EQ(start.audio_offset_ms, 0);
   EXPECT_EQ(start.out, std::filesystem::path("./sessions"));
+  EXPECT_EQ(start.model_dir, std::nullopt);
   const auto from_video = args_of<proto::StartArgs>(
       parse_line("start --video-kind file --video a --audio-kind from_video --speed 8 "
                  "--audio-offset-ms -3600000"));
@@ -56,6 +57,19 @@ TEST(RequestTest, StartTakesFileInputsAndDefaults) {
   EXPECT_EQ(from_video.audio, std::nullopt);
   EXPECT_EQ(from_video.speed, 8.0);
   EXPECT_EQ(from_video.audio_offset_ms, -3600000);
+}
+
+// start and analyze may name the model directory; report, which loads no model, may not.
+TEST(RequestTest, StartAndAnalyzeTakeAModelDirectory) {
+  EXPECT_EQ(args_of<proto::StartArgs>(
+                parse_line("start --video-kind file --video a --audio-kind from_video "
+                           "--model-dir /m"))
+                .model_dir,
+            std::filesystem::path("/m"));
+  EXPECT_EQ(args_of<proto::AnalyzeArgs>(parse_line("analyze --video a --model-dir /m")).model_dir,
+            std::filesystem::path("/m"));
+  EXPECT_TRUE(std::holds_alternative<proto::Error>(
+      proto::read_argv(democue::test::argv_of("report --model-dir /m"))));
 }
 
 TEST(RequestTest, StopAndObserveDefaults) {

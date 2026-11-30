@@ -58,6 +58,7 @@ struct StartArgs {
   std::int64_t audio_offset_ms = 0;
   std::optional<std::filesystem::path> script_file;
   std::filesystem::path out;
+  std::optional<std::filesystem::path> model_dir;  // nullopt: the daemon's default
 };
 struct StopArgs {
   std::int64_t drain_timeout_ms;
@@ -86,6 +87,7 @@ struct WaitSpeechEndArgs {
 struct ReportArgs {
   ReportQuery query;
   std::optional<std::string> cursor;
+  std::filesystem::path out;  // the log root whose session list names the session
 };
 struct AnalyzeArgs {
   std::filesystem::path video;
@@ -93,6 +95,7 @@ struct AnalyzeArgs {
   std::int64_t tts_offset_ms;
   std::optional<std::filesystem::path> script_file;
   std::filesystem::path out;
+  std::optional<std::filesystem::path> model_dir;  // nullopt: the daemon's default
   ReportQuery query;
 };
 // Indexed like Command.

@@ -73,6 +73,7 @@ class SessionTest : public testing::Test {
         .audio_offset_ms = 0,
         .script_file = dir_ / "script.txt",
         .out = dir_ / "sessions",
+        .model_dir = std::nullopt,
     };
   }
 
@@ -88,7 +89,8 @@ class SessionTest : public testing::Test {
   }
 
   [[nodiscard]] std::optional<proto::SessionRecord> last_record() const {
-    return std::get<std::optional<proto::SessionRecord>>(proto::find_session(runtime_, {}));
+    return std::get<std::optional<proto::SessionRecord>>(
+        proto::find_session(runtime_.registry, {}));
   }
 
   [[nodiscard]] const fs::path& dir() const { return dir_; }
@@ -136,6 +138,10 @@ TEST_F(SessionTest, StartWritesTheSessionAndStopFinishesIt) {
   EXPECT_EQ(record.log_dir, log_dir);
   EXPECT_EQ(proto::format_wall(record.started),
             data.at("started_at").at("wall").get<std::string>());
+  // The log root keeps its own list, which outlives the runtime directory (report reads it).
+  const auto listed = std::get<std::optional<proto::SessionRecord>>(
+      proto::find_session(args().out / proto::kSessionsFile, session->id));
+  EXPECT_EQ(listed.value_or(proto::SessionRecord{}).log_dir, log_dir);
 
   const proto::Reply stopped = stop_session(*session, kNever);
   ASSERT_TRUE(std::holds_alternative<nlohmann::ordered_json>(stopped));
@@ -180,6 +186,18 @@ TEST_F(SessionTest, AModelThatFailsToLoadIsModelLoadFailedWithTheModelDir) {
   const auto result = start(args());
   ASSERT_EQ(error_code(result), proto::ErrorCode::kModelLoadFailed);
   EXPECT_EQ(std::get<proto::Error>(result).details.at("path"), (dir() / "models").string());
+}
+
+// --model-dir replaces the daemon's default directory for this start only.
+TEST_F(SessionTest, StartLoadsTheModelsOfItsModelDirectory) {
+  const fs::path given = dir() / "other-models";
+  fs::create_directories(given);
+  std::ofstream(given / fakes::kFailLoadMarker) << "";
+  proto::StartArgs with_dir = args();
+  with_dir.model_dir = given;
+  const auto result = start(with_dir);
+  ASSERT_EQ(error_code(result), proto::ErrorCode::kModelLoadFailed);
+  EXPECT_EQ(std::get<proto::Error>(result).details.at("path"), given.string());
 }
 
 // Holds each recognition until the test opens it, then reads nothing or throws.
@@ -271,6 +289,21 @@ TEST(ModelFilesTest, EveryModelStartLoadsIsFetchedByScriptsModelsTxt) {
   for (const auto name : {kOcrDetFile, kOcrRecFile, kOcrDictFile, kAsrFile}) {
     EXPECT_NE(std::ranges::find(fetched, name), fetched.end()) << name;
   }
+}
+
+// $DEMOCUE_MODEL_DIR first, then an installed democued's share/democue/models, then the source
+// tree's models/ the build recorded.
+TEST(ModelFilesTest, TheDefaultDirectoryIsTheEnvironmentThenTheInstallThenTheBuild) {
+  const fs::path prefix = democue::test::unique_temp_path("prefix");
+  const fs::path bin = prefix / "bin";
+  fs::create_directories(bin);
+  EXPECT_EQ(default_model_dir(nullptr, bin, "/src/models"), fs::path("/src/models"));
+  EXPECT_EQ(default_model_dir("", bin, "/src/models"), fs::path("/src/models"));
+  fs::create_directories(prefix / "share" / "democue" / "models");
+  EXPECT_EQ(default_model_dir(nullptr, bin, "/src/models"),
+            prefix / "share" / "democue" / "models");
+  EXPECT_EQ(default_model_dir("/env/models", bin, "/src/models"), fs::path("/env/models"));
+  fs::remove_all(prefix);
 }
 
 }  // namespace

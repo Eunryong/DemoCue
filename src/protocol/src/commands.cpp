@@ -71,6 +71,7 @@ constexpr std::array kStart{
     Flag{.name = "script-file", .kind = kPath},
     Flag{.name = "out", .kind = kPath, .fallback = "./sessions"},
     Flag{.name = "profile", .kind = kEnum, .values = kProfiles, .fallback = "default"},
+    Flag{.name = "model-dir", .kind = kPath},
 };
 
 // design.md 8.3
@@ -143,8 +144,11 @@ constexpr std::array kReportFilters{
     Flag{.name = "include-ok", .kind = kSwitch},
     Flag{.name = "limit", .kind = kInt, .min = 1, .max = 1'000, .fallback = "200"},
 };
-constexpr auto kReport = concat(
-    kReportFilters, std::array{Flag{.name = "cursor", .kind = kString, .min = 1, .max = kChars}});
+constexpr auto kReport =
+    concat(kReportFilters, std::array{
+                               Flag{.name = "cursor", .kind = kString, .min = 1, .max = kChars},
+                               Flag{.name = "out", .kind = kPath, .fallback = "./sessions"},
+                           });
 
 // design.md 8.9
 constexpr auto kAnalyze = concat(
@@ -162,6 +166,7 @@ constexpr auto kAnalyze = concat(
         Flag{.name = "script-file", .kind = kPath},
         Flag{.name = "out", .kind = kPath, .fallback = "./sessions"},
         Flag{.name = "profile", .kind = kEnum, .values = kProfiles, .fallback = "default"},
+        Flag{.name = "model-dir", .kind = kPath},
     },
     kReportFilters);
 

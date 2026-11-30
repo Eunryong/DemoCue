@@ -52,6 +52,9 @@ struct Models {
   LoadEngines load;
 };
 
+// `models` with the files of `dir` when a request names a model directory.
+Models with_model_dir(const Models& models, const std::optional<std::filesystem::path>& dir);
+
 // The engine over `config` with the models loaded: MODEL_LOAD_FAILED, SOURCE_UNAVAILABLE or
 // ENGINE_ERROR when either fails.
 std::variant<std::unique_ptr<Engine>, proto::Error> open_engine(const EngineConfig& config,
@@ -62,12 +65,12 @@ struct Started {
   nlohmann::ordered_json data;  // schemas/start.json
 };
 
-// design.md 8.2 into `log_dir`: loads the models, builds and starts the engine, writes
-// session.json and the registry line, and returns once the first frame is processed or `deadline`
-// passes.
+// design.md 8.2 into `log_dir`: loads the models (of --model-dir, else `defaults`), builds and
+// starts the engine, writes session.json and the registry line, and returns once the first frame is
+// processed or `deadline` passes.
 std::variant<Started, proto::Error> start_session(const proto::StartArgs& args,
                                                   const std::filesystem::path& log_dir,
-                                                  const Models& models,
+                                                  const Models& defaults,
                                                   const proto::RuntimeDir& runtime,
                                                   std::chrono::steady_clock::time_point deadline);
 

@@ -227,6 +227,7 @@ inline proto::ReportArgs every_item(bool include_ok) {
   return {
       .query = {.types = {}, .min_severity = 0, .include_ok = include_ok, .limit = kMaxLimit},
       .cursor = std::nullopt,
+      .out = {},  // the session directory is known; no session list is read
   };
 }
 
