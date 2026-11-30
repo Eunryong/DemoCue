@@ -21,6 +21,8 @@
 #include "asr_eval.h"
 #include "democue/audio_ring.h"
 #include "democue/compare/align.h"
+#include "democue/shared/log_names.h"
+#include "democue/shared/wire_name.h"
 #include "democue/sources.h"
 #include "democue/speech.h"
 #include "ocr_eval.h"
@@ -80,7 +82,7 @@ SceneLabels read_labels(const fs::path& file) {
     labels.transitions.push_back({
         .start_ms = static_cast<int>(t["start_ms"]),
         .end_ms = static_cast<int>(t["end_ms"]),
-        .cut = static_cast<std::string>(t["kind"]) == "cut",
+        .cut = static_cast<std::string>(t["kind"]) == wire_name(Transition::kCut),
     });
   }
   for (const auto& u : fs["unlabeled"]) {
@@ -179,14 +181,14 @@ OcrLog read_ocr(const std::vector<cv::FileStorage>& events) {
   for (const auto& e : events) {
     const auto event = static_cast<std::string>(e["event"]);
     const int scene = static_cast<int>(e["scene_id"]);
-    if (event == "scene_start") {
+    if (event == wire_name(LogEvent::kSceneStart)) {
       start_ms.insert_or_assign(scene, static_cast<int>(e["t_ms"]));
-    } else if (event == "scene_stable") {
+    } else if (event == wire_name(LogEvent::kSceneStable)) {
       stable_ms.insert_or_assign(scene, static_cast<int>(e["t_ms"]));
       ++log.stable;
-    } else if (static_cast<std::string>(e["ocr_status"]) == "dropped") {
+    } else if (static_cast<std::string>(e["ocr_status"]) == wire_name(OcrStatus::kDropped)) {
       ++log.dropped;
-    } else if (static_cast<std::string>(e["ocr_status"]) == "ready") {
+    } else if (static_cast<std::string>(e["ocr_status"]) == wire_name(OcrStatus::kReady)) {
       ++log.ready;
       if (e["ocr_latency_ms"].empty()) {
         continue;  // speed=max: no latency
@@ -237,17 +239,17 @@ SceneLog read_scenes(const std::vector<cv::FileStorage>& events) {
   bool open_scene_stable = true;
   for (const auto& e : events) {
     const auto event = static_cast<std::string>(e["event"]);
-    if (event == "scene_ocr") {
+    if (event == wire_name(LogEvent::kSceneOcr)) {
       continue;
     }
-    if (event == "scene_stable") {
+    if (event == wire_name(LogEvent::kSceneStable)) {
       open_scene_stable = true;
       continue;
     }
     const auto transition = static_cast<std::string>(e["transition"]);
-    if (transition != "start") {
+    if (transition != wire_name(Transition::kStart)) {
       log.starts.push_back(static_cast<int>(e["t_ms"]));
-      log.cuts += transition == "cut" ? 1 : 0;
+      log.cuts += transition == wire_name(Transition::kCut) ? 1 : 0;
     }
     log.unstable += open_scene_stable ? 0 : 1;
     open_scene_stable = false;
@@ -283,7 +285,7 @@ struct AsrLog {
 AsrLog read_utterances(const std::vector<cv::FileStorage>& lines) {
   AsrLog log;
   for (const cv::FileStorage& line : lines) {
-    if (static_cast<std::string>(line["status"]) != "final") {
+    if (static_cast<std::string>(line["status"]) != wire_name(UtteranceStatus::kFinal)) {
       ++log.partials;
       continue;
     }

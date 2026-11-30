@@ -20,7 +20,8 @@ target_compile_options(democued_report_eval PRIVATE ${DEMOCUE_WARNINGS})
 
 add_library(democued_dev_bench STATIC dev_bench.cpp)
 target_include_directories(democued_dev_bench PUBLIC .)
-target_link_libraries(democued_dev_bench PUBLIC democued_asr_eval democued_ocr_eval democued_scene_eval)
+target_link_libraries(democued_dev_bench
+  PUBLIC democued_asr_eval democued_ocr_eval democued_scene_eval PRIVATE democue_shared)
 target_compile_options(democued_dev_bench PRIVATE ${DEMOCUE_WARNINGS})
 
 add_library(democued_dev_p4 STATIC dev_p4.cpp)
@@ -33,7 +34,7 @@ add_library(democued_server STATIC
   analyze.cpp check.cpp daemon.cpp live.cpp models.cpp observe.cpp server.cpp session.cpp waits.cpp)
 target_include_directories(democued_server PUBLIC .)
 target_link_libraries(democued_server
-  PUBLIC democue_engine democue_protocol democue_report PRIVATE opencv_videoio)
+  PUBLIC democue_engine democue_protocol democue_report PRIVATE democue_shared opencv_videoio)
 target_compile_options(democued_server PRIVATE ${DEMOCUE_WARNINGS})
 
 # The daemon and dev commands; the only executable that links the engine (docs/decisions/D-23-democued.md).

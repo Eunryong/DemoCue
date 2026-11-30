@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "democue/frame_queue.h"
+#include "democue/shared/log_names.h"
 
 namespace democue {
 
@@ -32,8 +33,6 @@ inline constexpr SceneThresholds kSceneThresholds{
     .motion_ratio = 0.01,
     .stable_ms = 300,  // design.md 5.3 (draft): longer than common UI animations
 };
-
-enum class Transition : std::uint8_t { kStart, kCut, kGradual };
 
 // A new scene (design.md 6.1 scene_id, t_start_ms, transition, transition_score).
 struct SceneStart {

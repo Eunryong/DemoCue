@@ -28,6 +28,8 @@
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
 #include "democue/session_clock.h"
+#include "democue/shared/log_names.h"
+#include "democue/shared/wire_name.h"
 #include "democue/speech.h"
 #include "democue/vision.h"
 
@@ -39,18 +41,6 @@ namespace fs = std::filesystem;
 
 std::int64_t to_ms(SessionTime t) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(t).count();
-}
-
-std::string_view name(Transition t) {
-  switch (t) {
-    case Transition::kStart:
-      return "start";
-    case Transition::kCut:
-      return "cut";
-    case Transition::kGradual:
-      return "gradual";
-  }
-  return "";
 }
 
 std::string_view name(compare::Hint h) {
@@ -120,15 +110,16 @@ std::string json_string(std::string_view text) {
 }
 
 std::string json(const SceneStart& s) {
-  return std::format(R"({{"event":"scene_start","scene_id":{},"t_ms":{},"transition":"{}",)"
+  return std::format(R"({{"event":"{}","scene_id":{},"t_ms":{},"transition":"{}",)"
                      R"("transition_score":{{"diff_ratio":{:.4f},"window_diff_ratio":{:.4f}}}}})",
-                     s.scene_id, s.t_ms, name(s.transition), s.diff_ratio, s.window_diff_ratio);
+                     wire_name(LogEvent::kSceneStart), s.scene_id, s.t_ms, wire_name(s.transition),
+                     s.diff_ratio, s.window_diff_ratio);
 }
 
 std::string json(const SceneStable& s) {
   return std::format(
-      R"({{"event":"scene_stable","scene_id":{},"t_ms":{},"keyframe":{{"t_ms":{},"sharpness":{:.1f}}}}})",
-      s.scene_id, s.t_ms, s.keyframe.t_ms, s.keyframe.sharpness);
+      R"({{"event":"{}","scene_id":{},"t_ms":{},"keyframe":{{"t_ms":{},"sharpness":{:.1f}}}}})",
+      wire_name(LogEvent::kSceneStable), s.scene_id, s.t_ms, s.keyframe.t_ms, s.keyframe.sharpness);
 }
 
 std::string json(const OcrBlock& b) {
@@ -146,17 +137,18 @@ std::string json(const OcrReady& r) {
   // Left out at speed=max, where the scene start has no session time.
   const std::string latency =
       r.latency_ms ? std::format(R"("ocr_latency_ms":{},)", *r.latency_ms) : "";
-  return std::format(R"({{"event":"scene_ocr","scene_id":{},"ocr_status":"ready","t_ms":{},)"
+  return std::format(R"({{"event":"{}","scene_id":{},"ocr_status":"{}","t_ms":{},)"
                      R"("keyframe_t_ms":{},"image":[{},{}],{}"detect_ms":{},"recognize_ms":{},)"
                      R"("blocks":[{}]}})",
-                     r.scene_id, r.t_ms, r.keyframe_t_ms, r.image.width, r.image.height, latency,
-                     r.detect_ms, r.recognize_ms, blocks);
+                     wire_name(LogEvent::kSceneOcr), r.scene_id, wire_name(OcrStatus::kReady),
+                     r.t_ms, r.keyframe_t_ms, r.image.width, r.image.height, latency, r.detect_ms,
+                     r.recognize_ms, blocks);
 }
 
 std::string json(const OcrDropped& d) {
-  return std::format(
-      R"({{"event":"scene_ocr","scene_id":{},"ocr_status":"dropped","reason":"{}"}})", d.scene_id,
-      name(d.reason));
+  return std::format(R"({{"event":"{}","scene_id":{},"ocr_status":"{}","reason":"{}"}})",
+                     wire_name(LogEvent::kSceneOcr), d.scene_id, wire_name(OcrStatus::kDropped),
+                     name(d.reason));
 }
 
 std::string json_or_null(const std::optional<std::int64_t>& value) {
@@ -175,11 +167,13 @@ std::string json(const Utterance& u) {
   const std::optional<std::int64_t> decode =
       u.final ? std::optional(u.final->decode_ms) : std::optional<std::int64_t>();
   return std::format(
-      R"({{"event":"utterance","utterance_id":{},"status":"{}","t_start_ms":{},"t_end_ms":{},)"
+      R"({{"event":"{}","utterance_id":{},"status":"{}","t_start_ms":{},"t_end_ms":{},)"
       R"("text":{},"words":[{}],"avg_prob":{:.3f},"degraded":{},"asr_latency_ms":{},)"
       R"("decode_ms":{}}})",
-      u.utterance_id, u.final ? "final" : "partial", u.t_start_ms, u.t_end_ms, json_string(u.text),
-      words, u.avg_prob, u.degraded, json_or_null(latency), json_or_null(decode));
+      wire_name(LogEvent::kUtterance), u.utterance_id,
+      wire_name(u.final ? UtteranceStatus::kFinal : UtteranceStatus::kPartial), u.t_start_ms,
+      u.t_end_ms, json_string(u.text), words, u.avg_prob, u.degraded, json_or_null(latency),
+      json_or_null(decode));
 }
 
 // Matches are left out: the counts carry them and the diffs are what comparison 1 reports.
@@ -199,19 +193,20 @@ std::string json(const compare::IntentAlignment& a) {
     }
   }
   return std::format(
-      R"({{"event":"alignment","intent_id":{},"utterance_ids":[{}],"wer":{:.4f},)"
+      R"({{"event":"{}","intent_id":{},"utterance_ids":[{}],"wer":{:.4f},)"
       R"("coverage":{:.4f},"actual_start_ms":{},"actual_end_ms":{},"delay_ms":{},"matched":{},)"
       R"("substituted":{},"missing":{},"inserted":{},"diffs":[{}]}})",
-      a.intent_id, ids, s.wer, s.coverage, json_or_null(s.actual_start_ms),
-      json_or_null(s.actual_end_ms), json_or_null(a.delay_ms), s.matched, s.substituted, s.missing,
-      s.inserted, diffs);
+      wire_name(LogEvent::kAlignment), a.intent_id, ids, s.wer, s.coverage,
+      json_or_null(s.actual_start_ms), json_or_null(s.actual_end_ms), json_or_null(a.delay_ms),
+      s.matched, s.substituted, s.missing, s.inserted, diffs);
 }
 
 // One line per registration or update; the report reads the last line per intent_id.
 std::string json(const compare::TimedIntent& i) {
   return std::format(
-      R"({{"event":"intent","intent_id":{},"text":{},"t_start_ms":{},"t_end_ms":{},"hint":"{}"}})",
-      i.intent_id, json_string(i.text), i.t_start_ms, json_or_null(i.t_end_ms), name(i.hint));
+      R"({{"event":"{}","intent_id":{},"text":{},"t_start_ms":{},"t_end_ms":{},"hint":"{}"}})",
+      wire_name(LogEvent::kIntent), i.intent_id, json_string(i.text), i.t_start_ms,
+      json_or_null(i.t_end_ms), name(i.hint));
 }
 
 std::ofstream open_for_writing(const fs::path& file) {

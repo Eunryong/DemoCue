@@ -24,7 +24,8 @@ target_include_directories(democue_engine PUBLIC include)
 # SYSTEM so FFmpeg's headers stay outside our warnings-as-errors (CLAUDE.md 4).
 target_include_directories(democue_engine SYSTEM PRIVATE ${FFMPEG_INCLUDE_DIRS})
 target_link_libraries(democue_engine
-  PUBLIC democue_speech democue_compare opencv_core opencv_videoio onnxruntime::onnxruntime
+  PUBLIC democue_shared democue_speech democue_compare
+    opencv_core opencv_videoio onnxruntime::onnxruntime
   PRIVATE opencv_imgproc whisper ${FFMPEG_LIBRARIES})
 target_compile_definitions(democue_engine PRIVATE DEMOCUE_VERSION="${PROJECT_VERSION}")
 target_compile_options(democue_engine PRIVATE ${DEMOCUE_WARNINGS})

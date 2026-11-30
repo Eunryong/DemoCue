@@ -1575,6 +1575,7 @@ DemoCue/
 │   ├── cli/                         # democue 바이너리 (에이전트용 명령 + dev 명령)
 │   ├── protocol/                    # CLI와 데몬이 함께 쓰는 명령 정의, 검증, 응답 봉투, 소켓 경로
 │   ├── daemon/                      # democued 바이너리 (상주 데몬 + dev 명령, D-23)
+│   ├── shared/                      # 여러 모듈이 함께 쓰는 enum과 그 문자열 이름 표 (std만)
 │   └── compare/                     # 비교 계층(C++): normalize, align, scoring, consistency, report, rag(2단계)
 ├── schemas/                     # 8장 응답 JSON Schema 파일 (출력 검증 테스트용)
 ├── config/

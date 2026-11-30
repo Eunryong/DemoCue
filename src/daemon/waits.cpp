@@ -21,6 +21,8 @@
 #include "democue/protocol/envelope.h"
 #include "democue/protocol/request.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/log_names.h"
+#include "democue/shared/wire_name.h"
 #include "democue/speech.h"
 #include "democue/state_store.h"
 #include "democue/vision.h"
@@ -222,7 +224,7 @@ json utterance_json(const std::optional<Utterance>& u, const proto::WallClock& w
       {"text", u->text},
       {"start", compare::timestamp(u->t_start_ms, wall)},
       {"end", compare::timestamp(u->t_end_ms, wall)},
-      {"status", u->final ? "final" : "partial"},
+      {"status", wire_name(u->final ? UtteranceStatus::kFinal : UtteranceStatus::kPartial)},
       {"asr_latency_ms", latency ? json(*latency) : json()},
   };
 }

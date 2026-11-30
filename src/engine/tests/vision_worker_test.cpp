@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "democue/frame_queue.h"
+#include "democue/shared/log_names.h"
 #include "democue/vision.h"
 
 namespace democue {

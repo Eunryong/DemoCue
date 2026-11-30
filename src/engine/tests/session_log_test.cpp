@@ -19,6 +19,7 @@
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
+#include "democue/shared/log_names.h"
 #include "democue/speech.h"
 #include "democue/vision.h"
 #include "log_files.h"

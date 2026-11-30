@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -19,6 +20,8 @@
 #include "democue/protocol/errors.h"
 #include "democue/protocol/request.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/log_names.h"
+#include "democue/shared/wire_name.h"
 #include "democue/state_store.h"
 #include "live.h"
 
@@ -78,19 +81,19 @@ Listed listed(const compare::ScreenView& view, const proto::ObserveArgs& args) {
 }  // namespace
 
 // `failed` waits for a stage that catches per-request OCR failures.
-const char* ocr_status(const LiveScene& scene) {
+std::string_view ocr_status(const LiveScene& scene) {
   if (std::holds_alternative<compare::OcrResult>(scene.ocr)) {
-    return "ready";
+    return wire_name(OcrStatus::kReady);
   }
   switch (std::get<OcrPhase>(scene.ocr)) {
     case OcrPhase::kNone:
-      return "none";
+      return wire_name(OcrStatus::kNone);
     case OcrPhase::kPending:
-      return "pending";
+      return wire_name(OcrStatus::kPending);
     case OcrPhase::kDropped:
-      return "dropped";
+      return wire_name(OcrStatus::kDropped);
   }
-  return "none";
+  return wire_name(OcrStatus::kNone);
 }
 
 proto::Reply observe(const proto::ObserveArgs& args, const StateStore& store, std::int64_t now_ms,

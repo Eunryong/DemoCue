@@ -28,6 +28,7 @@
 | 모듈 | 하는 일 |
 |------|---------|
 | `src/protocol/` (`democue_protocol`, std + nlohmann + POSIX) | 에러 코드 9개와 `retryable` 표, 응답 봉투와 `exit_code`(종료 코드를 정하는 유일한 곳), `<time>` 해석과 `WallClock`, 소켓 줄 송수신, 런타임 디렉터리와 세션 기록(`sessions.jsonl`), 명령 8개의 인자 표 `kCommands`와 검증 함수 `parse_request`. CLI와 데몬이 같은 표와 같은 검증 함수를 쓴다 |
+| `src/shared/` (`democue_shared`, 헤더만, std만) | 로그·응답·플래그에 쓰는 enum과 문자열 이름 표 하나씩(`WireNames`), `wire_name`과 `parse_wire`. 쓰는 쪽과 읽는 쪽이 같은 표를 쓴다 |
 | `src/cli/` (`democue`) | 인자 검증(틀리면 종료 코드 2, 데몬에 연결하지 않음), 명령별 경로: 데몬에 묻기, `start`의 소켓 활성화, `report`는 로컬, `analyze`는 일회용 데몬 |
 | `src/engine/` | `Engine` 파사드(5.10): 파일 입력, 큐, 처리 스레드, 세션 로그, `StateStore`. T7 저널 스레드. 발화 시작·끝 이벤트(T5), 움직임 값(T2의 원자 변수) |
 | `src/compare/` | 순수 함수 추가: 시각이 있는 의도를 비교 단위로(`TimedIntents`), `check_status`, `view_screen`(읽기 순서, 줄 번호, 자막 역할, 정합성), `find_text`(contains/exact/regex/fuzzy), `top_text` |

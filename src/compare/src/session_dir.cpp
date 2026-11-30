@@ -22,6 +22,8 @@
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/log_names.h"
+#include "democue/shared/wire_name.h"
 #include "democue/speech.h"
 #include "thresholds_json.h"  // IWYU pragma: keep (Thresholds to_json and from_json)
 
@@ -115,9 +117,9 @@ void apply_ocr(const json& line, SceneLog& log) {
     return;
   }
   const auto status = line.at("ocr_status").get<std::string>();
-  if (status == "ready") {
+  if (status == wire_name(OcrStatus::kReady)) {
     scene->ocr = ocr_result(line);
-  } else if (status == "dropped") {
+  } else if (status == wire_name(OcrStatus::kDropped)) {
     scene->ocr = NoOcr::kDropped;
   } else {
     throw std::invalid_argument("unknown ocr_status " + status);
@@ -131,7 +133,7 @@ SceneLog read_scenes(const fs::path& file) {
   for_each_json_line(file, [&](const json& line) {
     log.last_t_ms = std::max(log.last_t_ms, line.value("t_ms", std::int64_t{0}));
     const auto event = line.at("event").get<std::string>();
-    if (event == "scene_start") {
+    if (event == wire_name(LogEvent::kSceneStart)) {
       const auto t_ms = line.at("t_ms").get<std::int64_t>();
       if (!log.scenes.empty()) {
         log.scenes.back().t_end_ms = t_ms;
@@ -142,9 +144,9 @@ SceneLog read_scenes(const fs::path& file) {
           .t_end_ms = t_ms,
           .ocr = NoOcr::kUnstable,
       });
-    } else if (event == "scene_ocr") {
+    } else if (event == wire_name(LogEvent::kSceneOcr)) {
       apply_ocr(line, log);
-    } else if (event != "scene_stable") {
+    } else if (event != wire_name(LogEvent::kSceneStable)) {
       throw std::invalid_argument("unknown event " + event);
     }
   });
@@ -182,7 +184,7 @@ UtteranceLog read_utterances(const fs::path& file) {
   UtteranceLog log;
   for_each_json_line(file, [&](const json& line) {
     log.last_t_ms = std::max(log.last_t_ms, line.at("t_end_ms").get<std::int64_t>());
-    if (line.at("status").get<std::string>() == "final") {
+    if (line.at("status").get<std::string>() == wire_name(UtteranceStatus::kFinal)) {
       log.finals.push_back(final_utterance(line));
     }
   });

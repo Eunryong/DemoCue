@@ -18,6 +18,7 @@
 #include "democue/protocol/request.h"
 #include "democue/protocol/time.h"
 #include "democue/session_log.h"
+#include "democue/shared/log_names.h"
 #include "democue/state_store.h"
 #include "democue/vision.h"
 #include "democue_test/schema.h"
