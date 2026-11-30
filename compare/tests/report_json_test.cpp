@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "democue/protocol/request.h"
 #include "democue/protocol/time.h"
 #include "democue/speech.h"
+#include "democue_test/schema.h"
 
 namespace democue::compare {
 namespace {
@@ -544,6 +546,50 @@ TEST(ReportJsonTest, SentenceHeardBeforeTheFirstSceneNamesNoScene) {
   EXPECT_TRUE(items.at(0).at("scene_id").is_null());
   EXPECT_EQ(items.at(0).at("screen_top_text"), json::array());
   EXPECT_TRUE(items.at(0).at("evidence").at("screen").at("best_scene_id").is_null());
+}
+
+// schemas/report.json is strict (every field required, no others), so a field a report can emit
+// that the schema lacks fails here. Between them these reports hold every item type, an ok check,
+// a heard sentence, an unheard line, an intent, a wall clock and a partial session.
+TEST(ReportJsonTest, EveryReportShapeMatchesTheSchema) {
+  constexpr std::int64_t kEarlyMs = -200;
+  constexpr std::int64_t kSharedMs = 80;
+  const auto schema = test::load_schema("report.json");
+  SessionDir live = session();
+  live.summary.reset();
+  live.wall = proto::WallClock{};
+  Report unheard = report();
+  unheard.checks.at(0).heard.reset();
+  SpeechCheck line = unheard.checks.at(0).speech.value_or(SpeechCheck{});
+  line.unit = IntentTiming{.intent_id = 1, .delay_ms = std::nullopt, .overlap = std::nullopt};
+  unheard.checks.at(0).speech = line;
+  unheard.checks.at(0).screen = NotComparable::kIntroHint;
+  SpeechCheck overlapping = unheard.checks.at(1).speech.value_or(SpeechCheck{});
+  overlapping.unit = IntentTiming{
+      .intent_id = 2,
+      .delay_ms = kEarlyMs,
+      .overlap = Overlap{.with_utterance_id = 0, .overlap_ms = kSharedMs},
+  };
+  unheard.checks.at(1).speech = overlapping;
+  proto::ReportArgs paged = every_item(true);
+  paged.query.limit = 1;
+  const std::vector<json> outputs{
+      written(false),
+      written(true),
+      data(live, report()),
+      data(session(), unheard),
+      data(live, unheard, paged),
+  };
+  for (const json& out : outputs) {
+    EXPECT_TRUE(test::matches_schema(schema, out));
+  }
+  std::set<std::string> types;
+  for (const json& out : outputs) {
+    for (const json& item : out.at("items")) {
+      types.insert(item.at("type").get<std::string>());
+    }
+  }
+  EXPECT_EQ(types.size(), 4U);
 }
 
 }  // namespace
