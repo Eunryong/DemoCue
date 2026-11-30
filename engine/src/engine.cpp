@@ -229,6 +229,7 @@ void Engine::run_metrics(const std::stop_token& stop) {
 
 SessionSummary Engine::stop(std::chrono::milliseconds drain) {
   assert(clock_ != nullptr);
+  const std::scoped_lock stopping(stop_mutex_);
   stop_inputs();
   std::unique_lock lock(mutex_);
   if (!workers_done_.wait_for(lock, drain, [this] { return running_ == 0; })) {

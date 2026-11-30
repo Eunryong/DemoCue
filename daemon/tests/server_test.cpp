@@ -11,6 +11,7 @@
 #include <chrono>
 #include <csignal>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <iterator>
 #include <memory>
@@ -192,14 +193,25 @@ class GatedOcrServerTest : public ServerTest {
     open_ = true;
     open_.notify_all();
   }
-  // Returns once a request waits on the session's store.
-  void wait_parked() const {
+  // Returns once `done` holds, or after a time no passing test reaches.
+  template <class Done>
+  static void wait_until(Done done) {
     constexpr std::chrono::seconds kNever{30};
     const auto deadline = std::chrono::steady_clock::now() + kNever;
-    while (daemon().waiters() == 0 && std::chrono::steady_clock::now() < deadline) {
+    while (!done() && std::chrono::steady_clock::now() < deadline) {
       std::this_thread::yield();
     }
+  }
+  // Returns once a request waits on the session's store.
+  void wait_parked() const {
+    wait_until([this] { return daemon().waiters() != 0; });
     ASSERT_EQ(daemon().waiters(), 1U);
+  }
+  // Returns once the accept loop has ended: it removes the socket before it finishes the session,
+  // and a stop still draining has not answered, so has not removed it.
+  void wait_loop_ended() const {
+    wait_until([this] { return !fs::exists(runtime().socket); });
+    ASSERT_FALSE(fs::exists(runtime().socket));
   }
 
  private:
@@ -242,6 +254,44 @@ TEST_F(GatedOcrServerTest, AClientGoneDuringAWaitIsLoggedAndTheDaemonKeepsServin
   EXPECT_NE(log.find(R"({"event":"client_gone","before":"reply","command":"wait-change"})"),
             std::string::npos)
       << log;
+}
+
+constexpr const char* kLongStop =
+    R"({"cmd":"stop","args":{"drain-timeout-ms":"30000"},"session":null})";
+
+// The stop's reply once the session has finished beside it, checked with what it wrote.
+void expect_one_clean_stop(const json& stopped, const std::string& log) {
+  ASSERT_TRUE(stopped.at("ok").get<bool>()) << stopped.dump();
+  EXPECT_TRUE(stopped.at("data").at("report_ready").get<bool>());
+  std::ifstream summary(fs::path(stopped.at("data").at("log_dir")) / "summary.json");
+  EXPECT_TRUE(json::accept(summary));
+  EXPECT_EQ(log.find("engine_error"), std::string::npos) << log;
+}
+
+// The accept loop ends once the stop has begun and finishes the session while the stop
+// still drains: both stop the engine, and the stop still answers the one summary.
+TEST_F(GatedOcrServerTest, AStopStillDrainingWhenTheLoopEndsAnswersTheSummary) {
+  ASSERT_TRUE(start().at("ok").get<bool>());
+  testing::internal::CaptureStderr();
+  auto stopping = std::async(std::launch::async, [this] { return ask(kLongStop); });
+  wait_loop_ended();
+  open_ocr();
+  const json stopped = stopping.get();
+  EXPECT_EQ(wait_exit(), 0);
+  expect_one_clean_stop(stopped, testing::internal::GetCapturedStderr());
+}
+
+TEST_F(GatedOcrServerTest, SigtermDuringAStopEndsTheDaemonWithThatStopsSummary) {
+  ASSERT_TRUE(start().at("ok").get<bool>());
+  testing::internal::CaptureStderr();
+  auto stopping = std::async(std::launch::async, [this] { return ask(kLongStop); });
+  wait_until([this] { return daemon().finished(); });
+  ASSERT_EQ(std::raise(SIGTERM), 0);
+  wait_loop_ended();
+  open_ocr();
+  const json stopped = stopping.get();
+  EXPECT_EQ(wait_exit(), 0);
+  expect_one_clean_stop(stopped, testing::internal::GetCapturedStderr());
 }
 
 }  // namespace

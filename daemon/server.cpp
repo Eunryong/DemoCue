@@ -114,7 +114,9 @@ void answer(const proto::UniqueFd& connection, Daemon& daemon, const proto::Runt
   exchange(connection, [&](std::string_view line) {
     std::string reply = daemon.serve_line(line);
     finished = daemon.finished();
-    if (finished) {  // before the reply, so a start that follows it spawns a new daemon
+    // Before the reply, so a start that follows it spawns a new daemon. The accept loop may have
+    // ended and begun finishing the session already, while a stop drained.
+    if (finished) {
       std::error_code ignored;
       std::filesystem::remove(runtime.socket, ignored);
     }

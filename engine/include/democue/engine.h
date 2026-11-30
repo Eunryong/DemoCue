@@ -88,7 +88,8 @@ class Engine {
   // Stops the inputs and gives T2, T3 and T5 up to `drain` to finish what is queued. Drained:
   // writes the last metrics line and summary.json and returns that summary. Otherwise returns the
   // counts so far with report_ready false, and a later stop finishes. Once drained, rethrows the
-  // first worker error instead, without writing summary.json.
+  // first worker error instead, without writing summary.json. Calls from several threads run one
+  // after another, so a later call returns the same summary or rethrows the same error.
   SessionSummary stop(std::chrono::milliseconds drain);
 
  private:
@@ -112,9 +113,11 @@ class Engine {
   // Guards running_ and error_.
   std::mutex mutex_;
   std::condition_variable workers_done_;
-  int running_ = 0;                        // T2, T3 and T5 threads not finished
-  std::exception_ptr error_;               // the first worker exception
-  std::optional<SessionSummary> summary_;  // set once drained; touched by the caller's thread only
+  int running_ = 0;           // T2, T3 and T5 threads not finished
+  std::exception_ptr error_;  // the first worker exception
+  // Guards summary_ and runs one stop at a time: the daemon's stop request and its exit both stop.
+  std::mutex stop_mutex_;
+  std::optional<SessionSummary> summary_;  // set once drained
   // Declared last, so they are joined before what they use is destroyed.
   std::jthread journal_;
   std::jthread metrics_thread_;

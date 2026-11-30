@@ -257,7 +257,7 @@ void Daemon::finish() {
     session = session_.get();
   }
   if (session != nullptr) {
-    // Engine::stop returns the same summary, or rethrows the same worker error, once finished.
+    // Waits for a stop request still draining; then the same summary or the same worker error.
     const proto::Reply reply = stop_session(*session, kFinishDrain);
     if (const auto* error = std::get_if<proto::Error>(&reply)) {
       const json event{
