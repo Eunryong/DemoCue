@@ -4,5 +4,5 @@
   "description": "ONNX Runtime CPU from Microsoft's official NuGet package (prebuilt)",
   "homepage": "https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime",
   "license": "MIT",
-  "supports": "osx & arm64"
+  "supports": "(osx & arm64) | (linux & (arm64 | x64))"
 }

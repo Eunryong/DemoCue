@@ -11,23 +11,42 @@ vcpkg_extract_source_archive(SOURCE_PATH ARCHIVE "${ARCHIVE}" NO_REMOVE_ONE_LEVE
 file(GLOB headers "${SOURCE_PATH}/build/native/include/*")
 file(INSTALL ${headers} DESTINATION "${CURRENT_PACKAGES_DIR}/include/onnxruntime")
 
-# The dylib's install name is @rpath/libonnxruntime.1.dylib. NuGet ships only a release build, so
-# the debug layout gets the same binary.
+# Each library is installed under its SONAME (install name on macOS) with the plain name linked to
+# it, as the loader looks the SONAME up. NuGet ships only a release build, so the debug layout gets
+# the same binary.
+if(VCPKG_TARGET_IS_OSX)
+  set(runtime "osx-arm64")
+  set(built "libonnxruntime.dylib")
+  set(soname "libonnxruntime.1.dylib")
+elseif(VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
+  set(runtime "linux-arm64")
+  set(built "libonnxruntime.so")
+  set(soname "libonnxruntime.so.1")
+else()
+  set(runtime "linux-x64")
+  set(built "libonnxruntime.so")
+  set(soname "libonnxruntime.so.1")
+endif()
 foreach(dir IN ITEMS "lib" "debug/lib")
-  file(INSTALL "${SOURCE_PATH}/runtimes/osx-arm64/native/libonnxruntime.dylib"
-      DESTINATION "${CURRENT_PACKAGES_DIR}/${dir}" RENAME "libonnxruntime.1.dylib")
-  file(CREATE_LINK "libonnxruntime.1.dylib" "${CURRENT_PACKAGES_DIR}/${dir}/libonnxruntime.dylib"
-      SYMBOLIC)
+  file(INSTALL "${SOURCE_PATH}/runtimes/${runtime}/native/${built}"
+      DESTINATION "${CURRENT_PACKAGES_DIR}/${dir}" RENAME "${soname}")
+  file(CREATE_LINK "${soname}" "${CURRENT_PACKAGES_DIR}/${dir}/${built}" SYMBOLIC)
 endforeach()
 
 # Same target name and include directory as the upstream CMake package.
-file(WRITE "${CURRENT_PACKAGES_DIR}/share/onnxruntime/onnxruntimeConfig.cmake" [[
+if(VCPKG_TARGET_IS_OSX)
+  set(imported_soname "@rpath/${soname}")
+else()
+  set(imported_soname "${soname}")
+endif()
+file(CONFIGURE OUTPUT "${CURRENT_PACKAGES_DIR}/share/onnxruntime/onnxruntimeConfig.cmake" @ONLY
+    CONTENT [[
 get_filename_component(_ort_prefix "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 if(NOT TARGET onnxruntime::onnxruntime)
   add_library(onnxruntime::onnxruntime SHARED IMPORTED)
   set_target_properties(onnxruntime::onnxruntime PROPERTIES
-    IMPORTED_LOCATION "${_ort_prefix}/lib/libonnxruntime.1.dylib"
-    IMPORTED_SONAME "@rpath/libonnxruntime.1.dylib"
+    IMPORTED_LOCATION "${_ort_prefix}/lib/@soname@"
+    IMPORTED_SONAME "@imported_soname@"
     INTERFACE_INCLUDE_DIRECTORIES "${_ort_prefix}/include/onnxruntime")
 endif()
 unset(_ort_prefix)
