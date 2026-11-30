@@ -89,7 +89,7 @@ Daemon::Daemon(Models models, proto::RuntimeDir runtime)
 Daemon::~Daemon() { finish(); }
 
 std::string Daemon::serve_line(std::string_view line) {
-  const auto received = steady_clock::now();
+  const auto received = steady_clock::now();  // a start's deadline counts from here
   const auto raw = proto::read_request_line(line);
   if (const auto* error = std::get_if<proto::Error>(&raw)) {
     return line_of({}, *error);
@@ -98,10 +98,6 @@ std::string Daemon::serve_line(std::string_view line) {
   const auto parsed = proto::parse_request(request_raw);
   if (const auto* error = std::get_if<proto::Error>(&parsed)) {
     return line_of(meta_of(request_raw.command, nullptr), *error);
-  }
-  {
-    const std::scoped_lock lock(mutex_);
-    last_request_ = received;
   }
   const auto& request = std::get<proto::Request>(parsed);
   if (request.command == Command::kAnalyze) {
@@ -170,7 +166,6 @@ Daemon::Reply Daemon::started(std::variant<Started, proto::Error> result) {
     return {meta_of(Command::kStart, nullptr), shutting_down()};
   }
   state_ = Running{.session = session_.get()};
-  input_watch_ = std::jthread([this, running = session_.get()] { watch_input(*running); });
   return {meta_of(Command::kStart, session_.get()), std::move(data)};
 }
 
@@ -241,14 +236,6 @@ Daemon::Reply Daemon::query(const proto::Request& request) {
   return {meta_of(request.command, session), std::move(reply)};
 }
 
-void Daemon::watch_input(Session& session) {
-  session.engine->wait_input_end();
-  const std::scoped_lock lock(mutex_);
-  if (auto* running = std::get_if<Running>(&state_)) {
-    running->input_ended = true;
-  }
-}
-
 std::size_t Daemon::waiters() const {
   const std::scoped_lock lock(mutex_);
   return session_ != nullptr ? session_->engine->store().waiters() : 0;
@@ -257,15 +244,6 @@ std::size_t Daemon::waiters() const {
 bool Daemon::finished() const {
   const std::scoped_lock lock(mutex_);
   return std::holds_alternative<Stopped>(state_);
-}
-
-bool Daemon::abandoned(steady_clock::time_point now) const {
-  const std::scoped_lock lock(mutex_);
-  if (std::holds_alternative<Idle>(state_)) {
-    return now - spawned_ >= kIdleExit;
-  }
-  const auto* running = std::get_if<Running>(&state_);
-  return running != nullptr && running->input_ended && now - last_request_ >= kForgottenAfter;
 }
 
 void Daemon::finish() {
@@ -286,9 +264,6 @@ void Daemon::finish() {
       };
       std::cerr << event.dump(-1, ' ', false, json::error_handler_t::replace) << '\n';
     }
-  }
-  if (input_watch_.joinable()) {
-    input_watch_.join();
   }
 }
 

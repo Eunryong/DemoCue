@@ -44,8 +44,7 @@ namespace {
 using json = nlohmann::ordered_json;
 using std::chrono::steady_clock;
 
-// How often the accept loop checks Daemon::abandoned; the rules count in tens of seconds.
-constexpr int kAbandonCheckMs = 1000;
+constexpr int kPollForever = -1;  // a connection, a finished daemon or a signal wakes the loop
 // A CLI writes its request as soon as it connects and reads the reply as soon as it is written.
 constexpr std::chrono::seconds kLineIo{5};
 constexpr std::size_t kWakeDrainBytes = 64;
@@ -210,7 +209,7 @@ int serve(int listen_fd, int lock_fd, const proto::RuntimeDir& runtime, Daemon& 
         {.fd = listen_fd, .events = POLLIN, .revents = 0},
         {.fd = wake_read.get(), .events = POLLIN, .revents = 0},
     }};  // NOLINT(readability-trailing-comma): the outer braces are std::array's own aggregate
-    ::poll(watched.data(), watched.size(), kAbandonCheckMs);
+    ::poll(watched.data(), watched.size(), kPollForever);
     std::array<char, kWakeDrainBytes> drained{};
     while (::read(wake_read.get(), drained.data(), drained.size()) > 0) {
     }
@@ -225,10 +224,6 @@ int serve(int listen_fd, int lock_fd, const proto::RuntimeDir& runtime, Daemon& 
       accept_one(listen_fd, connections, daemon, runtime, wake_write.get());
     }
     connections.remove_if([](const Connection& c) { return c.done.load(); });
-    if (daemon.abandoned(steady_clock::now())) {
-      stop_for("abandoned", daemon);
-      break;
-    }
   }
   std::error_code ignored;
   std::filesystem::remove(runtime.socket, ignored);
