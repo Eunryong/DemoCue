@@ -37,12 +37,13 @@ Backpressure backpressure(const std::optional<double>& speed) {
   return speed ? Backpressure::kDropOldest : Backpressure::kBlock;
 }
 
-// Runs `open` and reports its failure as an EngineError of `kind`.
+// Runs `open` and reports its failure as an EngineError of `kind`. OpenCV and ONNX Runtime throw
+// their own std::exception types, not std::runtime_error.
 template <class Open>
 auto opened(EngineError::Kind kind, Open open) -> decltype(open()) {
   try {
     return open();
-  } catch (const std::runtime_error& e) {
+  } catch (const std::exception& e) {
     throw EngineError(kind, e.what());
   }
 }

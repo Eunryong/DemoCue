@@ -304,5 +304,26 @@ TEST_F(EngineTest, AModelThatFailsItsWarmUpIsAModelError) {
   }
 }
 
+// OpenCV throws cv::Exception, which is not a std::runtime_error; it used to escape as an
+// ENGINE_ERROR instead of a model error.
+class OpenCvBrokenModel final : public FakeOcr {
+ public:
+  std::vector<Quad> detect(const cv::Mat& bgr) override {
+    cv::Mat wrong;
+    cv::add(bgr, cv::Mat::zeros(1, 1, CV_8UC3), wrong);  // sizes differ: throws cv::Exception
+    return {};
+  }
+};
+
+TEST_F(EngineTest, AnOpenCvErrorInTheWarmUpIsAModelError) {
+  try {
+    const Engine engine(config_,
+                        {.ocr = std::make_unique<OpenCvBrokenModel>(), .transcribe = std::nullopt});
+    FAIL() << "the warm-up did not run the detector";
+  } catch (const EngineError& e) {
+    EXPECT_EQ(e.kind(), EngineError::Kind::kModelLoadFailed);
+  }
+}
+
 }  // namespace
 }  // namespace democue

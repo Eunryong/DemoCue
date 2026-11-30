@@ -13,7 +13,6 @@
 #include <nlohmann/json.hpp>
 #include <opencv2/videoio.hpp>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -178,7 +177,7 @@ std::variant<std::unique_ptr<Engine>, proto::Error> open_engine(const EngineConf
     const bool source = e.kind() == EngineError::Kind::kSourceUnavailable;
     return error(source ? ErrorCode::kSourceUnavailable : ErrorCode::kModelLoadFailed, e.what(),
                  {{"video", config.video}, {"audio", config.audio ? json(*config.audio) : json()}});
-  } catch (const std::runtime_error& e) {
+  } catch (const std::exception& e) {  // the session log could not be written
     return error(ErrorCode::kEngineError, e.what(), {{"log_dir", config.log_dir}});
   }
 }
