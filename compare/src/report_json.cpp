@@ -313,20 +313,28 @@ json summary_json(const SessionDir& session, const Report& report) {
       },
       {"issues_by_type", by_type},
       {"issues_by_cause", by_cause},
-      {"coverage", {{"ocr_scene_ratio", ocr_ratio}, {"asr_gap_ms", session.asr_gap_ms}}},
+      {
+          "coverage",
+          {
+              {"ocr_scene_ratio", ocr_ratio},
+              // Unknown until summary.json: the live log does not carry the ASR's skipped audio.
+              {"asr_gap_ms", session.summary ? json(session.summary->asr_gap_ms) : json(nullptr)},
+              {"ocr_skipped_scenes", session.ocr_skipped_scenes},
+          },
+      },
   };
 }
 
-json processing_json(const SessionDir& session) {
+json processing_json(const SessionDir& session, const SessionSummary& summary) {
   // An empty video takes no time; its factor is 0 rather than a division by zero.
   const double realtime_factor =
-      session.wall_time_ms > 0
-          ? static_cast<double>(session.media_end_ms) / static_cast<double>(session.wall_time_ms)
+      summary.wall_time_ms > 0
+          ? static_cast<double>(session.media_end_ms) / static_cast<double>(summary.wall_time_ms)
           : 0.0;
   return {
-      {"wall_time_ms", session.wall_time_ms},
+      {"wall_time_ms", summary.wall_time_ms},
       {"realtime_factor", realtime_factor},
-      {"dropped_total", session.dropped_total},
+      {"dropped_total", summary.dropped_total},
   };
 }
 
@@ -344,11 +352,12 @@ json input_json(const SessionDir& session, const AnalyzeInput& input) {
 
 std::string report_json(const SessionDir& session, const Report& report,
                         const Thresholds& thresholds, bool include_ok) {
-  json out = {{"session_id", session.session_id}, {"partial", false}};
-  if (session.input) {
+  json out = {{"session_id", session.session_id}, {"partial", !session.summary}};
+  // analyze.json is written after the run, so an analysis always has its summary.json.
+  if (session.input && session.summary) {
     out.update(json{
         {"input", input_json(session, *session.input)},
-        {"processing", processing_json(session)},
+        {"processing", processing_json(session, *session.summary)},
     });
   }
   json items = json::array();

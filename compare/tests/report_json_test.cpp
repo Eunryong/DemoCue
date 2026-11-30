@@ -61,12 +61,13 @@ SessionDir session() {
                   },
               .finals = {},
           },
+      .intents = {},
       .script = {"도착까지 5분 남았습니다", "배터리는 80%입니다"},
       .input = AnalyzeInput{.video = "demo.mp4", .tts_audio = true, .tts_offset_ms = 1200},
-      .wall_time_ms = 4500,
+      .wall = std::nullopt,
+      .summary = SessionSummary{.wall_time_ms = 4500, .dropped_total = 0, .asr_gap_ms = 0},
       .media_end_ms = 9000,
-      .dropped_total = 0,
-      .asr_gap_ms = 0,
+      .ocr_skipped_scenes = 0,
   };
   return s;
 }
@@ -323,6 +324,7 @@ TEST(ReportJsonTest, SummaryCountsProblemsAndCoverage) {
   EXPECT_EQ(summary.at("issues_by_cause"), json::parse(R"({"content":2,"tts":1})"));
   EXPECT_DOUBLE_EQ(summary.at("coverage").at("ocr_scene_ratio").get<double>(), 0.5);
   EXPECT_EQ(summary.at("coverage").at("asr_gap_ms"), 0);
+  EXPECT_EQ(summary.at("coverage").at("ocr_skipped_scenes"), 0);
 }
 
 TEST(ReportJsonTest, AnalyzeRunsCarryInputAndProcessing) {
@@ -337,6 +339,21 @@ TEST(ReportJsonTest, AnalyzeRunsCarryInputAndProcessing) {
   const json report_only = json::parse(report_json(live, report(), kThresholds, false));
   EXPECT_FALSE(report_only.contains("input"));
   EXPECT_FALSE(report_only.contains("processing"));
+}
+
+// While the session runs there is no summary.json: the report is partial and leaves out what only
+// the summary knows.
+TEST(ReportJsonTest, LiveSessionIsPartialWithoutProcessingOrAsrGap) {
+  constexpr std::uint64_t kSkipped = 2;
+  SessionDir live = session();
+  live.summary.reset();
+  live.ocr_skipped_scenes = kSkipped;
+  const json out = json::parse(report_json(live, report(), kThresholds, false));
+  EXPECT_EQ(out.at("partial"), true);
+  EXPECT_FALSE(out.contains("processing"));
+  EXPECT_FALSE(out.contains("input"));
+  EXPECT_TRUE(out.at("summary").at("coverage").at("asr_gap_ms").is_null());
+  EXPECT_EQ(out.at("summary").at("coverage").at("ocr_skipped_scenes"), kSkipped);
 }
 
 TEST(ReportJsonTest, EchoesEveryThresholdByItsCppName) {

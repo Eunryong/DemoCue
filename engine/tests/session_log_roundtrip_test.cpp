@@ -82,10 +82,12 @@ TEST(SessionLogRoundTripTest, ReaderGetsBackWhatTheLogWrote) {
   log.write_summary(log.summary(kEnd));
 
   const compare::SessionDir read = compare::read_session_dir(dir.path());
-  EXPECT_EQ(read.wall_time_ms, 4500);
+  ASSERT_TRUE(read.summary.has_value());
+  const compare::SessionSummary summary = read.summary.value_or(compare::SessionSummary{});
+  EXPECT_EQ(summary.wall_time_ms, 4500);
   EXPECT_EQ(read.media_end_ms, 9000);
-  EXPECT_EQ(read.dropped_total, 1U + 1U + 2U + 3U + 40U);
-  EXPECT_EQ(read.asr_gap_ms, 40);
+  EXPECT_EQ(summary.dropped_total, 1U + 1U + 2U + 3U + 40U);
+  EXPECT_EQ(summary.asr_gap_ms, 40);
   EXPECT_FALSE(read.input.has_value());
   EXPECT_TRUE(read.script.empty());
 

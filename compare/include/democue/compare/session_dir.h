@@ -8,6 +8,7 @@
 
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
+#include "democue/protocol/time.h"
 
 namespace democue::compare {
 
@@ -19,22 +20,36 @@ struct AnalyzeInput {
   std::int64_t tts_offset_ms = 0;
 };
 
-// A finished session log directory (design.md 9.5) as the report reads it.
-struct SessionDir {
-  std::string session_id;  // the directory name
-  Snapshot snapshot;
-  std::vector<std::string> script;    // script.txt, one sentence per line; empty without a script
-  std::optional<AnalyzeInput> input;  // only when analyze.json exists
-  std::int64_t wall_time_ms = 0;      // processing time, summary.json duration_ms
-  std::int64_t media_end_ms = 0;
-  std::uint64_t dropped_total = 0;  // every drop counter in summary.json; 0 offline (9.7)
+// summary.json, written when the session ends.
+struct SessionSummary {
+  std::int64_t wall_time_ms = 0;    // processing time, duration_ms
+  std::uint64_t dropped_total = 0;  // every drop counter; 0 offline (9.7)
   std::int64_t asr_gap_ms = 0;      // audio the ASR skipped
 };
 
-// Reads scenes.jsonl, utterances.jsonl and summary.json, and analyze.json and script.txt when they
-// exist. Throws std::runtime_error naming the file, and the line for JSONL, on missing or malformed
-// input.
+// A session log directory (design.md 9.5) as the report reads it, finished or still being written.
+struct SessionDir {
+  std::string session_id;  // the directory name
+  Snapshot snapshot;
+  std::vector<TimedIntent> intents;   // intents.jsonl, the last line per intent_id, by id
+  std::vector<std::string> script;    // script.txt, one sentence per line; empty without a script
+  std::optional<AnalyzeInput> input;  // only when analyze.json exists
+  std::optional<proto::WallClock> wall;   // session.json; offline sessions have none
+  std::optional<SessionSummary> summary;  // none while the session runs: the report is partial
+  std::int64_t media_end_ms = 0;  // summary.json, or the last event time while the session runs
+  // scene_ocr lines skipped because the live log dropped their scene_start under backpressure.
+  std::uint64_t ocr_skipped_scenes = 0;
+};
+
+// Reads scenes.jsonl and utterances.jsonl, and summary.json, session.json, intents.jsonl,
+// analyze.json and script.txt when they exist. A last JSONL line without its newline is a write in
+// progress and is left out. Throws std::runtime_error naming the file, and the line for JSONL, on
+// missing or malformed input.
 SessionDir read_session_dir(const std::filesystem::path& dir);
+
+// analyze() of the session's narration units: the agent's intents when it checked any (an open
+// end closes at the media end), else the script lines, else the heard sentences.
+Report analyze_session(const SessionDir& session, const Thresholds& thresholds);
 
 // The non-blank lines of a script file, one sentence each. Throws std::runtime_error naming the
 // file, and the line for invalid UTF-8.
