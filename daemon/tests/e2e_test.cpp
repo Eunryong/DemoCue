@@ -216,5 +216,22 @@ TEST_F(EndToEndTest, WaitSpeechEndAnswersOnceTheNarrationHasEnded) {
   EXPECT_EQ(democue({"wait-speech-end", "--timeout-ms", "60001"}).exit_code, 2);
 }
 
+TEST_F(EndToEndTest, CheckAnswersAVerdictAndStopCountsTheChecks) {
+  const Printed started = start();
+  ASSERT_EQ(started.exit_code, 0);
+  const Printed checked = democue({"check", "--text", "도착", "--start", "s:0", "--end", "s:1000"});
+  EXPECT_EQ(checked.exit_code, 0) << checked.envelope.dump();
+  EXPECT_EQ(checked.envelope.at("data").at("intent_id"), 1);
+  const Printed backwards =
+      democue({"check", "--text", "도착", "--start", "s:5000", "--end", "s:1000"});
+  EXPECT_EQ(backwards.exit_code, 2);
+  EXPECT_EQ(code(backwards), "INVALID_ARGUMENT");
+  // The daemon answered: only it knows the session.
+  EXPECT_EQ(backwards.envelope.at("meta").at("session_id"),
+            started.envelope.at("data").at("session_id"));
+  const Printed stopped = democue({"stop"});
+  EXPECT_EQ(stopped.envelope.at("data").at("counts").at("checks"), 1);
+}
+
 }  // namespace
 }  // namespace democue::daemon

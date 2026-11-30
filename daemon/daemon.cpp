@@ -12,6 +12,7 @@
 #include <utility>
 #include <variant>
 
+#include "check.h"
 #include "democue/protocol/commands.h"
 #include "democue/protocol/envelope.h"
 #include "democue/protocol/errors.h"
@@ -58,6 +59,9 @@ proto::Error shutting_down() {
 proto::Reply handle(const proto::Request& request, Session& session) {
   if (const auto* args = std::get_if<proto::ObserveArgs>(&request.args)) {
     return observe(*args, session.engine->store(), session.now_ms(), session.wall);
+  }
+  if (const auto* args = std::get_if<proto::CheckArgs>(&request.args)) {
+    return check(*args, session.live(), session.intents);
   }
   if (const auto* args = std::get_if<proto::WaitChangeArgs>(&request.args)) {
     return wait_change(*args, session.live());

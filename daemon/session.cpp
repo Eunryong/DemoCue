@@ -165,7 +165,8 @@ Session::Session(std::string id, fs::path log_dir, double speed, std::unique_ptr
           .start = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now()),
           .speed = speed,
       },
-      engine(std::move(engine)) {}
+      engine(std::move(engine)),
+      intents(this->engine->log()) {}
 
 std::int64_t Session::now_ms() const { return live().now_ms(); }
 
@@ -252,7 +253,7 @@ proto::Reply stop_session(Session& session, std::chrono::milliseconds drain) {
               {"ocr_done", totals.ocr_ready},
               {"ocr_dropped", c.ocr_dropped_queue_full + c.ocr_dropped_superseded},
               {"utterances", c.utterances_final},
-              {"checks", 0},  // no check handler yet
+              {"checks", session.intents.checks()},
           },
       },
       {

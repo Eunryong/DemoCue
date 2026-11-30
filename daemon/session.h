@@ -8,6 +8,7 @@
 #include <string>
 #include <variant>
 
+#include "check.h"
 #include "democue/engine.h"
 #include "democue/protocol/envelope.h"
 #include "democue/protocol/errors.h"
@@ -35,6 +36,7 @@ struct Session {
   SteadySessionClock clock;  // session time 0 is construction
   proto::WallClock wall;     // its start is the wall time at construction
   std::unique_ptr<Engine> engine;
+  IntentBook intents;  // journals through the engine's log
 };
 // NOLINTEND(misc-non-private-member-variables-in-classes)
 
