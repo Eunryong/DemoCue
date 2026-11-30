@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "democue/compare/align.h"
+#include "democue/compare/report.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr_worker.h"
@@ -36,11 +37,12 @@ struct SpeechEnded {
   std::int64_t t_ms = 0;
 };
 
-// Everything the pipeline threads queue, as one ordered stream that the journal writer (T7) writes
-// to the event files and applies to the StateStore. Speech edges have no file: only the store
-// reads them.
-using JournalEvent = std::variant<SceneStart, SceneStable, OcrReady, OcrDropped, Utterance,
-                                  compare::IntentAlignment, SpeechStarted, SpeechEnded>;
+// Everything the pipeline threads and the agent's checks queue, as one ordered stream that the
+// journal writer (T7) writes to the event files and applies to the StateStore. Speech edges have no
+// file: only the store reads them. Intents have only their file: the daemon keeps them.
+using JournalEvent =
+    std::variant<SceneStart, SceneStable, OcrReady, OcrDropped, Utterance, compare::IntentAlignment,
+                 SpeechStarted, SpeechEnded, compare::TimedIntent>;
 
 // summary.json: whole-session totals and latency (design.md 8.3 `stop`, 9.5).
 struct SessionSummary {
@@ -71,10 +73,10 @@ struct SessionSummary {
 };
 
 // The session log directory (design.md 9.5): metrics.jsonl once a second, scenes.jsonl per scene
-// event and OCR event, utterances.jsonl per partial or final utterance and summary.json at the
-// end. T2, T3 and T5 only queue records. The journal writer (T7) writes the events as soon as they
-// are queued and the metrics thread (T6) writes metrics.jsonl, so disk I/O stays off the
-// processing threads (design.md 4.1).
+// event and OCR event, utterances.jsonl per partial or final utterance, intents.jsonl per intent
+// the agent registered or updated with check, and summary.json at the end. T2, T3 and T5 only queue
+// records. The journal writer (T7) writes the events as soon as they are queued and the metrics
+// thread (T6) writes metrics.jsonl, so disk I/O stays off the processing threads (design.md 4.1).
 class SessionLog {
  public:
   // Creates `dir` and opens the log files. Throws std::runtime_error if they cannot be written.
@@ -101,6 +103,9 @@ class SessionLog {
   // Queues a speech edge on the utterance queue, for the StateStore only.
   void record(const SpeechStarted& started);
   void record(const SpeechEnded& ended);
+
+  // Queues an intent for intents.jsonl, on the utterance queue; called by request threads.
+  void record(const compare::TimedIntent& intent);
 
   // T7. Waits until an event was queued after the previous call returned, or the log was closed.
   // Returns false once closed: the next write_events is the last batch.
@@ -137,6 +142,7 @@ class SessionLog {
   std::ofstream scenes_file_;
   std::ofstream utterances_file_;
   std::ofstream alignments_file_;
+  std::ofstream intents_file_;
   // Guards pending_.
   std::mutex pending_mutex_;
   std::vector<JournalEvent> pending_;  // capacity reserved, so record never allocates

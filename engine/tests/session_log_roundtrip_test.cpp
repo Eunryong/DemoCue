@@ -5,6 +5,7 @@
 #include <opencv2/core.hpp>
 #include <optional>
 
+#include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
 #include "democue/frame_queue.h"
@@ -126,6 +127,47 @@ TEST(SessionLogRoundTripTest, ReaderGetsBackWhatTheLogWrote) {
   EXPECT_EQ(u.words.at(0).t_start_ms, 6400);
   EXPECT_EQ(u.words.at(0).t_end_ms, 6800);
   EXPECT_FLOAT_EQ(u.words.at(0).prob, 0.5F);
+}
+
+TEST(SessionLogRoundTripTest, TheReportReadsTheLastLineOfEachIntent) {
+  const test::TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
+  const compare::TimedIntent first{
+      .intent_id = 1,
+      .text = "도착 후에는",
+      .t_start_ms = 1000,
+      .t_end_ms = std::nullopt,
+      .hint = compare::Hint::kAuto,
+  };
+  const compare::TimedIntent ended{
+      .intent_id = 1,
+      .text = "도착 후에는",
+      .t_start_ms = 1000,
+      .t_end_ms = 4000,
+      .hint = compare::Hint::kNone,
+  };
+  const compare::TimedIntent second{
+      .intent_id = 2,
+      .text = "출발",
+      .t_start_ms = 5000,
+      .t_end_ms = 6000,
+      .hint = compare::Hint::kScreen,
+  };
+  log.record(first);
+  log.record(second);
+  log.record(ended);
+  log.write_events();
+
+  const compare::SessionDir read = compare::read_session_dir(dir.path());
+  ASSERT_EQ(read.intents.size(), 2U);
+  EXPECT_EQ(read.intents.at(0).intent_id, 1);
+  EXPECT_EQ(read.intents.at(0).text, "도착 후에는");
+  EXPECT_EQ(read.intents.at(0).t_start_ms, 1000);
+  EXPECT_EQ(read.intents.at(0).t_end_ms, 4000);
+  EXPECT_EQ(read.intents.at(0).hint, compare::Hint::kNone);
+  EXPECT_EQ(read.intents.at(1).intent_id, 2);
+  EXPECT_EQ(read.intents.at(1).hint, compare::Hint::kScreen);
 }
 
 }  // namespace

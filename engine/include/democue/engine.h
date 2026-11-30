@@ -79,6 +79,9 @@ class Engine {
   // The recent session state and its change signal.
   [[nodiscard]] const StateStore& store() const;
 
+  // The session log, for what comes from outside the pipeline: the agent's intents.
+  [[nodiscard]] SessionLog& log();
+
   // Returns once every input has been read and processed.
   void wait_input_end();
 

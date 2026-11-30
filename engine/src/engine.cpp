@@ -199,6 +199,8 @@ void Engine::start(SessionClock& clock) {
 
 const StateStore& Engine::store() const { return store_; }
 
+SessionLog& Engine::log() { return log_; }
+
 void Engine::wait_input_end() {
   std::unique_lock lock(mutex_);
   workers_done_.wait(lock, [this] { return running_ == 0; });

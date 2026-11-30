@@ -22,6 +22,7 @@
 #include <variant>
 
 #include "democue/compare/align.h"
+#include "democue/compare/report.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
@@ -48,6 +49,18 @@ std::string_view name(Transition t) {
       return "cut";
     case Transition::kGradual:
       return "gradual";
+  }
+  return "";
+}
+
+std::string_view name(compare::Hint h) {
+  switch (h) {
+    case compare::Hint::kAuto:
+      return "auto";
+    case compare::Hint::kScreen:
+      return "screen";
+    case compare::Hint::kNone:
+      return "none";
   }
   return "";
 }
@@ -194,6 +207,13 @@ std::string json(const compare::IntentAlignment& a) {
       s.inserted, diffs);
 }
 
+// One line per registration or update; the report reads the last line per intent_id.
+std::string json(const compare::TimedIntent& i) {
+  return std::format(
+      R"({{"event":"intent","intent_id":{},"text":{},"t_start_ms":{},"t_end_ms":{},"hint":"{}"}})",
+      i.intent_id, json_string(i.text), i.t_start_ms, json_or_null(i.t_end_ms), name(i.hint));
+}
+
 std::ofstream open_for_writing(const fs::path& file) {
   std::ofstream out(file);
   if (!out) {
@@ -221,6 +241,7 @@ SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics, Backpressu
   scenes_file_ = open_for_writing(dir / "scenes.jsonl");
   utterances_file_ = open_for_writing(dir / "utterances.jsonl");
   alignments_file_ = open_for_writing(dir / "alignments.jsonl");
+  intents_file_ = open_for_writing(dir / "intents.jsonl");
   pending_.reserve(kSessionLogCapacity);
   pending_asr_.reserve(kSessionLogCapacity);
   writing_.reserve(2 * kSessionLogCapacity);  // both queues, full
@@ -269,6 +290,8 @@ void SessionLog::record(const SpeechStarted& started) { queue_asr(started); }
 
 void SessionLog::record(const SpeechEnded& ended) { queue_asr(ended); }
 
+void SessionLog::record(const compare::TimedIntent& intent) { queue_asr(intent); }
+
 // T5 may wait here: the writer holds the lock only to swap the vectors, and a final or alignment
 // is worth the wait (CONTRIBUTING.md 4 forbids waits in T2 and T4 only).
 void SessionLog::queue_asr(JournalEvent record) {
@@ -304,6 +327,8 @@ void SessionLog::write(const JournalEvent& event) {
           ++(e.final ? finals_written_ : partials_written_);
         } else if constexpr (std::is_same_v<Event, compare::IntentAlignment>) {
           alignments_file_ << json(e) << '\n';
+        } else if constexpr (std::is_same_v<Event, compare::TimedIntent>) {
+          intents_file_ << json(e) << '\n';
         } else if constexpr (!std::is_same_v<Event, SpeechStarted> &&
                              !std::is_same_v<Event, SpeechEnded>) {
           scenes_file_ << json(e) << '\n';
@@ -332,6 +357,7 @@ std::span<const JournalEvent> SessionLog::write_events() {
            std::pair{&scenes_file_, "scenes.jsonl"},
            std::pair{&utterances_file_, "utterances.jsonl"},
            std::pair{&alignments_file_, "alignments.jsonl"},
+           std::pair{&intents_file_, "intents.jsonl"},
        }) {
     file->flush();
     check(*file, dir_ / name);

@@ -105,7 +105,8 @@ void apply_event(StoreState& state, const JournalEvent& event) {
         } else if constexpr (std::is_same_v<Event, SpeechEnded>) {
           state.speech.speaking = false;
         }
-        // compare::IntentAlignment is for alignments.jsonl only; no query reads it from memory.
+        // compare::IntentAlignment and compare::TimedIntent are for their files only; no query
+        // reads them from the store.
       },
       event);
 }
