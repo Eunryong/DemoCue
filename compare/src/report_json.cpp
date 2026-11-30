@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -18,6 +19,7 @@
 #include "democue/compare/screen_view.h"
 #include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
+#include "democue/compare/wire.h"
 #include "thresholds_json.h"  // IWYU pragma: keep (Thresholds to_json)
 
 namespace democue::compare {
@@ -217,13 +219,16 @@ Claims claims(const ValueMismatch& v) {
   };
 }
 
-json finding_json(const Report& report, std::size_t index) {
-  const ConsistencyFinding& f = report.findings.at(index);
+}  // namespace
+
+nlohmann::ordered_json finding_json(std::span<const ConsistencyFinding> findings,
+                                    std::size_t index) {
+  const ConsistencyFinding& f = findings[index];
   const FindingNames& names = kFindingNames.at(f.what.index());
   // n numbers the findings of one kind within a scene (design.md 6.7 finding_id).
-  const auto n = std::ranges::count_if(
-      report.findings | std::views::take(index),
-      [&](const auto& g) { return g.scene_id == f.scene_id && g.what.index() == f.what.index(); });
+  const auto n = std::ranges::count_if(findings | std::views::take(index), [&](const auto& g) {
+    return g.scene_id == f.scene_id && g.what.index() == f.what.index();
+  });
   json evidence = json::array();
   for (const Evidence& e : f.evidence) {
     evidence.push_back(json{{"block_id", block_id(f.scene_id, e.block)}, {"text", e.text}});
@@ -243,6 +248,8 @@ json finding_json(const Report& report, std::size_t index) {
   };
 }
 
+namespace {
+
 json finding_item(const SessionDir& session, const Report& report, const ReportItem& item,
                   const Thresholds& thresholds) {
   const std::int64_t scene_id = report.findings.at(item.index).scene_id;
@@ -257,7 +264,7 @@ json finding_item(const SessionDir& session, const Report& report, const ReportI
       {"screen_top_text", screen_top_text(session.snapshot, scene_id, thresholds)},
       {"dtw_offset_ms", nullptr},
       {"code_evidence", json::array()},
-      {"evidence", finding_json(report, item.index)},
+      {"evidence", finding_json(report.findings, item.index)},
   };
 }
 
