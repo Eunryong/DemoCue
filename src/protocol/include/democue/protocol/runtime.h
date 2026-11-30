@@ -17,7 +17,9 @@ struct RuntimeDir {
   std::filesystem::path dir;
   std::filesystem::path socket;
   std::filesystem::path lock;
-  std::filesystem::path registry;  // sessions.jsonl
+  // The daemon's sessions, so a query that finds no daemon tells a crashed session from a finished
+  // one. Gone with the runtime directory on reboot, as the daemon is; report reads the log root's.
+  std::filesystem::path registry;
   std::filesystem::path daemon_log;
 };
 
@@ -32,8 +34,12 @@ std::filesystem::path sibling_executable(std::string_view name);
 // The pid the running daemon wrote into the lock file; nullopt when there is none.
 std::optional<std::int64_t> lock_pid(const RuntimeDir& runtime);
 
-// One line of sessions.jsonl: a session the daemon started, so `report --session` finds its log
-// directory after the daemon has exited.
+// The session list in a log root (`start --out`, `analyze --out`), beside the session directories,
+// so `report --session` finds a session's logs after the daemon has exited or the machine
+// restarted.
+inline constexpr std::string_view kSessionsFile = "sessions.jsonl";
+
+// One line of a session list: a session the daemon started or an analysis.
 struct SessionRecord {
   std::string session_id;
   std::filesystem::path log_dir;
@@ -41,11 +47,13 @@ struct SessionRecord {
   WallTime started;
 };
 
-// Appends {"event":"start",...} in a single write, so lines of concurrent writers never mix.
-std::optional<Error> append_session(const RuntimeDir& runtime, const SessionRecord& record);
+// Appends {"event":"start",...} to the session list `file` in a single write, so lines of
+// concurrent writers never mix.
+std::optional<Error> append_session(const std::filesystem::path& file, const SessionRecord& record);
 
-// The last started session, or the last one named `session_id`; nullopt when there is none.
+// The last started session in the session list `file`, or the last one named `session_id`;
+// nullopt when there is none or no file.
 std::variant<std::optional<SessionRecord>, Error> find_session(
-    const RuntimeDir& runtime, const std::optional<std::string>& session_id);
+    const std::filesystem::path& file, const std::optional<std::string>& session_id);
 
 }  // namespace democue::proto

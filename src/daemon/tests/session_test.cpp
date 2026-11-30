@@ -88,7 +88,8 @@ class SessionTest : public testing::Test {
   }
 
   [[nodiscard]] std::optional<proto::SessionRecord> last_record() const {
-    return std::get<std::optional<proto::SessionRecord>>(proto::find_session(runtime_, {}));
+    return std::get<std::optional<proto::SessionRecord>>(
+        proto::find_session(runtime_.registry, {}));
   }
 
   [[nodiscard]] const fs::path& dir() const { return dir_; }
@@ -136,6 +137,10 @@ TEST_F(SessionTest, StartWritesTheSessionAndStopFinishesIt) {
   EXPECT_EQ(record.log_dir, log_dir);
   EXPECT_EQ(proto::format_wall(record.started),
             data.at("started_at").at("wall").get<std::string>());
+  // The log root keeps its own list, which outlives the runtime directory (report reads it).
+  const auto listed = std::get<std::optional<proto::SessionRecord>>(
+      proto::find_session(args().out / proto::kSessionsFile, session->id));
+  EXPECT_EQ(listed.value_or(proto::SessionRecord{}).log_dir, log_dir);
 
   const proto::Reply stopped = stop_session(*session, kNever);
   ASSERT_TRUE(std::holds_alternative<nlohmann::ordered_json>(stopped));

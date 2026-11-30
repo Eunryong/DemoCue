@@ -239,9 +239,9 @@ int serve(int listen_fd, int lock_fd, const proto::RuntimeDir& runtime, Daemon& 
   return proto::kExitOk;
 }
 
-void serve_connection(int fd, const proto::RuntimeDir& runtime, const Models& models) {
+void serve_connection(int fd, const Models& models) {
   exchange(proto::UniqueFd(fd),
-           [&](std::string_view line) { return serve_analyze_line(line, models, runtime); });
+           [&](std::string_view line) { return serve_analyze_line(line, models); });
 }
 
 int run_serve(std::span<const std::string_view> args, const ModelFiles& files,
@@ -254,15 +254,14 @@ int run_serve(std::span<const std::string_view> args, const ModelFiles& files,
     std::cerr << "usage: democued serve --listen-fd <fd> --lock-fd <fd> | --conn-fd <fd>\n";
     return proto::kExitArgument;
   }
+  if (!listening) {
+    serve_connection(*conn_fd, {.files = files, .load = load});
+    return proto::kExitOk;
+  }
   auto runtime = proto::runtime_dir();
   if (const auto* error = std::get_if<proto::Error>(&runtime)) {
     log_event({{"event", "no_runtime_dir"}, {"message", error->message}});
     return proto::kExitError;
-  }
-  if (!listening) {
-    serve_connection(*conn_fd, std::get<proto::RuntimeDir>(runtime),
-                     {.files = files, .load = load});
-    return proto::kExitOk;
   }
   Daemon daemon({.files = files, .load = load}, std::get<proto::RuntimeDir>(runtime));
   return serve(*listen_fd, *lock_fd, std::get<proto::RuntimeDir>(runtime), daemon);

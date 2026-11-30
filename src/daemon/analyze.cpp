@@ -167,8 +167,7 @@ proto::Reply report_of(const fs::path& log_dir, const compare::Thresholds& thres
   return compare::report_reply(session, report, thresholds, args);
 }
 
-std::pair<proto::Meta, proto::Reply> analyze(const proto::AnalyzeArgs& args, const Models& models,
-                                             const proto::RuntimeDir& runtime) {
+std::pair<proto::Meta, proto::Reply> analyze(const proto::AnalyzeArgs& args, const Models& models) {
   proto::Meta meta{
       .command = analyze_spec().name,
       .session_id = std::nullopt,
@@ -192,20 +191,19 @@ std::pair<proto::Meta, proto::Reply> analyze(const proto::AnalyzeArgs& args, con
       .pid = ::getpid(),
       .started = now,
   };
-  if (auto failed = proto::append_session(runtime, record)) {
+  if (auto failed = proto::append_session(args.out / proto::kSessionsFile, record)) {
     return {meta, *std::move(failed)};
   }
   meta.session_id = record.session_id;
-  proto::Reply reply =
-      report_of(log_dir, compare::kThresholds, {.query = args.query, .cursor = {}});
+  proto::Reply reply = report_of(log_dir, compare::kThresholds,
+                                 {.query = args.query, .cursor = {}, .out = args.out});
   if (const auto* data = std::get_if<json>(&reply)) {
     meta.now_ms = data->at("input").at("duration_ms").get<std::int64_t>();  // media time at the end
   }
   return {meta, std::move(reply)};
 }
 
-std::string serve_analyze_line(std::string_view line, const Models& models,
-                               const proto::RuntimeDir& runtime) {
+std::string serve_analyze_line(std::string_view line, const Models& models) {
   const auto dump = [](const proto::Meta& meta, const proto::Reply& reply) {
     return proto::envelope(meta, reply).dump(-1, ' ', false, json::error_handler_t::replace);
   };
@@ -232,7 +230,7 @@ std::string serve_analyze_line(std::string_view line, const Models& models,
     return dump(meta, *error);
   }
   const auto [analyzed, reply] =
-      analyze(std::get<proto::AnalyzeArgs>(std::get<proto::Request>(parsed).args), models, runtime);
+      analyze(std::get<proto::AnalyzeArgs>(std::get<proto::Request>(parsed).args), models);
   return dump(analyzed, reply);
 }
 

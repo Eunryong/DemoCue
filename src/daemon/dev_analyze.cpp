@@ -42,6 +42,7 @@ void write_report(const std::filesystem::path& dir, const compare::Thresholds& t
               .limit = std::numeric_limits<std::int64_t>::max(),
           },
       .cursor = std::nullopt,
+      .out = {},  // the session directory is known; no session list is read
   };
   // Built before the file is opened, so a failure leaves an earlier report.json as it was. With no
   // cursor, only unreadable logs make the reply an error.

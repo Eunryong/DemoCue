@@ -27,7 +27,7 @@
 
 | 모듈 | 하는 일 |
 |------|---------|
-| `src/protocol/` (`democue_protocol`, std + nlohmann + POSIX) | 에러 코드 9개와 `retryable` 표, 응답 봉투와 `exit_code`(종료 코드를 정하는 유일한 곳), `<time>` 해석과 `WallClock`, 소켓 줄 송수신, 런타임 디렉터리와 세션 기록(`sessions.jsonl`), 명령 8개의 인자 표 `kCommands`와 검증 함수 `parse_request`. CLI와 데몬이 같은 표와 같은 검증 함수를 쓴다 |
+| `src/protocol/` (`democue_protocol`, std + nlohmann + POSIX) | 에러 코드 9개와 `retryable` 표, 응답 봉투와 `exit_code`(종료 코드를 정하는 유일한 곳), `<time>` 해석과 `WallClock`, 소켓 줄 송수신, 런타임 디렉터리, 데몬 세션 기록과 로그 루트의 세션 목록(둘 다 `sessions.jsonl`), 명령 8개의 인자 표 `kCommands`와 검증 함수 `parse_request`. CLI와 데몬이 같은 표와 같은 검증 함수를 쓴다 |
 | `src/shared/` (`democue_shared`, 헤더만, std만) | 로그·응답·플래그에 쓰는 enum과 문자열 이름 표 하나씩(`WireNames`), `wire_name`과 `parse_wire`. 쓰는 쪽과 읽는 쪽이 같은 표를 쓴다. 여러 모듈이 쓰는 상수(백분위, 단위, UTF-8) |
 | `src/cli/` (`democue`) | 인자 검증(틀리면 종료 코드 2, 데몬에 연결하지 않음), 명령별 경로: 데몬에 묻기, `start`의 소켓 활성화, `report`는 로컬, `analyze`는 일회용 데몬 |
 | `src/engine/` | `Engine` 파사드(5.10): 파일 입력, 큐, 처리 스레드, 세션 로그, `StateStore`. T7 저널 스레드. 발화 시작·끝 이벤트(T5), 움직임 값(T2의 원자 변수) |
@@ -38,7 +38,7 @@
 
 ## 프로세스와 소켓
 
-런타임 디렉터리에 네 파일이 있다: `democued.sock`, `democued.lock`, `sessions.jsonl`(세션 id → 로그 디렉터리), `democued.log`(데몬의 표준 에러).
+런타임 디렉터리에 네 파일이 있다: `democued.sock`, `democued.lock`, `sessions.jsonl`(데몬이 띄운 세션. 응답 없는 데몬이 죽은 것인지 끝난 것인지 가르는 데만 쓴다), `democued.log`(데몬의 표준 에러). 세션 목록은 로그 루트(`--out`, 기본 `./sessions`)의 `sessions.jsonl`에도 남는다. `report`는 이 목록을 읽으므로 재부팅으로 런타임 디렉터리가 지워져도 세션을 찾는다.
 
 **`democue start` 순서.**
 
@@ -68,7 +68,7 @@
 
 `stop`이 로그를 닫은 뒤 도착한 `check`는 의도를 기록할 수 없으므로 `SESSION_NOT_STARTED`("the session is stopping")로 답하고 아무것도 남기지 않는다. 의도 큐(4,096)가 가득 찼을 때도 같은 코드로 답하며, 메시지는 두 경우를 함께 적는다(세션이 도는 중에 "stopping"이라고만 말하지 않도록).
 
-**`analyze`.** CLI가 `socketpair`를 만들고 `democued serve --conn-fd 3`을 띄워 요청 하나를 보내고, 기한 없이 응답을 기다린다(D-29 A). 잠금을 쓰지 않으므로 실시간 세션과 겹쳐도 서로 막지 않는다. 일회용 데몬은 `analyze`만 받는다. 상주 데몬에 `analyze`를 보내면 `INVALID_ARGUMENT`다. 결과는 세션 기록에 `a-` id로 남아 `democue report --session a-...`로 다시 볼 수 있다.
+**`analyze`.** CLI가 `socketpair`를 만들고 `democued serve --conn-fd 3`을 띄워 요청 하나를 보내고, 기한 없이 응답을 기다린다(D-29 A). 잠금을 쓰지 않으므로 실시간 세션과 겹쳐도 서로 막지 않는다. 일회용 데몬은 `analyze`만 받는다. 상주 데몬에 `analyze`를 보내면 `INVALID_ARGUMENT`다. 결과는 `--out`의 세션 목록에 `a-` id로 남아 `democue report --session a-... --out <같은 곳>`으로 다시 볼 수 있다.
 
 **`democued`와 모델 찾기.** `democued`는 실행 중인 `democue`와 같은 디렉터리에 있어야 한다. 모든 실행 파일을 `build/<preset>/bin`에 모았다. 모델 디렉터리는 빌드할 때 `DEMOCUE_MODEL_DIR=<소스>/models`로 넣는다(잠정). 파일 이름 네 개(det PP-OCRv4, korean rec v5와 사전, whisper large-v3-turbo-q5_0)는 테스트가 `scripts/models.txt`와 맞는지 확인한다.
 
@@ -168,7 +168,7 @@ design.md 본문은 이 PR에서 고치지 않았다. 고쳐야 할 곳을 적�
 
 1. `live`/`loopback`을 `INVALID_ARGUMENT`(종료 코드 2)로 둘지 `SOURCE_UNAVAILABLE`(종료 코드 1, 재시도 가능으로 적혀 있음)로 둘지. 지금은 `INVALID_ARGUMENT`.
 2. ~~데몬 자동 종료 시간~~ 결정됨(2026-11-30): 자동 종료는 없다. 데몬이 꺼지는 것은 요청 유무와 관계없고, `stop`, SIGTERM·SIGINT, 실패한 `start`뿐이다. 떠 있는 데몬의 비용은 모델 메모리뿐이고(입력이 끝나면 처리 스레드는 큐에서 잠든다), 실시간 캡처 세션을 시간으로 끊으면 사용자가 켜 둔 녹화를 데몬이 임의로 끄게 된다.
-3. 세션 기록(`sessions.jsonl`)이 런타임 디렉터리에 있어 macOS 재부팅 뒤 지워질 수 있다. 그러면 `report --session`이 그 세션을 못 찾는다(로그 디렉터리는 남는다).
+3. ~~세션 기록 위치~~ 결정됨(2026-11-30): 세션 목록을 로그 루트(`--out`)의 `sessions.jsonl`에 둔다. `report`는 `--out`(기본 `./sessions`)으로 그 목록을 읽는다. 런타임 디렉터리의 기록은 데몬 상태 판단에만 쓴다.
 4. 모델 디렉터리를 빌드 때 소스 경로로 넣었다. 설치 형태가 생기면 바꿔야 한다.
 5. `T_delay`(D-8) 값과 `tts(timing)` 원인. 그리고 **design.md 8.5의 TTS 오독 예시("급가속"이 "급감속"으로 들림)는 지금 `T_word` 0.8에서 치환으로 잡히지 않는다.** `급가속이`/`급감속이`의 자모 유사도가 약 0.91이다. 4단계에서 ASR 오인식 `급가속이`/`극가속이`를 일치로 보려고 정한 값과 같은 한 자모 차이라 자모 거리로는 둘을 가를 수 없다. 테스트는 잡히는 예(`급제동`)로 썼다.
 6. `--hint screen`의 의미.

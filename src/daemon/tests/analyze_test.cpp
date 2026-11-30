@@ -64,7 +64,7 @@ class AnalyzeTest : public testing::Test {
 
   std::pair<proto::Meta, proto::Reply> run(const proto::AnalyzeArgs& analyze_args,
                                            const LoadEngines& load = fakes::load_fake_engines) {
-    return analyze(analyze_args, {.files = model_files(dir_ / "models"), .load = load}, runtime_);
+    return analyze(analyze_args, {.files = model_files(dir_ / "models"), .load = load});
   }
 
   // serve --conn-fd on one end of a socketpair: the reply to `line`, checked as the CLI prints it,
@@ -74,7 +74,7 @@ class AnalyzeTest : public testing::Test {
     EXPECT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, ends.data()), 0);
     const proto::UniqueFd ours(ends.at(0));
     std::thread server([&] {
-      serve_connection(ends.at(1), runtime_,
+      serve_connection(ends.at(1),
                        {.files = model_files(dir_ / "models"), .load = fakes::load_fake_engines});
     });
     EXPECT_EQ(proto::write_line(ours.get(), line.dump(), std::nullopt), std::nullopt);
@@ -87,10 +87,11 @@ class AnalyzeTest : public testing::Test {
     return json::parse(printed, nullptr, false);
   }
 
-  // The last registry line, or the last one for `id`.
+  // The last line of the log root's session list, or the last one for `id`.
   [[nodiscard]] std::optional<proto::SessionRecord> record(
       const std::optional<std::string>& id = std::nullopt) const {
-    return std::get<std::optional<proto::SessionRecord>>(proto::find_session(runtime_, id));
+    return std::get<std::optional<proto::SessionRecord>>(
+        proto::find_session(dir_ / "sessions" / proto::kSessionsFile, id));
   }
 
   [[nodiscard]] const fs::path& dir() const { return dir_; }

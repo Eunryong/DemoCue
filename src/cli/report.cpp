@@ -19,11 +19,8 @@ namespace democue::cli {
 namespace {
 
 proto::Reply report_of(const proto::Request& request, proto::Meta& meta) {
-  auto runtime = proto::runtime_dir();
-  if (auto* error = std::get_if<proto::Error>(&runtime)) {
-    return std::move(*error);
-  }
-  auto found = proto::find_session(std::get<proto::RuntimeDir>(runtime), request.session);
+  const auto& args = std::get<proto::ReportArgs>(request.args);
+  auto found = proto::find_session(args.out / proto::kSessionsFile, request.session);
   if (auto* error = std::get_if<proto::Error>(&found)) {
     return std::move(*error);
   }
@@ -46,8 +43,7 @@ proto::Reply report_of(const proto::Request& request, proto::Meta& meta) {
     };
   }
   const compare::Report report = compare::analyze_session(session, compare::kThresholds);
-  return compare::report_reply(session, report, compare::kThresholds,
-                               std::get<proto::ReportArgs>(request.args));
+  return compare::report_reply(session, report, compare::kThresholds, args);
 }
 
 }  // namespace

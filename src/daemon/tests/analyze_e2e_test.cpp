@@ -55,7 +55,8 @@ TEST_F(AnalyzeEndToEndTest, AnalyzePrintsItsReportAndReportFindsItAfterwards) {
   const std::string id = data.at("session_id");
   EXPECT_EQ(analyzed.envelope.at("meta").at("session_id"), id);
 
-  const Printed reported = democue({"report", "--session", id, "--include-ok"});
+  const Printed reported =
+      democue({"report", "--session", id, "--include-ok", "--out", (base() / "sessions").string()});
   ASSERT_EQ(reported.exit_code, 0) << reported.envelope.dump();
   EXPECT_EQ(reported.envelope.at("data").at("items"), data.at("items"));
   EXPECT_EQ(reported.envelope.at("data").at("input"), data.at("input"));

@@ -166,6 +166,7 @@ std::variant<Args, Error> args_of(const CommandSpec& spec, const Values& values)
       return ReportArgs{
           .query = report_query(values),
           .cursor = maybe<std::string>(values, "cursor"),
+          .out = get<fs::path>(values, "out"),
       };
     case Command::kAnalyze:
       return analyze_args(values);

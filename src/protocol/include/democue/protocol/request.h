@@ -86,6 +86,7 @@ struct WaitSpeechEndArgs {
 struct ReportArgs {
   ReportQuery query;
   std::optional<std::string> cursor;
+  std::filesystem::path out;  // the log root whose session list names the session
 };
 struct AnalyzeArgs {
   std::filesystem::path video;

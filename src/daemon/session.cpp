@@ -218,7 +218,10 @@ std::variant<Started, proto::Error> start_session(const proto::StartArgs& args,
       .pid = ::getpid(),
       .started = session->wall.start,
   };
-  if (auto failed = proto::append_session(runtime, record)) {
+  if (auto failed = proto::append_session(runtime.registry, record)) {
+    return *std::move(failed);
+  }
+  if (auto failed = proto::append_session(args.out / proto::kSessionsFile, record)) {
     return *std::move(failed);
   }
   session->engine->start(session->clock);

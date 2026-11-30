@@ -223,7 +223,7 @@ void record_session(const proto::RuntimeDir& runtime, const std::string& id,
       .pid = 1,
       .started = proto::WallTime{},
   };
-  EXPECT_EQ(proto::append_session(runtime, record), std::nullopt);
+  EXPECT_EQ(proto::append_session(runtime.registry, record), std::nullopt);
 }
 
 TEST_F(CliTest, NoDaemonAndNoSessionIsSessionNotStarted) {

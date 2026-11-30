@@ -1239,6 +1239,7 @@ JSON이 기준이고 종료 코드는 보조다. 둘이 어긋나면 버그다.
 | `--include-ok` | 플래그 | 꺼짐 | 문제없는 check도 포함 |
 | `--limit` | 1~1000 | 200 | 한 번에 반환할 항목 수 |
 | `--cursor` | 문자열 | 없음 | 이전 응답의 `next_cursor` |
+| `--out` | 경로 | `./sessions` | 세션을 찾을 로그 루트. `start --out`·`analyze --out`과 같은 곳이며, 그 안의 `sessions.jsonl`에서 세션을 찾는다 |
 
 **응답 `data`**
 
