@@ -17,4 +17,12 @@ inline std::filesystem::path unique_temp_path(const std::string& stem) {
           std::to_string(getpid()));
 }
 
+// A path short enough for a Unix socket two levels below it (macOS sun_path: 104 bytes), which
+// unique_temp_path under macOS's long $TMPDIR is not. Unique per test process and call.
+inline std::filesystem::path short_temp_path() {
+  static int calls = 0;
+  return std::filesystem::path("/tmp") /
+         ("dcq-" + std::to_string(getpid()) + '-' + std::to_string(calls++));
+}
+
 }  // namespace democue::test
