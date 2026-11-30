@@ -32,7 +32,8 @@ add_custom_command(OUTPUT ${DEMOCUE_FAKE_BIN}/democue
   DEPENDS democue)
 add_custom_target(fake_democue ALL DEPENDS ${DEMOCUE_FAKE_BIN}/democue)
 
-add_executable(democued_server_tests check_test.cpp daemon_test.cpp observe_test.cpp server_test.cpp session_test.cpp
+add_executable(democued_server_tests
+  analyze_test.cpp check_test.cpp daemon_test.cpp observe_test.cpp server_test.cpp session_test.cpp
   waits_test.cpp)
 target_include_directories(democued_server_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/tests)
 target_link_libraries(democued_server_tests PRIVATE

@@ -7,6 +7,7 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -204,21 +205,29 @@ bool run_analyze(const Flags& flags) {
   if (script && inside(*script, flags.at("--out"))) {
     return false;
   }
-  democue::dev::run_dev_analyze({
-      .video = flags.at("--video"),
-      .tts_audio = path_of(flags, "--tts-audio"),
-      .tts_offset_ms = *offset,
-      .script = script,
-      .out = flags.at("--out"),
-      .ocr =
-          {
-              .detector = flags.at("--det"),
-              .recognizer = flags.at("--rec"),
-              .dictionary = flags.at("--dict"),
-          },
-      .whisper = flags.at("--model"),
-      .include_ok = flags.contains("--include-ok"),
-  });
+  const std::filesystem::path det = flags.at("--det");
+  democue::dev::run_dev_analyze(
+      {
+          .video = flags.at("--video"),
+          .tts_audio = path_of(flags, "--tts-audio"),
+          .tts_offset_ms = *offset,
+          .script_file = script,
+          .out = flags.at("--out"),
+          .query =
+              {
+                  .types = {},
+                  .min_severity = 0,
+                  .include_ok = flags.contains("--include-ok"),
+                  .limit = std::numeric_limits<std::int64_t>::max(),
+              },
+      },
+      {
+          .dir = det.parent_path(),
+          .det = det,
+          .rec = flags.at("--rec"),
+          .dict = flags.at("--dict"),
+          .whisper = flags.at("--model"),
+      });
   return true;
 }
 
