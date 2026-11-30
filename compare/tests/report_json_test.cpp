@@ -4,11 +4,13 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
+#include <variant>
 
 #include "democue/compare/align.h"
 #include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
+#include "democue/protocol/time.h"
 #include "democue/speech.h"
 
 namespace democue::compare {
@@ -237,20 +239,34 @@ TEST(ReportJsonTest, ContentSyncItemCarriesTermsShiftProbeAndUiTextOnly) {
   EXPECT_EQ(item.at("dtw_offset_ms"), 3200);
   EXPECT_EQ(item.at("code_evidence"), json::array());
   const json& evidence = item.at("evidence");
-  EXPECT_EQ(evidence.at("line"), 0);
-  EXPECT_EQ(evidence.at("speech").at("diffs"), json::array());  // match rows are left out
-  EXPECT_EQ(evidence.at("speech").at("ok"), true);
+  EXPECT_EQ(evidence.at("cause"), "content");
+  const json& speech = evidence.at("speech");
+  EXPECT_EQ(speech.at("heard_text"), "도착까지 5분 남았습니다");
+  EXPECT_EQ(speech.at("word_diffs"), json::array());  // match rows are left out
+  EXPECT_EQ(speech.at("fidelity_ok"), true);
+  EXPECT_TRUE(speech.at("delay_ms").is_null());  // a script line has no intended time
+  EXPECT_TRUE(speech.at("overlap").is_null());
   const json& screen = evidence.at("screen");
   EXPECT_EQ(screen.at("comparable"), true);
   EXPECT_TRUE(screen.at("not_comparable_reason").is_null());
+  // Heard 1500 to 3000, widened by window_ms: scene 3 only.
+  EXPECT_EQ(screen.at("window"), json::parse(R"({"t0_ms":500,"t1_ms":4000,"deixis":"none"})"));
+  ASSERT_EQ(screen.at("scenes").size(), 1U);
+  const json& scene = screen.at("scenes").at(0);
+  EXPECT_EQ(scene.at("scene_id"), 3);
+  EXPECT_EQ(scene.at("t_start_ms"), 1000);
+  EXPECT_EQ(scene.at("t_end_ms"), 5000);
+  EXPECT_EQ(scene.at("top_text").size(), 9U);  // every UI text, the subtitle left out
   EXPECT_DOUBLE_EQ(screen.at("score").get<double>(), 0.25);
   EXPECT_EQ(screen.at("sync_ok"), false);
   EXPECT_EQ(screen.at("best_scene_id"), 3);
-  EXPECT_EQ(screen.at("matched_terms"), json::parse(R"([{"term":"도착","t_ms":1600,"block_id":"3:0",
+  EXPECT_EQ(screen.at("matched_terms"), json::parse(R"([{"term":"도착","block_id":"3:0",
                                                          "ocr_text":"도착 5분","similarity":0.95}])"));
   EXPECT_EQ(screen.at("unmatched_terms"), json({"남았"}));
   EXPECT_EQ(screen.at("shift_probe"),
             json::parse(R"({"best_shift_ms":-3000,"score_at_best":0.9})"));
+  ASSERT_EQ(evidence.at("consistency").size(), 1U);
+  EXPECT_EQ(evidence.at("consistency").at(0).at("finding_id"), "3:count_mismatch:0");
 }
 
 TEST(ReportJsonTest, SpeechFidelityItemListsTheDiffs) {
@@ -263,10 +279,10 @@ TEST(ReportJsonTest, SpeechFidelityItemListsTheDiffs) {
   const json& speech = item.at("evidence").at("speech");
   EXPECT_DOUBLE_EQ(speech.at("coverage").get<double>(), 0.5);
   EXPECT_DOUBLE_EQ(speech.at("wer").get<double>(), 1.0);
-  EXPECT_EQ(speech.at("ok"), false);
-  EXPECT_EQ(speech.at("diffs"), json::parse(R"([
+  EXPECT_EQ(speech.at("fidelity_ok"), false);
+  EXPECT_EQ(speech.at("word_diffs"), json::parse(R"([
       {"op":"substituted","intended":"80%입니다","heard":"팔십입니다","t_ms":5600},
-      {"op":"inserted","intended":"","heard":"음","t_ms":5900}])"));
+      {"op":"inserted","intended":null,"heard":"음","t_ms":5900}])"));
   const json& screen = item.at("evidence").at("screen");
   EXPECT_EQ(screen.at("comparable"), false);
   EXPECT_EQ(screen.at("not_comparable_reason"), "no_ocr");
@@ -274,6 +290,10 @@ TEST(ReportJsonTest, SpeechFidelityItemListsTheDiffs) {
   EXPECT_TRUE(screen.at("sync_ok").is_null());
   EXPECT_TRUE(screen.at("best_scene_id").is_null());
   EXPECT_TRUE(screen.at("shift_probe").is_null());
+  // Heard 5200 to 6000: scene 3 ends inside the window, scene 4 lost its OCR.
+  ASSERT_EQ(screen.at("scenes").size(), 2U);
+  EXPECT_EQ(screen.at("scenes").at(1).at("scene_id"), 4);
+  EXPECT_EQ(screen.at("scenes").at(1).at("top_text"), json::array());
 }
 
 TEST(ReportJsonTest, CountMismatchFindingNamesItsClaimsAndBlocks) {
@@ -305,8 +325,7 @@ TEST(ReportJsonTest, IncludeOkAddsTheOkChecksInTimeOrder) {
   EXPECT_DOUBLE_EQ(ok.at("severity_score").get<double>(), 0);
   EXPECT_TRUE(ok.at("intended_text").is_null());
   EXPECT_EQ(ok.at("heard_text"), "좋습니다");
-  EXPECT_TRUE(ok.at("evidence").at("line").is_null());
-  EXPECT_TRUE(ok.at("evidence").at("speech").is_null());
+  EXPECT_TRUE(ok.at("evidence").at("speech").is_null());  // a heard sentence: no comparison 1
   EXPECT_EQ(ok.at("evidence").at("screen").at("not_comparable_reason"), "no_content_terms");
 }
 
@@ -339,6 +358,44 @@ TEST(ReportJsonTest, AnalyzeRunsCarryInputAndProcessing) {
   const json report_only = json::parse(report_json(live, report(), kThresholds, false));
   EXPECT_FALSE(report_only.contains("input"));
   EXPECT_FALSE(report_only.contains("processing"));
+}
+
+// session.json gives the session's wall clock; at speed 2 a media ms is half a wall ms.
+TEST(ReportJsonTest, ItemTimesCarryWallTimeFromTheSessionClock) {
+  constexpr std::int64_t kHeardMs = 1500;
+  SessionDir live = session();
+  const auto start = proto::parse_time("2026-11-28T11:27:00.000Z");
+  ASSERT_TRUE(start.has_value());
+  live.wall = proto::WallClock{
+      .start = std::get<proto::WallTime>(start.value_or(proto::TimeArg{})),
+      .speed = 2,
+  };
+  Report r = report();
+  SpeechCheck heard = r.checks.at(0).speech.value_or(SpeechCheck{});
+  heard.alignment.actual_start_ms = kHeardMs;
+  r.checks.at(0).speech = heard;
+  const json items = json::parse(report_json(live, r, kThresholds, false)).at("items");
+  EXPECT_EQ(items.at(0).at("t"), json::parse(R"({"t_ms":1000,"wall":"2026-11-28T11:27:00.500Z"})"));
+  const json& speech = items.at(1).at("evidence").at("speech");
+  EXPECT_EQ(speech.at("actual_start").at("wall"), "2026-11-28T11:27:00.750Z");
+  EXPECT_TRUE(speech.at("actual_end").is_null());
+}
+
+// An intent unit reports its delay and the stretch it shares with another intent (6.6).
+TEST(ReportJsonTest, IntentEvidenceCarriesDelayAndOverlap) {
+  const IntentTiming timing{
+      .intent_id = 7,
+      .delay_ms = 350,
+      .overlap = Overlap{.with_utterance_id = 4, .overlap_ms = 120},
+  };
+  Report r = report();
+  SpeechCheck intent = r.checks.at(1).speech.value_or(SpeechCheck{});
+  intent.unit = timing;
+  r.checks.at(1).speech = intent;
+  const json items = json::parse(report_json(session(), r, kThresholds, false)).at("items");
+  const json& speech = items.at(2).at("evidence").at("speech");
+  EXPECT_EQ(speech.at("delay_ms"), 350);
+  EXPECT_EQ(speech.at("overlap"), json::parse(R"({"with_utterance_id":4,"overlap_ms":120})"));
 }
 
 // While the session runs there is no summary.json: the report is partial and leaves out what only

@@ -59,14 +59,18 @@ LabeledUnit parse_unit(const json& u) {
   return unit;
 }
 
+// A word_diffs side is null where the word does not exist (inserted, missing); diff_label takes
+// that side as empty.
+std::string side(const json& word) { return word.is_null() ? "" : word.get<std::string>(); }
+
 std::vector<std::string> speech_diffs(const json& speech) {
   std::vector<std::string> out;
   if (speech.is_null()) {
     return out;
   }
-  for (const json& d : speech.at("diffs")) {
-    out.push_back(diff_label(d.at("op").get<std::string>(), d.at("intended").get<std::string>(),
-                             d.at("heard").get<std::string>()));
+  for (const json& d : speech.at("word_diffs")) {
+    out.push_back(
+        diff_label(d.at("op").get<std::string>(), side(d.at("intended")), side(d.at("heard"))));
   }
   return out;
 }

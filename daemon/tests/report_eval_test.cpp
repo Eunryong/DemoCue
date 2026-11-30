@@ -35,7 +35,7 @@ RunLabels labels(const std::string& units, const std::string& scenes = "") {
 std::string check(std::int64_t t, const std::string& type, const std::string& cause,
                   const std::string& speech = "null") {
   return R"({"t":{"t_ms":)" + std::to_string(t) + R"(,"wall":null},"type":")" + type +
-         R"(","cause":")" + cause + R"(","evidence":{"line":0,"speech":)" + speech + "}}";
+         R"(","cause":")" + cause + R"(","evidence":{"speech":)" + speech + "}}";
 }
 
 std::string finding(std::int64_t t, const std::string& kind) {
@@ -143,19 +143,21 @@ TEST(ScoreRunTest, CorrectLinesWithAProblemItemAreFalsePositives) {
   EXPECT_EQ(r.ok_checks, 1U);
 }
 
+// word_diffs (design.md 8.5) leaves the side of a word that does not exist null.
 TEST(ScoreRunTest, ScoresWordDiffsOfTheMatchedItem) {
   const RunLabels l = labels(unit(
       0, 2000, "speech_fidelity",
       R"("expected_cause":["tts"],"expected_diffs":["substituted:속도와>연비와","missing:오늘"])"));
   const std::string speech =
-      R"({"coverage":1,"wer":0.2,"ok":false,"diffs":[)"
+      R"({"coverage":1,"wer":0.2,"fidelity_ok":false,"word_diffs":[)"
       R"({"op":"substituted","intended":"속도와","heard":"연비와","t_ms":500},)"
-      R"({"op":"inserted","intended":"","heard":"예쁜","t_ms":900}]})";
+      R"({"op":"missing","intended":"오늘","heard":null,"t_ms":700},)"
+      R"({"op":"inserted","intended":null,"heard":"예쁜","t_ms":900}]})";
   const RunScore s = score_run(l, report(check(1000, "speech_fidelity", "tts", speech)));
   EXPECT_EQ(s.detected, 1U);
-  EXPECT_EQ(s.diffs.true_pos, 1U);
+  EXPECT_EQ(s.diffs.true_pos, 2U);
   EXPECT_EQ(s.diffs.false_pos, 1U);
-  EXPECT_EQ(s.diffs.false_neg, 1U);
+  EXPECT_EQ(s.diffs.false_neg, 0U);
 }
 
 // Scenes overlap by the crossfade; a finding there belongs to the scene that just started.

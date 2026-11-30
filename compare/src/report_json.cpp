@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-#include "democue/compare/align.h"
+#include "cause_json.h"  // IWYU pragma: keep (Cause to_json)
 #include "democue/compare/report.h"
 #include "democue/compare/screen_view.h"
 #include "democue/compare/session_dir.h"
@@ -25,25 +25,11 @@
 namespace democue::compare {
 
 // The wire names of report.json (design.md 8.8).
-NLOHMANN_JSON_SERIALIZE_ENUM(Cause, {
-                                        {Cause::kNone, "none"},
-                                        {Cause::kTts, "tts"},
-                                        {Cause::kScreenTiming, "screen_timing"},
-                                        {Cause::kContent, "content"},
-                                        {Cause::kUnknown, "unknown"},
-                                    })
 NLOHMANN_JSON_SERIALIZE_ENUM(ItemType, {
                                            {ItemType::kSpeechFidelity, "speech_fidelity"},
                                            {ItemType::kContentSync, "content_sync"},
                                            {ItemType::kInternalConsistency, "internal_consistency"},
                                        })
-NLOHMANN_JSON_SERIALIZE_ENUM(NotComparable,
-                             {
-                                 {NotComparable::kIntroHint, "intro_hint"},
-                                 {NotComparable::kNoContentTerms, "no_content_terms"},
-                                 {NotComparable::kNoScreenText, "no_screen_text"},
-                                 {NotComparable::kNoOcr, "no_ocr"},
-                             })
 
 namespace {
 
@@ -79,77 +65,6 @@ json or_null(const std::optional<T>& value) {
 
 std::string wire(const auto& value) { return json(value).template get<std::string>(); }
 
-json speech_json(const SpeechCheck& speech) {
-  json diffs = json::array();
-  for (const WordDiff& d : speech.alignment.diffs) {
-    if (d.kind != DiffKind::kMatch) {
-      diffs.push_back(json{
-          {"op", wire_name(d.kind)},
-          {"intended", d.intended},
-          {"heard", d.heard},
-          {"t_ms", d.t_ms},
-      });
-    }
-  }
-  return {
-      {"coverage", speech.alignment.coverage},
-      {"wer", speech.alignment.wer},
-      {"ok", speech.ok},
-      {"diffs", diffs},
-  };
-}
-
-json sync_json(const SyncScore& sync) {
-  json matched = json::array();
-  json unmatched = json::array();
-  for (const TermEvidence& term : sync.terms) {
-    if (!term.match) {
-      unmatched.push_back(term.term);
-      continue;
-    }
-    matched.push_back(json{
-        {"term", term.term},
-        {"t_ms", term.t_ms},
-        {"block_id", block_id(term.match->scene_id, term.match->block)},
-        {"ocr_text", term.match->ocr_text},
-        {"similarity", term.match->similarity},
-    });
-  }
-  json shift = nullptr;
-  if (sync.shift) {
-    shift = json{
-        {"best_shift_ms", sync.shift->best_shift_ms},
-        {"score_at_best", sync.shift->score_at_best},
-    };
-  }
-  return {
-      {"comparable", true},
-      {"not_comparable_reason", nullptr},
-      {"score", sync.score},
-      {"sync_ok", sync.ok},
-      {"best_scene_id", or_null(sync.scene_id)},
-      {"matched_terms", matched},
-      {"unmatched_terms", unmatched},
-      {"shift_probe", shift},
-  };
-}
-
-json screen_json(const ContentSync& screen) {
-  if (const auto* sync = std::get_if<SyncScore>(&screen)) {
-    return sync_json(*sync);
-  }
-  return {
-      {"comparable", false},
-      {"not_comparable_reason", std::get<NotComparable>(screen)},
-      {"score", nullptr},
-      {"sync_ok", nullptr},
-      {"best_scene_id", nullptr},
-      {"matched_terms", json::array()},
-      {"unmatched_terms", json::array()},
-      {"shift_probe", nullptr},
-  };
-}
-
 json screen_top_text(const Snapshot& snapshot, std::optional<std::int64_t> scene_id,
                      const Thresholds& thresholds) {
   if (!scene_id) {
@@ -162,18 +77,13 @@ json screen_top_text(const Snapshot& snapshot, std::optional<std::int64_t> scene
                         : json::array();
 }
 
-json line_json(const NarrationCheck& check) {
-  const auto* line = check.speech ? std::get_if<ScriptLine>(&check.speech->unit) : nullptr;
-  return line != nullptr ? json(line->index) : json(nullptr);
-}
-
-json check_item(const SessionDir& session, const NarrationCheck& check, const ReportItem& item,
+json check_item(const SessionDir& session, const Report& report, const ReportItem& item,
                 const Thresholds& thresholds) {
+  const NarrationCheck& check = report.checks.at(item.index);
   const auto* sync = std::get_if<SyncScore>(&check.screen);
   const std::optional<std::int64_t> scene_id = sync != nullptr ? sync->scene_id : std::nullopt;
-  const json speech = check.speech ? speech_json(*check.speech) : json(nullptr);
   return {
-      {"t", {{"t_ms", item.t_ms}, {"wall", nullptr}}},
+      {"t", timestamp(item.t_ms, session.wall)},
       {"type", item.type},
       {"cause", item.cause},
       {"severity_score", item.severity},
@@ -183,14 +93,7 @@ json check_item(const SessionDir& session, const NarrationCheck& check, const Re
       {"screen_top_text", screen_top_text(session.snapshot, scene_id, thresholds)},
       {"dtw_offset_ms", or_null(check.dtw_offset_ms)},
       {"code_evidence", json::array()},
-      {
-          "evidence",
-          {
-              {"line", line_json(check)},
-              {"speech", speech},
-              {"screen", screen_json(check.screen)},
-          },
-      },
+      {"evidence", check_data(check, session.snapshot, report.findings, thresholds, session.wall)},
   };
 }
 
@@ -223,7 +126,7 @@ Claims claims(const ValueMismatch& v) {
 
 nlohmann::ordered_json finding_json(std::span<const ConsistencyFinding> findings,
                                     std::size_t index) {
-  const ConsistencyFinding& f = findings[index];
+  const ConsistencyFinding& f = findings.subspan(index).front();
   const FindingNames& names = kFindingNames.at(f.what.index());
   // n numbers the findings of one kind within a scene (design.md 6.7 finding_id).
   const auto n = std::ranges::count_if(findings | std::views::take(index), [&](const auto& g) {
@@ -254,7 +157,7 @@ json finding_item(const SessionDir& session, const Report& report, const ReportI
                   const Thresholds& thresholds) {
   const std::int64_t scene_id = report.findings.at(item.index).scene_id;
   return {
-      {"t", {{"t_ms", item.t_ms}, {"wall", nullptr}}},
+      {"t", timestamp(item.t_ms, session.wall)},
       {"type", item.type},
       {"cause", item.cause},
       {"severity_score", item.severity},
@@ -364,7 +267,7 @@ std::string report_json(const SessionDir& session, const Report& report,
   for (const ReportItem& item : listed_items(report, include_ok)) {
     items.push_back(item.type == ItemType::kInternalConsistency
                         ? finding_item(session, report, item, thresholds)
-                        : check_item(session, report.checks.at(item.index), item, thresholds));
+                        : check_item(session, report, item, thresholds));
   }
   out.update(json{
       {"summary", summary_json(session, report)},
