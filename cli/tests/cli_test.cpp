@@ -1,11 +1,8 @@
-#include <crt_externs.h>
+#include "democue_test/cli.h"
+
 #include <gtest/gtest.h>
-#include <spawn.h>
 #include <sys/socket.h>
-#include <sys/spawn.h>
 #include <sys/un.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -29,7 +26,6 @@
 #include "democue/protocol/errors.h"
 #include "democue/protocol/framing.h"
 #include "democue/protocol/runtime.h"
-#include "democue_test/schema.h"
 #include "democue_test/temp_path.h"
 
 namespace {
@@ -38,79 +34,7 @@ namespace fs = std::filesystem;
 namespace proto = democue::proto;
 using nlohmann::json;
 
-struct Printed {
-  int exit_code;
-  json envelope;
-};
-
-// Null-terminated pointers into `strings`, as posix_spawn takes argv and envp.
-std::vector<char*> c_strings(std::vector<std::string>& strings) {
-  std::vector<char*> out;
-  out.reserve(strings.size() + 1);
-  for (std::string& s : strings) {
-    out.push_back(s.data());
-  }
-  out.push_back(nullptr);
-  return out;
-}
-
-std::vector<std::string> environment_with(const fs::path& runtime_base) {
-  std::vector<std::string> env{"XDG_RUNTIME_DIR=" + runtime_base.string()};
-  for (char** e = *_NSGetEnviron(); *e != nullptr; e = std::next(e)) {
-    if (!std::string_view(*e).starts_with("XDG_RUNTIME_DIR=")) {
-      env.emplace_back(*e);
-    }
-  }
-  return env;
-}
-
-std::string read_all(int fd) {
-  constexpr std::size_t kChunkBytes = 4096;
-  std::string text;
-  std::array<char, kChunkBytes> chunk{};
-  for (auto n = ::read(fd, chunk.data(), chunk.size()); n > 0;
-       n = ::read(fd, chunk.data(), chunk.size())) {
-    text.append(chunk.data(), static_cast<std::size_t>(n));
-  }
-  return text;
-}
-
-// Runs the real democue with XDG_RUNTIME_DIR=runtime_base and `input` on stdin.
-Printed run(const std::vector<std::string>& args, const fs::path& runtime_base,
-            const std::string& input) {
-  std::array<int, 2> out{};
-  std::array<int, 2> in{};
-  EXPECT_EQ(::pipe(out.data()), 0);
-  EXPECT_EQ(::pipe(in.data()), 0);
-  posix_spawn_file_actions_t actions{};
-  posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_adddup2(&actions, out.at(1), STDOUT_FILENO);
-  posix_spawn_file_actions_adddup2(&actions, in.at(0), STDIN_FILENO);
-  posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDERR_FILENO);
-  // Only stdin, stdout and stderr reach the child, so stdin ends when the test closes its pipe.
-  posix_spawnattr_t attributes{};
-  posix_spawnattr_init(&attributes);
-  posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
-  std::vector<std::string> argv{DEMOCUE};
-  argv.insert(argv.end(), args.begin(), args.end());
-  std::vector<std::string> env = environment_with(runtime_base);
-  pid_t pid = 0;  // NOLINT(misc-include-cleaner): pid_t lives in a private Darwin header
-  EXPECT_EQ(posix_spawn(&pid, DEMOCUE, &actions, &attributes, c_strings(argv).data(),
-                        c_strings(env).data()),
-            0);
-  posix_spawnattr_destroy(&attributes);
-  posix_spawn_file_actions_destroy(&actions);
-  ::close(out.at(1));
-  ::close(in.at(0));
-  EXPECT_EQ(::write(in.at(1), input.data(), input.size()), std::ssize(input));
-  ::close(in.at(1));
-  const std::string printed = read_all(out.at(0));
-  ::close(out.at(0));
-  int status = 0;
-  EXPECT_EQ(::waitpid(pid, &status, 0), pid);
-  EXPECT_TRUE(democue::test::valid_envelope(printed));
-  return {.exit_code = WEXITSTATUS(status), .envelope = json::parse(printed, nullptr, false)};
-}
+using democue::test::Printed;
 
 class CliTest : public testing::Test {
  protected:
@@ -124,7 +48,7 @@ class CliTest : public testing::Test {
 
   [[nodiscard]] Printed democue(const std::vector<std::string>& args,
                                 const std::string& input = "") const {
-    return run(args, base_, input);
+    return democue::test::run_democue(DEMOCUE, args, base_, input);
   }
   [[nodiscard]] const proto::RuntimeDir& runtime() const { return runtime_; }
   [[nodiscard]] const fs::path& base() const { return base_; }
