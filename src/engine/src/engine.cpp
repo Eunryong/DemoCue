@@ -115,7 +115,7 @@ struct Engine::Audio {
 // NOLINTEND(misc-non-private-member-variables-in-classes)
 
 Engine::Engine(const EngineConfig& config, Engines engines)
-    : log_(config.log_dir, metrics_, backpressure(config.speed)) {
+    : speed_(config.speed), log_(config.log_dir, metrics_, backpressure(config.speed)) {
   assert(engines.ocr || engines.transcribe);
   if (engines.ocr) {
     video_ = std::make_unique<Video>(config, std::move(engines.ocr), log_, metrics_);
@@ -259,6 +259,7 @@ SessionSummary Engine::finish() {
     const SessionTime end = clock_->now();
     write_metrics(end);
     summary_ = log_.summary(end);
+    summary_->speed = speed_;
     log_.write_summary(*summary_);
     store_.close(std::nullopt);
   }

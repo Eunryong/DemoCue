@@ -397,6 +397,7 @@ SessionSummary SessionLog::summary(SessionTime now) const {
   return {
       .duration_ms = to_ms(now),
       .media_end_ms = std::max(metrics_.last_frame_ms.load(), metrics_.audio_end_ms.load()),
+      .speed = std::nullopt,  // the engine knows it
       .counts =
           {
               .frames_in = metrics_.frames_in.load(),
@@ -426,15 +427,16 @@ void SessionLog::write_summary(const SessionSummary& summary) const {
   const fs::path file = dir_ / "summary.json";
   std::ofstream out = open_for_writing(file);
   const SessionSummary::Counts& c = summary.counts;
-  out << std::format(R"({{"duration_ms":{},"media_end_ms":{},)"
+  out << std::format(R"({{"duration_ms":{},"media_end_ms":{},"speed":{},)"
                      R"("counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
                      R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{},)"
                      R"("audio_dropped_samples":{},"utterances_final":{},"utterances_partial":{},)"
                      R"("asr_partial_skipped":{},"asr_audio_skipped_ms":{}}},)"
                      R"("latency_ms":{{"vision":{},"decode_late":{},"audio_late":{}}}}})"
                      "\n",
-                     summary.duration_ms, summary.media_end_ms, c.frames_in, c.frames_processed,
-                     c.frames_dropped, c.log_dropped, c.ocr_dropped_queue_full,
+                     summary.duration_ms, summary.media_end_ms,
+                     summary.speed ? std::format("{}", *summary.speed) : "null", c.frames_in,
+                     c.frames_processed, c.frames_dropped, c.log_dropped, c.ocr_dropped_queue_full,
                      c.ocr_dropped_superseded, c.audio_dropped_samples, c.utterances_final,
                      c.utterances_partial, c.asr_partial_skipped, c.asr_audio_skipped_ms,
                      json(summary.latency_ms.vision), json(summary.latency_ms.decode_late),

@@ -105,6 +105,7 @@ class Engine {
   SessionSummary finish();
 
   SessionClock* clock_ = nullptr;
+  std::optional<double> speed_;  // EngineConfig::speed, for summary.json
   PipelineMetrics metrics_;
   SessionLog log_;
   StateStore store_;

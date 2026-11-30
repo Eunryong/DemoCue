@@ -4,10 +4,9 @@
 
 #include <filesystem>
 #include <fstream>
-#include <iostream>
-#include <sstream>
 #include <string>
 
+#include "democue_test/capture_cout.h"
 #include "democue_test/temp_path.h"
 
 namespace democue::dev {
@@ -45,15 +44,8 @@ class DevEvalTest : public testing::Test {
 
   [[nodiscard]] std::string eval(const std::string& runs) const {
     write("runs.tsv", runs);
-    const std::ostringstream out;
-    std::streambuf* const old = std::cout.rdbuf(out.rdbuf());
-    try {
-      run_dev_eval(dir_ / "runs.tsv");
-    } catch (...) {
-      std::cout.rdbuf(old);
-      throw;
-    }
-    std::cout.rdbuf(old);
+    const test::CaptureCout out;
+    run_dev_eval(dir_ / "runs.tsv");
     return out.str();
   }
 

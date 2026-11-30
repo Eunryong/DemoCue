@@ -225,6 +225,7 @@ TEST_F(EngineTest, StopAfterTheInputEndsWritesTheSummary) {
   EXPECT_EQ(summary.counts.utterances_final, 1U);
   const cv::FileStorage written = test::parse(test::read_file(log_dir_ / "summary.json"));
   EXPECT_EQ(static_cast<int>(written["counts"]["frames_processed"]), kScenes * kFramesPerScene);
+  EXPECT_TRUE(written["speed"].isNone());  // speed=max; dev bench reads it to convert media time
   EXPECT_EQ(test::read_lines(log_dir_ / "scenes.jsonl").size(),
             static_cast<std::size_t>(3 * kScenes));  // start, stable, ocr per scene
 }
@@ -237,7 +238,8 @@ TEST_F(EngineTest, StopEndsTheInputsAndDrainsWhatWasRead) {
   EXPECT_TRUE(summary.report_ready);
   EXPECT_EQ(summary.counts.frames_processed + summary.counts.frames_dropped,
             summary.counts.frames_in);
-  EXPECT_TRUE(fs::exists(log_dir_ / "summary.json"));
+  const cv::FileStorage written = test::parse(test::read_file(log_dir_ / "summary.json"));
+  EXPECT_EQ(static_cast<double>(written["speed"]), 1.0);
   EXPECT_TRUE(state_of(engine).closed);
 }
 
