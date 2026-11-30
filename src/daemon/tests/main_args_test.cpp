@@ -12,14 +12,11 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// What democued writes to stderr for `dev analyze` with this offset and inputs that do not
-// exist. usage_error() prints "usage:" exactly when it exits 2.
-std::string analyze_stderr(const std::string& offset_ms) {
+// What `democued <args>` writes to stderr when it fails, as every call here does: the inputs do
+// not exist. usage_error() prints "usage:" exactly when it exits 2.
+std::string democued_stderr(const std::string& args) {
   const fs::path err = democue::test::unique_temp_path("stderr");
-  const std::string command =
-      std::string(DEMOCUED) +
-      " dev analyze --video none.mp4 --tts-audio none.wav --tts-offset-ms " + offset_ms +
-      " --out none --det x --rec x --dict x --model x 2> " + err.string();
+  const std::string command = std::string(DEMOCUED) + ' ' + args + " 2> " + err.string();
   // NOLINTNEXTLINE(bugprone-command-processor,cert-env33-c): runs democued as a user would
   EXPECT_NE(std::system(command.c_str()), 0);
   std::ifstream in(err);
@@ -27,6 +24,22 @@ std::string analyze_stderr(const std::string& offset_ms) {
   in.close();
   fs::remove(err);
   return text;
+}
+
+std::string analyze_stderr(const std::string& offset_ms) {
+  return democued_stderr("dev analyze --video none.mp4 --tts-audio none.wav --tts-offset-ms " +
+                         offset_ms + " --out none --det x --rec x --dict x --model x");
+}
+
+// An audio-only run needs only the whisper model; the OCR models come all together or not at all,
+// and a run needs one of the two.
+TEST(DemocuedArgsTest, DevRunTakesTheOcrModelsOnlyForTheVideoPath) {
+  const std::string run =
+      "dev run --input none.wav --log-dir " + democue::test::unique_temp_path("log").string();
+  EXPECT_FALSE(democued_stderr(run + " --model x").starts_with("usage:"));
+  EXPECT_FALSE(democued_stderr(run + " --det x --rec x --dict x").starts_with("usage:"));
+  EXPECT_TRUE(democued_stderr(run).starts_with("usage:"));
+  EXPECT_TRUE(democued_stderr(run + " --det x --model x").starts_with("usage:"));
 }
 
 // A huge offset made the audio source allocate that much leading silence before anything ran.

@@ -24,12 +24,12 @@ void run_dev_run(const DevRunArgs& args) {
   if (args.model) {
     model.emplace(*args.model);
   }
-  // The logs are about to be truncated; a failed run must not leave an earlier analysis's inputs
-  // for `dev report` to pair with them.
-  compare::remove_analyze_inputs(args.log_dir);
+  // A run that fails before it has written its own logs and summary must not leave an earlier
+  // run's to be read as its result.
+  compare::remove_run_outputs(args.log_dir);
   Engines engines;
-  if (!model || has_video(args.input)) {
-    engines.ocr = std::make_unique<OnnxRuntimeOcrEngine>(args.models);
+  if (args.models && (!model || has_video(args.input))) {
+    engines.ocr = std::make_unique<OnnxRuntimeOcrEngine>(*args.models);
   }
   if (model) {
     engines.transcribe = [&model](std::span<const float> pcm, std::int64_t origin_ms) {

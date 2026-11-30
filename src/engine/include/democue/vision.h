@@ -68,6 +68,12 @@ class VisionWorker {
   // scene 0. The frame's image may be kept as the keyframe; a spare buffer is left in its place.
   std::optional<SceneEvent> process(Frame& frame);
 
+  // The input ended or was stopped. A scene that is not yet stable would never be OCR'd, so it is
+  // declared stable now: with the sharpest frame of its quiet span if it was settling, else with
+  // `last`, the frame the last process() call was given, which may take its image. nullopt if no
+  // frame was processed or the scene is already stable.
+  std::optional<SceneStable> finish(Frame& last);
+
   // Swaps the keyframe image of the scene that just became stable into `image`, at source
   // resolution.
   void take_keyframe(cv::Mat& image);

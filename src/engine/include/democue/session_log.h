@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <variant>
 #include <vector>
@@ -66,6 +67,8 @@ struct SessionSummary {
   };
   std::int64_t duration_ms = 0;
   std::int64_t media_end_ms = 0;  // the later of the last frame time and the last audio block end
+  // Playback rate, which maps media time to session time; nullopt is speed=max. Set by the engine.
+  std::optional<double> speed;
   Counts counts;
   Latency latency_ms;
   // False for the counts so far of a stop that did not drain; summary.json waits for the drain.

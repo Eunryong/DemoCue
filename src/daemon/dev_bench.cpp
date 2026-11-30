@@ -12,6 +12,7 @@
 #include <map>
 #include <numeric>
 #include <opencv2/core.hpp>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -157,10 +158,10 @@ struct SceneLog {
   std::size_t unstable = 0;
 };
 
-// Stable scenes and the parts of each OCR latency: scene start to stable, stable to OCR start
-// (frame queue, T2 and OCR queue wait, decoder lateness), detection and recognition. P2
-// (design.md 9.4) counts from stable. The parts add up only at speed 1.0, where frame time and
-// session time share one axis.
+// Stable scenes and the parts of each OCR latency in session time: scene start to stable, stable
+// to OCR start (frame queue, T2 and OCR queue wait, decoder lateness), detection and recognition.
+// P2 (design.md 9.4) counts from stable. Scene events carry media time, which the playback speed
+// turns into session time.
 struct OcrLog {
   std::size_t stable = 0;
   std::size_t ready = 0;
@@ -173,7 +174,7 @@ struct OcrLog {
   std::vector<double> recognize;
 };
 
-OcrLog read_ocr(const std::vector<cv::FileStorage>& events) {
+OcrLog read_ocr(const std::vector<cv::FileStorage>& events, double speed) {
   OcrLog log;
   std::map<int, int> start_ms;
   std::map<int, int> stable_ms;
@@ -199,7 +200,7 @@ OcrLog read_ocr(const std::vector<cv::FileStorage>& events) {
             std::to_string(scene));
       }
       const double latency = static_cast<int>(e["ocr_latency_ms"]);
-      const double settle = stable_ms.at(scene) - start_ms.at(scene);
+      const double settle = (stable_ms.at(scene) - start_ms.at(scene)) / speed;
       const double detect = static_cast<int>(e["detect_ms"]);
       const double recognize = static_cast<int>(e["recognize_ms"]);
       log.latency.push_back(latency);
@@ -440,6 +441,20 @@ void print_asr(const DevBenchArgs& args) {
   }
 }
 
+// The playback speed in summary.json: nullopt at speed=max. Logs written before the field existed
+// have none; they are read as speed 1.0 with a warning, since their OCR parts are wrong otherwise.
+std::optional<double> read_speed(const cv::FileStorage& summary) {
+  const cv::FileNode speed = summary["speed"];
+  if (speed.empty()) {
+    std::cerr << "warning: summary.json has no speed; OCR latency parts assume speed 1.0\n";
+    return 1.0;
+  }
+  if (speed.isNone()) {
+    return std::nullopt;
+  }
+  return static_cast<double>(speed);
+}
+
 }  // namespace
 
 std::vector<TimelineEntry> read_timeline(const fs::path& file) {
@@ -466,13 +481,21 @@ std::vector<TimelineEntry> read_timeline(const fs::path& file) {
 }
 
 void run_dev_bench(const DevBenchArgs& args) {
-  print_summary(read_json(args.log_dir / "summary.json"));
+  const cv::FileStorage summary = read_json(args.log_dir / "summary.json");
+  const std::optional<double> speed = read_speed(summary);
+  std::cout << "speed\t";
+  if (speed) {
+    std::cout << *speed << '\n';
+  } else {
+    std::cout << "max\n";
+  }
+  print_summary(summary);
   print_metrics(read_json_lines(args.log_dir / "metrics.jsonl"));
   const std::vector<cv::FileStorage> events = read_json_lines(args.log_dir / "scenes.jsonl");
   const SceneLog scenes = read_scenes(events);
   std::cout << "scene_changes\t" << scenes.starts.size() << "\tcut " << scenes.cuts
             << "\nscenes_unstable\t" << scenes.unstable << '\n';
-  print_ocr(read_ocr(events));
+  print_ocr(read_ocr(events, speed.value_or(1.0)));  // speed=max logs no latency to convert
   if (args.labels) {
     print_scores(scenes, read_labels(*args.labels));
   }

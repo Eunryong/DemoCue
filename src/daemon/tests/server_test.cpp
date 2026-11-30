@@ -155,7 +155,8 @@ TEST_F(ServerTest, SigtermStopsTheSessionAsStopWould) {
   EXPECT_TRUE(fs::exists(fs::path(started.at("data").at("log_dir")) / "summary.json"));
 }
 
-// A detector that breaks with an exception the engine's model boundary does not expect.
+// A detector that breaks with an exception other than std::runtime_error, as OpenCV and ONNX
+// Runtime do.
 class BrokenOcr final : public OcrEngine {
  public:
   std::vector<Quad> detect(const cv::Mat& /*bgr*/) override {
@@ -175,18 +176,15 @@ class BrokenOcrServerTest : public ServerTest {
         }) {}
 };
 
-// An exception that escapes a request answers ENGINE_ERROR instead of ending the process; a start
-// that threw then ends the daemon, as a start that failed does.
-TEST_F(BrokenOcrServerTest, AnExceptionInARequestIsAnEngineErrorAndTheDaemonEnds) {
-  testing::internal::CaptureStderr();
+// Any exception from the OCR warm-up is a model error (it used to escape the start request as an
+// ENGINE_ERROR), and a failed start ends the daemon.
+TEST_F(BrokenOcrServerTest, AnyWarmUpExceptionIsAModelErrorAndTheDaemonEnds) {
   const json started = start();
   EXPECT_EQ(wait_exit(), 0);
-  const std::string log = testing::internal::GetCapturedStderr();
   ASSERT_FALSE(started.at("ok").get<bool>()) << started.dump();
-  EXPECT_EQ(started.at("error").at("code"), "ENGINE_ERROR");
+  EXPECT_EQ(started.at("error").at("code"), "MODEL_LOAD_FAILED");
   EXPECT_EQ(started.at("error").at("message"), "broken detector");
   EXPECT_EQ(started.at("meta").at("command"), "start");
-  EXPECT_NE(log.find(R"("event":"request_failed")"), std::string::npos) << log;
 }
 
 // Reads "도착했어요" on every keyframe, from the moment the test opens it.

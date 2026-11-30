@@ -102,6 +102,22 @@ std::optional<std::int64_t> VisionWorker::window_start_ms() const {
   return past_.at(past_next_).t_ms;
 }
 
+std::optional<SceneStable> VisionWorker::finish(Frame& last) {
+  if (frames_seen_ == 0 || std::holds_alternative<Stable>(phase_)) {
+    return std::nullopt;
+  }
+  Keyframe keyframe;
+  if (const auto* settling = std::get_if<Settling>(&phase_)) {
+    keyframe = settling->best;
+  } else {
+    // Transitioning: process() kept no image, so `last` still holds the frame gray_ came from.
+    keyframe = {.t_ms = last.t_ms, .sharpness = sharpness()};
+    std::swap(last.bgr, keyframe_image_);
+  }
+  phase_ = Stable{.since_ms = last.t_ms};
+  return SceneStable{.scene_id = scene_id_, .t_ms = last.t_ms, .keyframe = keyframe};
+}
+
 void VisionWorker::take_keyframe(cv::Mat& image) { std::swap(image, keyframe_image_); }
 
 std::optional<SceneEvent> VisionWorker::process(Frame& frame) {

@@ -51,13 +51,14 @@ constexpr double kGrayStep = 80;  // every pixel changes by more than change_pix
 
 double scene_gray(int scene) { return (scene + 1) * kGrayStep; }
 
-// Three still gray screens, each a cut from the one before, as an MJPEG clip.
-fs::path write_video(const fs::path& path) {
+// Three still gray screens, each a cut from the one before, as an MJPEG clip. The last one lasts
+// `last_frames`.
+fs::path write_video(const fs::path& path, int last_frames = kFramesPerScene) {
   cv::VideoWriter writer(path.string(), cv::CAP_OPENCV_MJPEG,
                          cv::VideoWriter::fourcc('M', 'J', 'P', 'G'), kFps,
                          cv::Size(kWidth, kHeight));
   for (int scene = 0; scene < kScenes; ++scene) {
-    for (int i = 0; i < kFramesPerScene; ++i) {
+    for (int i = 0; i < (scene + 1 == kScenes ? last_frames : kFramesPerScene); ++i) {
       writer.write(cv::Mat(kHeight, kWidth, CV_8UC3, cv::Scalar::all(scene_gray(scene))));
     }
   }
@@ -214,6 +215,18 @@ TEST_F(EngineTest, ScenesOcrAndSpeechReachTheStore) {
   EXPECT_FALSE(s.engine_error.has_value());
 }
 
+// The file ends 100 ms into the last screen, before it could be stable; it is OCR'd all the same.
+TEST_F(EngineTest, TheLastScreenIsReadEvenWhenTheInputEndsBeforeItIsStable) {
+  constexpr int kShortLast = 3;
+  config_.video = write_video(dir_.path() / "short_end.avi", kShortLast);
+  Engine engine(config_, {.ocr = std::make_unique<FakeOcr>(), .transcribe = std::nullopt});
+  engine.start(clock_);
+  engine.wait_input_end();
+  engine.stop(milliseconds{0});
+  EXPECT_EQ(ocr_texts(state_of(engine)),
+            (std::vector<std::string>{"screen 1", "screen 2", "screen 3"}));
+}
+
 TEST_F(EngineTest, StopAfterTheInputEndsWritesTheSummary) {
   Engine engine(config_, {.ocr = std::make_unique<FakeOcr>(), .transcribe = fake_transcribe()});
   engine.start(clock_);
@@ -225,6 +238,7 @@ TEST_F(EngineTest, StopAfterTheInputEndsWritesTheSummary) {
   EXPECT_EQ(summary.counts.utterances_final, 1U);
   const cv::FileStorage written = test::parse(test::read_file(log_dir_ / "summary.json"));
   EXPECT_EQ(static_cast<int>(written["counts"]["frames_processed"]), kScenes * kFramesPerScene);
+  EXPECT_TRUE(written["speed"].isNone());  // speed=max; dev bench reads it to convert media time
   EXPECT_EQ(test::read_lines(log_dir_ / "scenes.jsonl").size(),
             static_cast<std::size_t>(3 * kScenes));  // start, stable, ocr per scene
 }
@@ -237,7 +251,8 @@ TEST_F(EngineTest, StopEndsTheInputsAndDrainsWhatWasRead) {
   EXPECT_TRUE(summary.report_ready);
   EXPECT_EQ(summary.counts.frames_processed + summary.counts.frames_dropped,
             summary.counts.frames_in);
-  EXPECT_TRUE(fs::exists(log_dir_ / "summary.json"));
+  const cv::FileStorage written = test::parse(test::read_file(log_dir_ / "summary.json"));
+  EXPECT_EQ(static_cast<double>(written["speed"]), 1.0);
   EXPECT_TRUE(state_of(engine).closed);
 }
 
@@ -296,6 +311,27 @@ TEST_F(EngineTest, AModelThatFailsItsWarmUpIsAModelError) {
   try {
     const Engine engine(config_,
                         {.ocr = std::make_unique<BrokenModel>(), .transcribe = std::nullopt});
+    FAIL() << "the warm-up did not run the detector";
+  } catch (const EngineError& e) {
+    EXPECT_EQ(e.kind(), EngineError::Kind::kModelLoadFailed);
+  }
+}
+
+// OpenCV throws cv::Exception, which is not a std::runtime_error; it used to escape as an
+// ENGINE_ERROR instead of a model error.
+class OpenCvBrokenModel final : public FakeOcr {
+ public:
+  std::vector<Quad> detect(const cv::Mat& bgr) override {
+    cv::Mat wrong;
+    cv::add(bgr, cv::Mat::zeros(1, 1, CV_8UC3), wrong);  // sizes differ: throws cv::Exception
+    return {};
+  }
+};
+
+TEST_F(EngineTest, AnOpenCvErrorInTheWarmUpIsAModelError) {
+  try {
+    const Engine engine(config_,
+                        {.ocr = std::make_unique<OpenCvBrokenModel>(), .transcribe = std::nullopt});
     FAIL() << "the warm-up did not run the detector";
   } catch (const EngineError& e) {
     EXPECT_EQ(e.kind(), EngineError::Kind::kModelLoadFailed);

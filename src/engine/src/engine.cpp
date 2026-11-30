@@ -37,12 +37,13 @@ Backpressure backpressure(const std::optional<double>& speed) {
   return speed ? Backpressure::kDropOldest : Backpressure::kBlock;
 }
 
-// Runs `open` and reports its failure as an EngineError of `kind`.
+// Runs `open` and reports its failure as an EngineError of `kind`. OpenCV and ONNX Runtime throw
+// their own std::exception types, not std::runtime_error.
 template <class Open>
 auto opened(EngineError::Kind kind, Open open) -> decltype(open()) {
   try {
     return open();
-  } catch (const std::runtime_error& e) {
+  } catch (const std::exception& e) {
     throw EngineError(kind, e.what());
   }
 }
@@ -61,6 +62,11 @@ void run_vision(FrameQueue& frames, OcrRequester& ocr, SessionLog& log, Pipeline
     metrics.motion_level.store(static_cast<float>(worker.motion()), std::memory_order_relaxed);
     metrics.frames_processed.fetch_add(1, std::memory_order_relaxed);
     metrics.vision.record(clock.now() - start);
+  }
+  // A failed pop leaves `frame` as the last frame processed.
+  if (const std::optional<SceneStable> last = worker.finish(frame)) {
+    log.record(*last);
+    ocr.on_scene_event(*last, worker);
   }
 }
 
@@ -115,7 +121,7 @@ struct Engine::Audio {
 // NOLINTEND(misc-non-private-member-variables-in-classes)
 
 Engine::Engine(const EngineConfig& config, Engines engines)
-    : log_(config.log_dir, metrics_, backpressure(config.speed)) {
+    : speed_(config.speed), log_(config.log_dir, metrics_, backpressure(config.speed)) {
   assert(engines.ocr || engines.transcribe);
   if (engines.ocr) {
     video_ = std::make_unique<Video>(config, std::move(engines.ocr), log_, metrics_);
@@ -259,6 +265,7 @@ SessionSummary Engine::finish() {
     const SessionTime end = clock_->now();
     write_metrics(end);
     summary_ = log_.summary(end);
+    summary_->speed = speed_;
     log_.write_summary(*summary_);
     store_.close(std::nullopt);
   }

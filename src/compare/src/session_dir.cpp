@@ -355,10 +355,46 @@ void write_analyze_inputs(const fs::path& dir, const AnalyzeInput& input,
   }
 }
 
-void remove_analyze_inputs(const fs::path& dir) {
-  fs::remove(dir / "analyze.json");
-  fs::remove(dir / "script.txt");
+void remove_run_outputs(const fs::path& dir) {
+  constexpr std::array<std::string_view, 9> kRunOutputs{
+      "metrics.jsonl", "scenes.jsonl", "utterances.jsonl", "alignments.jsonl", "intents.jsonl",
+      "summary.json",  "report.json",  "analyze.json",     "script.txt",
+  };
+  for (const std::string_view name : kRunOutputs) {
+    fs::remove(dir / name);
+  }
 }
+
+namespace {
+
+// Fractions are in [0, 1] and T_conf divides, so it is above 0. Times stay within the 600 s kept in
+// memory (D-9), which also keeps the window arithmetic far from overflow.
+constexpr std::int64_t kMaxThresholdMs = 600'000;
+
+void check_ranges(const Thresholds& t) {
+  const auto fraction = [](const char* key, double v, bool zero_ok) {
+    if (!(zero_ok ? v >= 0 : v > 0) || v > 1) {
+      throw std::invalid_argument(std::format("{} must be in {}0, 1]", key, zero_ok ? "[" : "("));
+    }
+  };
+  const auto ms = [](const char* key, std::int64_t v) {
+    if (v < 0 || v > kMaxThresholdMs) {
+      throw std::invalid_argument(std::format("{} must be in [0, {}]", key, kMaxThresholdMs));
+    }
+  };
+  fraction("term_match", t.term_match, true);
+  fraction("sync", t.sync, true);
+  fraction("coverage", t.coverage, true);
+  fraction("heard_line", t.heard_line, true);
+  fraction("ocr_confidence", t.ocr_confidence, false);
+  ms("window_ms", t.window_ms);
+  ms("dtw_report_ms", t.dtw_report_ms);
+  if (!(t.dtw_lambda_per_s >= 0)) {
+    throw std::invalid_argument("dtw_lambda_per_s must be at least 0");
+  }
+}
+
+}  // namespace
 
 Thresholds read_thresholds(const fs::path& file) {
   const json given = read_json(file);
@@ -377,7 +413,9 @@ Thresholds read_thresholds(const fs::path& file) {
       }
       merged.at(key) = value;
     }
-    return merged.get<Thresholds>();
+    const auto thresholds = merged.get<Thresholds>();
+    check_ranges(thresholds);
+    return thresholds;
   });
 }
 
