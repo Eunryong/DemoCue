@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -41,6 +42,10 @@ class Daemon {
   // Stopped: the server stops accepting and exits.
   [[nodiscard]] bool finished() const;
 
+  // Runs `wake` whenever the daemon becomes Stopped, so the accept loop ends while a stop may still
+  // drain. `wake` must not block or take the daemon's lock. Set before serving, cleared after.
+  void on_stopped(std::function<void()> wake);
+
   // The process's last step: stops a session still running, completes a drain stop cut short
   // and writes summary.json. Safe to call again.
   void finish();
@@ -62,6 +67,9 @@ class Daemon {
   Reply query(const proto::Request& request);
   // The running session, which `session` must name when given. The caller holds mutex_.
   std::variant<Session*, proto::Error> running(const std::optional<std::string>& session) const;
+  // Every way into Stopped goes through here, so none of them leaves the accept loop asleep. The
+  // caller holds mutex_.
+  void stop_now();
 
   Models models_;
   proto::RuntimeDir runtime_;
@@ -71,6 +79,7 @@ class Daemon {
   // Set by start and kept until the daemon ends, after every connection thread: a query may
   // still read it while stop runs.
   std::unique_ptr<Session> session_;
+  std::function<void()> on_stopped_;
 };
 
 }  // namespace democue::daemon
