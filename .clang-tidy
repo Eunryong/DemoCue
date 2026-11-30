@@ -20,4 +20,4 @@ CheckOptions:
   # FileNode and FileStorage operator[] look a key up and return an empty node when it is missing;
   # they never read out of bounds.
   cppcoreguidelines-pro-bounds-avoid-unchecked-container-access.ExcludeClasses: '::cv::FileNode;::cv::FileStorage'
-HeaderFilterRegex: '/(engine|compare|cli|daemon|protocol|test_support)/'
+HeaderFilterRegex: '/(src/(engine|compare|cli|daemon|protocol|shared)|test_support)/'

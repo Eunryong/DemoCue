@@ -1554,25 +1554,29 @@ DemoCue/
 ├── docs/
 │   ├── design.md                # 이 문서
 │   └── decisions/               # 결정 기록(ADR), D-n 결정 시 추가
-├── engine/
-│   ├── include/democue/         # 공개 헤더 (인터페이스, 데이터 구조)
-│   │   ├── types.h              # SceneState, Utterance, ...
-│   │   ├── engine.h
-│   │   ├── sources.h            # VideoSource, AudioSource
-│   │   ├── ocr.h                # OcrEngine
-│   │   └── metrics.h
-│   ├── src/
-│   │   ├── core/                # SessionClock, 큐, 프레임 풀, EventBus
-│   │   ├── input/               # file_video, live_video, file_audio, loopback_audio
-│   │   ├── vision/              # scene_detector, motion, change_region, subtitle, keyframe
-│   │   ├── ocr/                 # dbnet, paddle_rec, opencv_dnn_engine, ort_engine
-│   │   ├── audio/               # audio_ring, resampler, vad
-│   │   ├── asr/                 # whisper_worker, script_aligner
-│   │   ├── store/               # state_store, session_log
-│   │   └── metrics/
-│   └── tests/                   # GoogleTest
-├── cli/                         # democue 바이너리 (에이전트용 명령 + dev 명령)
-├── compare/                     # 비교 계층(C++): normalize, align, scoring, consistency, report, rag(2단계)
+├── src/                         # 제품 코드. 모듈마다 include/, src/, tests/
+│   ├── engine/
+│   │   ├── include/democue/         # 공개 헤더 (인터페이스, 데이터 구조)
+│   │   │   ├── types.h              # SceneState, Utterance, ...
+│   │   │   ├── engine.h
+│   │   │   ├── sources.h            # VideoSource, AudioSource
+│   │   │   ├── ocr.h                # OcrEngine
+│   │   │   └── metrics.h
+│   │   ├── src/
+│   │   │   ├── core/                # SessionClock, 큐, 프레임 풀, EventBus
+│   │   │   ├── input/               # file_video, live_video, file_audio, loopback_audio
+│   │   │   ├── vision/              # scene_detector, motion, change_region, subtitle, keyframe
+│   │   │   ├── ocr/                 # dbnet, paddle_rec, opencv_dnn_engine, ort_engine
+│   │   │   ├── audio/               # audio_ring, resampler, vad
+│   │   │   ├── asr/                 # whisper_worker, script_aligner
+│   │   │   ├── store/               # state_store, session_log
+│   │   │   └── metrics/
+│   │   └── tests/                   # GoogleTest
+│   ├── cli/                         # democue 바이너리 (에이전트용 명령 + dev 명령)
+│   ├── protocol/                    # CLI와 데몬이 함께 쓰는 명령 정의, 검증, 응답 봉투, 소켓 경로
+│   ├── daemon/                      # democued 바이너리 (상주 데몬 + dev 명령, D-23)
+│   ├── shared/                      # 여러 모듈이 함께 쓰는 enum 이름 표와 상수 (std만)
+│   └── compare/                     # 비교 계층(C++): normalize, align, scoring, consistency, report, rag(2단계)
 ├── schemas/                     # 8장 응답 JSON Schema 파일 (출력 검증 테스트용)
 ├── config/
 │   ├── default.yaml             # 임계값, 버퍼 크기, 허용 범위
@@ -1778,7 +1782,7 @@ democue stop
 | C. A 기본 + B로 확장 | 점진적 | 두 경로 유지 |
 | D. 에이전트가 세션 시작 시 규칙 전달 | 대상 앱을 아는 에이전트가 정의 | 도구 인자 복잡도 증가 |
 
-- 구현은 C++ `compare/consistency` 모듈(D-24 확정).
+- 구현은 C++ `src/compare/consistency` 모듈(D-24 확정).
 - 결정 시점: 5단계 전.
 
 ### D-11 OcrWorker 개수

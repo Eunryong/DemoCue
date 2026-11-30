@@ -51,7 +51,7 @@
 
 인식 모델 그래프의 입력 차원을 `[1, 3, 48, 960]`으로 고정하고 `value_info`를 비운 복사본을 만들었다. OpenCV 소스의 `modules/dnn/src/onnx/opencv-onnx.proto`를 `protoc --python_out`으로 컴파일하고 시스템 Python의 protobuf로 고쳤다. 이 복사본으로는 v4, v5 인식 모델이 로드, 실행되고 출력 클래스 수가 사전 + 2(blank, 공백)와 맞는다. v2.0은 고정해도 같은 `Concat_0`에서 실패한다.
 
-이 도구는 Python과 protobuf 패키지가 필요해서 커밋하지 않았다(design.md D-24, CONTRIBUTING.md S12). 인식 입력 폭을 960으로 고정한 것도 이 때문이다(`engine/src/ocr/ocr_engine.cpp`의 `kRecWidth`). 960 = 48 × 20이고, 26장에서 검출된 조각의 가로세로비 p99가 20.9라서 조각 99%가 눌리지 않는다.
+이 도구는 Python과 protobuf 패키지가 필요해서 커밋하지 않았다(design.md D-24, CONTRIBUTING.md S12). 인식 입력 폭을 960으로 고정한 것도 이 때문이다(`src/engine/src/ocr/ocr_engine.cpp`의 `kRecWidth`). 960 = 48 × 20이고, 26장에서 검출된 조각의 가로세로비 p99가 20.9라서 조각 99%가 눌리지 않는다.
 
 ## 결과
 

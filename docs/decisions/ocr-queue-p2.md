@@ -38,7 +38,7 @@
 - `metrics.jsonl`에 `queue.ocr`, `dropped.ocr_queue_full`, `dropped.ocr_superseded`가 생긴다. `summary.json`에 두 버림 수가 들어간다.
 - `dev bench`는 안정 장면의 `ocr_latency_ms`, P2 값인 `ocr_latency_from_stable_ms`(= `ocr_latency_ms` − 장면 시작 → 안정), 지연을 네 부분(장면 시작 → 안정, 안정 → OCR 시작(큐 대기), 검출, 인식)으로 나눈 p50/p95/max, 그리고 버림 수 / 안정 장면 수를 출력한다. 장면 시작 → 안정은 `scenes.jsonl`의 미디어 시각끼리 뺀 값이라, `ocr_latency_from_stable_ms`와 네 부분은 `--speed 1.0`에서만 맞다. P2는 1.0에서 잰다.
 
-### 테스트 (`engine/tests/ocr_worker_test.cpp`, `daemon/tests/dev_bench_test.cpp`)
+### 테스트 (`src/engine/tests/ocr_worker_test.cpp`, `src/daemon/tests/dev_bench_test.cpp`)
 
 - 모델 추론 경계에 가짜 엔진(`GatedOcr`)을 둔다. 가짜 엔진은 테스트가 풀어 줄 때까지 OCR 하나를 붙잡고, 풀리면 `FakeClock`을 검출 400 ms, 인식 100 ms만큼 넘긴다. 두 스레드의 순서는 세마포어로 정하고 `sleep`은 없다.
 - 느린 OCR 중에 새 장면: 장면 0을 읽는 동안 장면 1, 2가 차례로 안정되면 장면 1의 요청이 `superseded`로 버려지고, 장면 0과 2의 결과가 나온다. 장면 2의 `ocr_latency_ms`가 700 ms(장면 0을 기다린 200 ms + OCR 500 ms)인지 확인한다.
