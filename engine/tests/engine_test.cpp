@@ -64,12 +64,12 @@ fs::path write_video(const fs::path& path) {
   return path;
 }
 
-// 300 ms of silence, 1 s of a tone the VAD hears as speech, 700 ms of silence.
-fs::path write_narration(const fs::path& path) {
+// 300 ms of silence, 1 s of a tone the VAD hears as speech, then silence up to `seconds`.
+fs::path write_narration(const fs::path& path, std::uint32_t seconds = 2) {
   constexpr std::uint32_t kRate = 16000;
   constexpr std::uint32_t kSpeechBegin = kRate * 3 / 10;
   constexpr std::uint32_t kSpeechEnd = kSpeechBegin + kRate;
-  constexpr std::uint32_t kTotal = kRate * 2;
+  const std::uint32_t kTotal = kRate * seconds;
   constexpr double kToneHz = 440;
   constexpr double kAmplitude = 8000;
   std::vector<std::int16_t> samples(kTotal);
@@ -141,6 +141,12 @@ Transcribe fake_transcribe() {
     return std::vector<Word>{
         {.text = "말", .t_start_ms = origin_ms, .t_end_ms = origin_ms + kWordMs, .prob = kProb},
     };
+  };
+}
+
+Transcribe failing_transcribe() {
+  return [](std::span<const float> /*pcm*/, std::int64_t /*origin_ms*/) -> std::vector<Word> {
+    throw std::runtime_error("asr failed");
   };
 }
 
@@ -253,6 +259,19 @@ TEST_F(EngineTest, AFailingOcrClosesTheStoreWithItsErrorAndStopRethrowsIt) {
   engine.start(clock_);
   EXPECT_EQ(wait_until_closed(engine).engine_error, "ocr failed");
   EXPECT_THROW(engine.stop(kNever), std::runtime_error);
+  EXPECT_FALSE(fs::exists(log_dir_ / "summary.json"));
+}
+
+// At speed=max T4 waits for room in the ring; once T5 has failed, nothing would give it any.
+TEST_F(EngineTest, AFailingTranscriberAtSpeedMaxStopsWithItsErrorInsteadOfHanging) {
+  constexpr std::uint32_t kLongerThanTheRing = 40;
+  config_.audio = write_narration(dir_.path() / "long.wav", kLongerThanTheRing);
+  auto engine = std::make_unique<Engine>(
+      config_, Engines{.ocr = std::make_unique<FakeOcr>(), .transcribe = failing_transcribe()});
+  engine->start(clock_);
+  EXPECT_EQ(wait_until_closed(*engine).engine_error, "asr failed");
+  EXPECT_THROW(engine->stop(kNever), std::runtime_error);
+  engine.reset();  // joins T4
   EXPECT_FALSE(fs::exists(log_dir_ / "summary.json"));
 }
 

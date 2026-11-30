@@ -31,13 +31,14 @@ class FrameQueue {
   FrameQueue(std::size_t capacity, Backpressure policy, cv::Size frame_size);
 
   // Takes `frame` and leaves a spare buffer in it. Returns true if the oldest frame was dropped to
-  // make room; under kBlock it waits for room instead and never drops.
+  // make room; under kBlock it waits for room instead and drops only `frame`, once closed.
   bool push(Frame& frame);
 
   // Waits for the oldest frame and swaps it into `frame`. Returns false once closed and empty.
   bool pop(Frame& frame);
 
-  // Ends the stream; pop still returns the frames already queued.
+  // Ends the stream; pop still returns the frames already queued. The consumer closes it too as it
+  // ends, so a producer under kBlock cannot wait on a consumer that has stopped.
   void close();
 
   // Number of queued frames.

@@ -39,9 +39,13 @@ void AudioRing::store_silence(std::size_t count) {
 bool AudioRing::write(std::span<const float> samples) {
   assert(samples.size() <= samples_.size());
   if (policy_ == AudioBackpressure::kBlock) {
-    for (std::int64_t seen = released_.load(std::memory_order_acquire); room() < samples.size();
+    for (std::int64_t seen = released_.load(std::memory_order_acquire);
+         room() < samples.size() && !reader_stopped_.load();
          seen = released_.load(std::memory_order_acquire)) {
       released_.wait(seen, std::memory_order_acquire);
+    }
+    if (room() < samples.size()) {
+      return true;  // T5 has stopped on an error, which its caller reports
     }
   } else {
     const std::size_t silence = std::min(owed_silence_, room());
@@ -54,6 +58,12 @@ bool AudioRing::write(std::span<const float> samples) {
   }
   store(samples);
   return false;
+}
+
+void AudioRing::stop_reading() {
+  reader_stopped_.store(true);
+  // A writer waits only while samples are unreleased, so this moves released_ and wakes it.
+  release(written());
 }
 
 void AudioRing::close() { closed_.store(true, std::memory_order_release); }

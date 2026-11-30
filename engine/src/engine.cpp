@@ -183,7 +183,8 @@ void Engine::start(SessionClock& clock) {
     });
     vision_ = std::jthread([this, &v] {
       guard([&] { run_vision(v.frames, v.requester, log_, metrics_, *clock_); });
-      v.ocr.close();  // T3 answers what is queued, then ends
+      v.frames.close();  // so T1 at speed=max does not wait for room after a failed T2
+      v.ocr.close();     // T3 answers what is queued, then ends
       worker_done();
     });
     v.source.start(v.frames, clock, metrics_);
@@ -191,6 +192,7 @@ void Engine::start(SessionClock& clock) {
   if (audio_) {
     asr_ = std::jthread([this] {
       guard([this] { audio_->worker.run(*clock_); });
+      audio_->ring.stop_reading();  // so T4 at speed=max does not wait for room after a failed T5
       worker_done();
     });
     audio_->source.start(audio_->ring, clock, metrics_);

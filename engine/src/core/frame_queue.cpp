@@ -20,7 +20,10 @@ bool FrameQueue::push(Frame& frame) {
   std::unique_lock lock(mutex_);
   bool dropped = false;
   if (policy_ == Backpressure::kBlock) {
-    not_full_.wait(lock, [&] { return count_ < slots_.size(); });
+    not_full_.wait(lock, [&] { return count_ < slots_.size() || closed_; });
+    if (closed_) {
+      return true;  // T2 has stopped on an error, which its caller reports
+    }
   } else if (count_ == slots_.size()) {
     head_ = (head_ + 1) % slots_.size();
     --count_;
@@ -53,6 +56,7 @@ void FrameQueue::close() {
     closed_ = true;
   }
   not_empty_.notify_all();
+  not_full_.notify_all();
 }
 
 std::size_t FrameQueue::size() const {
