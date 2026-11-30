@@ -148,7 +148,13 @@ Daemon::Reply Daemon::start(const proto::StartArgs& args, steady_clock::time_poi
     log_dir = std::get<std::filesystem::path>(std::move(made));
     state_ = Starting{.session_id = log_dir.filename().string()};
   }
-  return started(start_session(args, log_dir, models_, runtime_, deadline));
+  try {
+    return started(start_session(args, log_dir, models_, runtime_, deadline));
+  } catch (...) {
+    // Leaves Starting as a failed start does, so the daemon ends; the connection answers.
+    started(proto::Error{});
+    throw;
+  }
 }
 
 Daemon::Reply Daemon::started(std::variant<Started, proto::Error> result) {

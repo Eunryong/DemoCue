@@ -33,7 +33,8 @@ class Daemon {
   Daemon& operator=(Daemon&&) = delete;
   ~Daemon();
 
-  // One request line in, one envelope line out (design.md 9.6). Never throws.
+  // One request line in, one envelope line out (design.md 9.6). Throws only what escapes a
+  // handler unexpectedly; a start that throws leaves the daemon Stopped.
   std::string serve_line(std::string_view line);
 
   // Requests waiting on the session's store now, for tests that must know a wait is parked.

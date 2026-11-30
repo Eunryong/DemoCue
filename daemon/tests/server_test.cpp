@@ -18,6 +18,7 @@
 #include <nlohmann/json.hpp>
 #include <opencv2/core.hpp>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -152,6 +153,39 @@ TEST_F(ServerTest, SigtermStopsTheSessionAsStopWould) {
   EXPECT_EQ(wait_exit(), 0);
   EXPECT_FALSE(fs::exists(runtime().socket));
   EXPECT_TRUE(fs::exists(fs::path(started.at("data").at("log_dir")) / "summary.json"));
+}
+
+// A detector that breaks with an exception the engine's model boundary does not expect.
+class BrokenOcr final : public OcrEngine {
+ public:
+  std::vector<Quad> detect(const cv::Mat& /*bgr*/) override {
+    throw std::logic_error("broken detector");
+  }
+  std::vector<OcrBlock> recognize(const cv::Mat& /*bgr*/,
+                                  const std::vector<Quad>& /*boxes*/) override {
+    return {};
+  }
+};
+
+class BrokenOcrServerTest : public ServerTest {
+ protected:
+  BrokenOcrServerTest()
+      : ServerTest([](const ModelFiles& /*files*/) {
+          return Engines{.ocr = std::make_unique<BrokenOcr>(), .transcribe = std::nullopt};
+        }) {}
+};
+
+// An exception that escapes a request answers ENGINE_ERROR instead of ending the process; a start
+// that threw then ends the daemon, as a start that failed does.
+TEST_F(BrokenOcrServerTest, AnExceptionInARequestIsAnEngineErrorAndTheDaemonEnds) {
+  testing::internal::CaptureStderr();
+  const json started = start();
+  EXPECT_EQ(wait_exit(), 0);
+  const std::string log = testing::internal::GetCapturedStderr();
+  ASSERT_FALSE(started.at("ok").get<bool>()) << started.dump();
+  EXPECT_EQ(started.at("error").at("code"), "ENGINE_ERROR");
+  EXPECT_EQ(started.at("error").at("message"), "broken detector");
+  EXPECT_NE(log.find(R"("event":"request_failed")"), std::string::npos) << log;
 }
 
 // Reads "도착했어요" on every keyframe, from the moment the test opens it.

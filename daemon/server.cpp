@@ -12,6 +12,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <iterator>
@@ -112,7 +113,16 @@ void answer(const proto::UniqueFd& connection, Daemon& daemon, const proto::Runt
             int wake_fd) {
   bool finished = false;
   exchange(connection, [&](std::string_view line) {
-    std::string reply = daemon.serve_line(line);
+    std::string reply;
+    // The thread boundary: an exception that escapes a request must not end the session.
+    try {
+      reply = daemon.serve_line(line);
+    } catch (const std::exception& e) {
+      log_event({{"event", "request_failed"}, {"message", e.what()}});
+      reply = proto::envelope(
+                  {}, proto::Error{.code = proto::ErrorCode::kEngineError, .message = e.what()})
+                  .dump(-1, ' ', false, json::error_handler_t::replace);
+    }
     finished = daemon.finished();
     // Before the reply, so a start that follows it spawns a new daemon. The accept loop may have
     // ended and begun finishing the session already, while a stop drained.
