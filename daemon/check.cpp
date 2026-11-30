@@ -202,7 +202,9 @@ proto::Reply check(const proto::CheckArgs& args, const Live& live, IntentBook& i
   if (!registered) {
     return proto::Error{
         .code = proto::ErrorCode::kSessionNotStarted,
-        .message = "the session is stopping and records no more intents; this check was not kept",
+        .message =
+            "the session log refused the intent: the session is stopping or its intent queue is "
+            "full; this check was not kept",
     };
   }
   // The last verdict is the answer, final or not once --wait-final-ms has passed.

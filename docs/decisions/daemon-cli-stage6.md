@@ -65,7 +65,7 @@
 
 `Starting` 중의 `stop`(에이전트 셸 타임아웃이 느린 `start`를 죽인 뒤, R-9)은 시작을 취소하고 바로 `SESSION_NOT_STARTED`로 답한다(잠정). `details.session_id`에 취소한 세션이 있다. 시작을 기다리지 않는 이유는 `start`가 최대 120 s 걸릴 수 있는데 `stop`의 CLI는 drain + 10 s만 기다리기 때문이다. 시작이 끝나면 그 `start`는 `ENGINE_UNREACHABLE`로 답하고, 데몬은 만들어진 세션을 멈춰 `summary.json`을 쓴 뒤 끝난다.
 
-`stop`이 로그를 닫은 뒤 도착한 `check`는 의도를 기록할 수 없으므로 `SESSION_NOT_STARTED`("the session is stopping")로 답하고 아무것도 남기지 않는다. 의도 큐(4,096)가 가득 찼을 때도 같다.
+`stop`이 로그를 닫은 뒤 도착한 `check`는 의도를 기록할 수 없으므로 `SESSION_NOT_STARTED`("the session is stopping")로 답하고 아무것도 남기지 않는다. 의도 큐(4,096)가 가득 찼을 때도 같은 코드로 답하며, 메시지는 두 경우를 함께 적는다(세션이 도는 중에 "stopping"이라고만 말하지 않도록).
 
 **`analyze`.** CLI가 `socketpair`를 만들고 `democued serve --conn-fd 3`을 띄워 요청 하나를 보내고, 기한 없이 응답을 기다린다(D-29 A). 잠금을 쓰지 않으므로 실시간 세션과 겹쳐도 서로 막지 않는다. 일회용 데몬은 `analyze`만 받는다. 상주 데몬에 `analyze`를 보내면 `INVALID_ARGUMENT`다. 결과는 세션 기록에 `a-` id로 남아 `democue report --session a-...`로 다시 볼 수 있다.
 
