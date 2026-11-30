@@ -24,10 +24,13 @@
 
 #include "democue/audio_ring.h"
 #include "democue/engine.h"
+#include "democue/metrics.h"
+#include "democue/protocol/envelope.h"
 #include "democue/protocol/errors.h"
 #include "democue/protocol/request.h"
 #include "democue/protocol/runtime.h"
 #include "democue/protocol/time.h"
+#include "democue/session_log.h"
 #include "democue/state_store.h"
 #include "models.h"
 
@@ -150,6 +153,10 @@ json start_data(const proto::StartArgs& args, const Session& session, const Mode
   };
 }
 
+json latency(const LatencyStats& s) {
+  return {{"p50", s.p50}, {"p95", s.p95}, {"max", s.max}, {"count", s.count}};
+}
+
 }  // namespace
 
 Session::Session(std::string id, fs::path log_dir, double speed, std::unique_ptr<Engine> engine)
@@ -222,6 +229,45 @@ std::variant<Started, proto::Error> start_session(const proto::StartArgs& args,
   }
   json data = start_data(args, *session, models.files, warmup.count());
   return Started{.session = std::move(session), .data = std::move(data)};
+}
+
+proto::Reply stop_session(Session& session, std::chrono::milliseconds drain) {
+  SessionSummary summary;
+  try {
+    summary = session.engine->stop(drain);
+  } catch (const std::exception& e) {
+    return error(ErrorCode::kEngineError, e.what(), {{"log_dir", session.log_dir}});
+  }
+  const StoreTotals totals =
+      session.engine->store().read([](const StoreState& s) { return s.totals; });
+  const SessionSummary::Counts& c = summary.counts;
+  return json{
+      {"session_id", session.id},
+      {"duration_ms", summary.duration_ms},
+      {
+          "counts",
+          {
+              {"frames_in", c.frames_in},
+              {"frames_processed", c.frames_processed},
+              {"frames_dropped", c.frames_dropped},
+              {"scenes", totals.scenes},
+              {"ocr_done", totals.ocr_ready},
+              {"ocr_dropped", c.ocr_dropped_queue_full + c.ocr_dropped_superseded},
+              {"utterances", c.utterances_final},
+              {"checks", 0},  // no check handler yet
+          },
+      },
+      {
+          "latency_ms",
+          {
+              {"vision", latency(summary.latency_ms.vision)},
+              {"decode_late", latency(summary.latency_ms.decode_late)},
+              {"audio_late", latency(summary.latency_ms.audio_late)},
+          },
+      },
+      {"report_ready", summary.report_ready},
+      {"log_dir", session.log_dir},
+  };
 }
 
 }  // namespace democue::daemon

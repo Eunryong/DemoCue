@@ -9,6 +9,7 @@
 #include <variant>
 
 #include "democue/engine.h"
+#include "democue/protocol/envelope.h"
 #include "democue/protocol/errors.h"
 #include "democue/protocol/request.h"
 #include "democue/protocol/runtime.h"
@@ -57,5 +58,9 @@ std::variant<Started, proto::Error> start_session(const proto::StartArgs& args,
                                                   const Models& models,
                                                   const proto::RuntimeDir& runtime,
                                                   std::chrono::steady_clock::time_point deadline);
+
+// design.md 8.3: stops the engine, giving the pipeline up to `drain`; data matches
+// schemas/stop.json. A worker error is ENGINE_ERROR.
+proto::Reply stop_session(Session& session, std::chrono::milliseconds drain);
 
 }  // namespace democue::daemon

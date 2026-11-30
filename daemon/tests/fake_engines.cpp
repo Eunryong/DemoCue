@@ -82,9 +82,9 @@ class FakeOcr final : public OcrEngine {
 
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization): a bad_alloc here ends the test
 const std::array<FakeScreen, 3> kFakeScreens{{
-    {.bgr = cv::Scalar(40, 40, 200), .texts = {"주행 요약", "급가속 2회"}},
-    {.bgr = cv::Scalar(40, 200, 40), .texts = {"도착했어요"}},
-    {.bgr = cv::Scalar(200, 40, 40), .texts = {"출발", "점수 90점"}},
+    {.bgr = cv::Scalar(30, 30, 230), .texts = {"주행 요약", "급가속 2회"}},
+    {.bgr = cv::Scalar(100, 250, 100), .texts = {"도착했어요"}},
+    {.bgr = cv::Scalar(160, 20, 20), .texts = {"출발", "점수 90점"}},
 }};  // NOLINT(readability-trailing-comma): the outer braces are std::array's own aggregate
 
 Engines fake_engines() {

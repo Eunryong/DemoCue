@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "stop.json",
+  "description": "design.md 8.3 stop data.",
+  "type": "object",
+  "properties": {
+    "session_id": { "type": "string" },
+    "duration_ms": { "type": "integer", "minimum": 0 },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "frames_in": { "type": "integer", "minimum": 0 },
+        "frames_processed": { "type": "integer", "minimum": 0 },
+        "frames_dropped": { "type": "integer", "minimum": 0 },
+        "scenes": { "type": "integer", "minimum": 0 },
+        "ocr_done": { "type": "integer", "minimum": 0 },
+        "ocr_dropped": { "type": "integer", "minimum": 0 },
+        "utterances": { "type": "integer", "minimum": 0 },
+        "checks": { "type": "integer", "minimum": 0 }
+      },
+      "required": [
+        "frames_in",
+        "frames_processed",
+        "frames_dropped",
+        "scenes",
+        "ocr_done",
+        "ocr_dropped",
+        "utterances",
+        "checks"
+      ],
+      "additionalProperties": false
+    },
+    "latency_ms": {
+      "type": "object",
+      "description": "per stage p50/p95/max: T2 frame analysis, frame decode lateness, audio block lateness",
+      "properties": {
+        "vision": { "$ref": "defs.json#/$defs/LatencyStats" },
+        "decode_late": { "$ref": "defs.json#/$defs/LatencyStats" },
+        "audio_late": { "$ref": "defs.json#/$defs/LatencyStats" }
+      },
+      "required": ["vision", "decode_late", "audio_late"],
+      "additionalProperties": false
+    },
+    "report_ready": {
+      "type": "boolean",
+      "description": "false when the drain did not finish in time; summary.json follows"
+    },
+    "log_dir": { "type": "string" }
+  },
+  "required": ["session_id", "duration_ms", "counts", "latency_ms", "report_ready", "log_dir"],
+  "additionalProperties": false
+}

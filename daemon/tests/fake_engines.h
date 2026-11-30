@@ -12,7 +12,8 @@
 namespace democue::daemon::fakes {
 
 // What the fake OCR reads on a keyframe: the texts of the screen whose colour is nearest the
-// keyframe's mean, one block per text, one line each.
+// keyframe's mean, one block per text, one line each. Neighbouring screens differ in gray level by
+// more than the vision worker's change_pixel_delta, so each change is a cut.
 struct FakeScreen {
   cv::Scalar bgr;
   std::vector<std::string_view> texts;
