@@ -23,6 +23,7 @@
 #include "democue/session_clock.h"
 #include "democue/session_log.h"
 #include "democue/sources.h"
+#include "democue/state_store.h"
 #include "democue/vision.h"
 
 namespace democue::dev {
@@ -40,6 +41,7 @@ void run_vision(FrameQueue& frames, OcrRequester& ocr, SessionLog& log, Pipeline
       log.record(*event);
       ocr.on_scene_event(*event, worker);
     }
+    metrics.motion_level.store(static_cast<float>(worker.motion()), std::memory_order_relaxed);
     metrics.frames_processed.fetch_add(1, std::memory_order_relaxed);
     metrics.vision.record(clock.now() - start);
   }
@@ -149,17 +151,6 @@ void run_metrics(const std::stop_token& stop, SessionLog& log,
   }
 }
 
-// T7: writes each event as soon as it is queued, until the log is closed.
-void run_journal(SessionLog& log) {
-  for (;;) {
-    const bool open = log.wait_events();
-    log.write_events();
-    if (!open) {
-      return;
-    }
-  }
-}
-
 // Runs the paths that exist until every input has been processed.
 void play(std::optional<VideoPath>& video, std::optional<AudioPath>& audio, SessionLog& log,
           PipelineMetrics& metrics, SessionClock& clock, std::exception_ptr& ocr_error) {
@@ -201,6 +192,7 @@ void run_dev_run(const DevRunArgs& args) {
     audio.emplace(args, *model, log, metrics);
   }
   SteadySessionClock clock;
+  StateStore store;
   std::exception_ptr log_error;
   std::exception_ptr journal_error;
   std::exception_ptr ocr_error;
@@ -208,7 +200,8 @@ void run_dev_run(const DevRunArgs& args) {
     const std::jthread metrics_thread([&](const std::stop_token& stop) {
       keep_error(log_error, [&] { run_metrics(stop, log, video, clock); });
     });
-    const std::jthread journal([&] { keep_error(journal_error, [&] { run_journal(log); }); });
+    const std::jthread journal(
+        [&] { keep_error(journal_error, [&] { run_journal(log, store, metrics); }); });
     play(video, audio, log, metrics, clock, ocr_error);
     log.close();
   }

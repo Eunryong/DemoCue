@@ -66,6 +66,7 @@ class Player {
     return image;
   }
 
+  [[nodiscard]] double motion() const { return worker_.motion(); }
   [[nodiscard]] std::vector<SceneStart> starts() const { return only<SceneStart>(); }
   [[nodiscard]] std::vector<SceneStable> stables() const { return only<SceneStable>(); }
 
@@ -94,6 +95,17 @@ TEST(VisionWorkerTest, FirstFrameStartsSceneZero) {
   EXPECT_EQ(p.starts().at(0).scene_id, 0);
   EXPECT_EQ(p.starts().at(0).t_ms, 0);
   EXPECT_EQ(p.starts().at(0).transition, Transition::kStart);
+}
+
+TEST(VisionWorkerTest, MotionRisesWithAChangeAndFallsBackOnceTheScreenIsStill) {
+  constexpr int kAverageFrames = 5;
+  Player p;
+  p.play(texture(1), kStill);
+  EXPECT_DOUBLE_EQ(p.motion(), 0);
+  p.play(texture(2));
+  EXPECT_GT(p.motion(), kSceneThresholds.motion_ratio);
+  p.play(texture(2), kAverageFrames);
+  EXPECT_DOUBLE_EQ(p.motion(), 0);
 }
 
 TEST(VisionWorkerTest, StillSceneBecomesStableAfterStableMs) {

@@ -17,6 +17,7 @@ add_library(democue_engine STATIC
   src/ocr/ocr_engine.cpp
   src/ocr/ocr_worker.cpp
   src/store/session_log.cpp
+  src/store/state_store.cpp
   src/vision/vision_worker.cpp)
 target_include_directories(democue_engine PUBLIC include)
 # SYSTEM so FFmpeg's headers stay outside our warnings-as-errors (CLAUDE.md 4).

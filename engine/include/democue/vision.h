@@ -73,6 +73,9 @@ class VisionWorker {
   // resolution.
   void take_keyframe(cv::Mat& image);
 
+  // Moving share of the frame averaged over the last frames, as of the last frame processed.
+  [[nodiscard]] double motion() const;
+
  private:
   // A change is in progress; no scene can start until motion drops.
   struct Transitioning {};
@@ -106,7 +109,8 @@ class VisionWorker {
   std::int64_t scene_id_ = -1;
   std::vector<double> motion_;  // ring of recent moving shares
   std::size_t motion_next_ = 0;
-  std::vector<Past> past_;  // ring of recent gray frames; past_[past_next_] is the oldest
+  double motion_level_ = 0;  // average of motion_
+  std::vector<Past> past_;   // ring of recent gray frames; past_[past_next_] is the oldest
   std::size_t past_next_ = 0;
   std::int64_t frames_seen_ = 0;
   cv::Mat keyframe_image_;  // source frame of the best keyframe so far; swapped, never copied
