@@ -1,6 +1,5 @@
 #pragma once
 
-#include <crt_externs.h>
 #include <gtest/gtest.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -15,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "democue/shared/spawn.h"
 #include "democue_test/schema.h"
 
 namespace democue::test {
@@ -39,7 +39,7 @@ inline std::vector<char*> c_strings(std::vector<std::string>& strings) {
 
 inline std::vector<std::string> environment_with(const std::filesystem::path& runtime_base) {
   std::vector<std::string> env{"XDG_RUNTIME_DIR=" + runtime_base.string()};
-  for (char** e = *_NSGetEnviron(); *e != nullptr; e = std::next(e)) {
+  for (char** e = environ; *e != nullptr; e = std::next(e)) {
     if (!std::string_view(*e).starts_with("XDG_RUNTIME_DIR=")) {
       env.emplace_back(*e);
     }
@@ -86,7 +86,7 @@ inline Printed run_democue(const std::string& program, const std::vector<std::st
   // Only stdin, stdout and stderr reach the child, so stdin ends when the test closes its pipe.
   posix_spawnattr_t attributes{};
   posix_spawnattr_init(&attributes);
-  posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+  keep_fds_below(attributes, actions, 0, STDERR_FILENO + 1);
   std::vector<std::string> argv{program};
   argv.insert(argv.end(), args.begin(), args.end());
   std::vector<std::string> env = cli_detail::environment_with(runtime_base);

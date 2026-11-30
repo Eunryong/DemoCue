@@ -1,10 +1,12 @@
 #include "dev_p4.h"
 
-#include <crt_externs.h>
 #include <spawn.h>
 #include <sys/fcntl.h>
-#include <sys/spawn.h>
+#ifdef __APPLE__
 #include <sys/sysctl.h>
+#else
+#include <sys/utsname.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -24,6 +26,7 @@
 #include <vector>
 
 #include "democue/protocol/runtime.h"
+#include "democue/shared/spawn.h"
 #include "democue/shared/units.h"
 #include "ocr_eval.h"
 
@@ -49,6 +52,7 @@ std::string read_all(int fd) {
   return text;
 }
 
+#ifdef __APPLE__
 std::string sysctl_text(const char* name) {
   std::size_t size = 0;
   sysctlbyname(name, nullptr, &size, nullptr, 0);
@@ -64,6 +68,29 @@ std::int64_t sysctl_number(const char* name) {
   sysctlbyname(name, &value, &size, nullptr, 0);
   return value;
 }
+
+void print_host() {
+  std::cout << "cpu\t" << sysctl_text("machdep.cpu.brand_string") << "\nncpu\t"
+            << sysctl_number("hw.ncpu") << "\nmemsize\t" << sysctl_number("hw.memsize")
+            << "\nos\tmacOS " << sysctl_text("kern.osproductversion") << '\n';
+}
+#else
+void print_host() {
+  std::string cpu = "unknown";
+  std::ifstream info("/proc/cpuinfo");
+  for (std::string line; std::getline(info, line);) {
+    if (line.starts_with("model name")) {
+      cpu = line.substr(line.find(':') + 2);
+      break;
+    }
+  }
+  utsname os{};
+  ::uname(&os);
+  std::cout << "cpu\t" << cpu << "\nncpu\t" << ::sysconf(_SC_NPROCESSORS_ONLN) << "\nmemsize\t"
+            << ::sysconf(_SC_PHYS_PAGES) * ::sysconf(_SC_PAGE_SIZE) << "\nos\t" << os.sysname << ' '
+            << os.release << '\n';
+}
+#endif
 
 void print_stats(const char* name, const std::vector<double>& values) {
   if (values.empty()) {
@@ -87,10 +114,8 @@ void print_summary(const std::vector<P4Sample>& samples) {
   }
   print_stats("external_ms", external);
   print_stats("elapsed_ms", elapsed);
-  std::cout << "failures\t" << failures << "\ncpu\t" << sysctl_text("machdep.cpu.brand_string")
-            << "\nncpu\t" << sysctl_number("hw.ncpu") << "\nmemsize\t"
-            << sysctl_number("hw.memsize") << "\nos\tmacOS " << sysctl_text("kern.osproductversion")
-            << '\n';
+  std::cout << "failures\t" << failures << '\n';
+  print_host();
 }
 
 }  // namespace
@@ -107,7 +132,7 @@ Timed run_timed(const std::vector<std::string>& argv) {
   posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDERR_FILENO);
   posix_spawnattr_t attributes{};
   posix_spawnattr_init(&attributes);
-  posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+  keep_fds_below(attributes, actions, 0, STDERR_FILENO + 1);
   std::vector<std::string> args = argv;
   std::vector<char*> pointers;
   pointers.reserve(args.size() + 1);
@@ -117,8 +142,8 @@ Timed run_timed(const std::vector<std::string>& argv) {
   pointers.push_back(nullptr);
   pid_t pid = 0;  // NOLINT(misc-include-cleaner): pid_t lives in a private Darwin header
   const auto started = std::chrono::steady_clock::now();
-  const int failed = posix_spawn(&pid, args.front().c_str(), &actions, &attributes, pointers.data(),
-                                 *_NSGetEnviron());
+  const int failed =
+      posix_spawn(&pid, args.front().c_str(), &actions, &attributes, pointers.data(), environ);
   posix_spawnattr_destroy(&attributes);
   posix_spawn_file_actions_destroy(&actions);
   ::close(out.at(1));

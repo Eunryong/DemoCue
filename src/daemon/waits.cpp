@@ -218,14 +218,17 @@ json utterance_json(const std::optional<Utterance>& u, const proto::WallClock& w
   if (!u) {
     return nullptr;
   }
-  const auto latency = u->final ? u->final->asr_latency_ms : std::nullopt;
+  json latency;  // null until the final pass has timed it
+  if (u->final && u->final->asr_latency_ms) {
+    latency = *u->final->asr_latency_ms;
+  }
   return {
       {"utterance_id", u->utterance_id},
       {"text", u->text},
       {"start", compare::timestamp(u->t_start_ms, wall)},
       {"end", compare::timestamp(u->t_end_ms, wall)},
       {"status", wire_name(u->final ? UtteranceStatus::kFinal : UtteranceStatus::kPartial)},
-      {"asr_latency_ms", latency ? json(*latency) : json()},
+      {"asr_latency_ms", latency},
   };
 }
 

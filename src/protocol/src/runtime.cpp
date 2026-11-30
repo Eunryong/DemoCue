@@ -1,6 +1,8 @@
 #include "democue/protocol/runtime.h"
 
+#ifdef __APPLE__
 #include <mach-o/dyld.h>
+#endif
 #include <sys/fcntl.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -119,12 +121,17 @@ std::variant<RuntimeDir, Error> runtime_dir() {
 }
 
 std::filesystem::path sibling_executable(std::string_view name) {
+  std::error_code ec;
+#ifdef __APPLE__
   std::uint32_t size = 0;
   _NSGetExecutablePath(nullptr, &size);
   std::string path(size, '\0');
   _NSGetExecutablePath(path.data(), &size);
-  std::error_code ec;
-  return fs::weakly_canonical(path.c_str(), ec).parent_path() / name;
+  const fs::path self = fs::weakly_canonical(path.c_str(), ec);
+#else
+  const fs::path self = fs::read_symlink("/proc/self/exe", ec);
+#endif
+  return self.parent_path() / name;
 }
 
 std::optional<std::int64_t> lock_pid(const RuntimeDir& runtime) {

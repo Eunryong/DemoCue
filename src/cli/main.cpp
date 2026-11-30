@@ -1,8 +1,7 @@
-#include <crt_externs.h>
 #include <spawn.h>
 #include <sys/fcntl.h>
+#include <sys/file.h>  // IWYU pragma: keep -- flock(2) on Linux; macOS also declares it in fcntl.h
 #include <sys/socket.h>
-#include <sys/spawn.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -34,6 +33,7 @@
 #include "democue/protocol/framing.h"
 #include "democue/protocol/request.h"
 #include "democue/protocol/runtime.h"
+#include "democue/shared/spawn.h"
 #include "report.h"
 
 namespace {
@@ -171,7 +171,8 @@ std::optional<proto::Error> spawn_daemon(const proto::RuntimeDir& runtime,
                                    O_WRONLY | O_APPEND | O_CREAT, kOwnerOnly);
   posix_spawnattr_t attributes{};
   posix_spawnattr_init(&attributes);
-  posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT);
+  democue::keep_fds_below(attributes, actions, POSIX_SPAWN_SETSID,
+                          kFirstDaemonFd + static_cast<int>(fds.size()));
   std::vector<char*> argv;
   argv.reserve(args.size() + 1);
   for (std::string& arg : args) {
@@ -180,7 +181,7 @@ std::optional<proto::Error> spawn_daemon(const proto::RuntimeDir& runtime,
   argv.push_back(nullptr);
   pid_t pid = 0;  // NOLINT(misc-include-cleaner): pid_t lives in a private Darwin header
   const int failed =
-      posix_spawn(&pid, args.front().c_str(), &actions, &attributes, argv.data(), *_NSGetEnviron());
+      posix_spawn(&pid, args.front().c_str(), &actions, &attributes, argv.data(), environ);
   posix_spawnattr_destroy(&attributes);
   posix_spawn_file_actions_destroy(&actions);
   if (failed != 0) {
