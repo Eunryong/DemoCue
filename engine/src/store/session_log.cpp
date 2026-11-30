@@ -290,20 +290,26 @@ void SessionLog::record(const SpeechStarted& started) { queue_asr(started); }
 
 void SessionLog::record(const SpeechEnded& ended) { queue_asr(ended); }
 
-void SessionLog::record(const compare::TimedIntent& intent) { queue_asr(intent); }
+bool SessionLog::record(const compare::TimedIntent& intent) { return queue_asr(intent); }
 
 // T5 may wait here: the writer holds the lock only to swap the vectors, and a final or alignment
 // is worth the wait (CONTRIBUTING.md 4 forbids waits in T2 and T4 only).
-void SessionLog::queue_asr(JournalEvent record) {
+bool SessionLog::queue_asr(JournalEvent record) {
   {
     const std::scoped_lock lock(asr_mutex_);
+    // T7 swaps for its last batch under this lock after it has seen closed_, so an event queued
+    // while closed_ reads false is still written. Only request threads record after close.
+    if (closed_.load()) {
+      return false;
+    }
     if (pending_asr_.size() == kSessionLogCapacity) {
       metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
-      return;
+      return false;
     }
     pending_asr_.push_back(std::move(record));
   }
   wake_writer();
+  return true;
 }
 
 bool SessionLog::wait_events() {

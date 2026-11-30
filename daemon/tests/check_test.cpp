@@ -140,6 +140,7 @@ class CheckTest : public testing::Test {
     return test::read_lines(dir_.path() / "intents.jsonl");
   }
   [[nodiscard]] const StateStore& store() const { return store_; }
+  void close_log() { log_.close(); }
 
  private:
   test::TempDir dir_;
@@ -171,6 +172,16 @@ TEST_F(CheckTest, AnIntentHeardAndShownIsFinalAndJournaledOnce) {
                 R"({"event":"intent","intent_id":1,"text":"도착 점수","t_start_ms":900,)"
                 R"("t_end_ms":2600,"hint":"auto"})",
             }));
+}
+
+// A check that reaches the session after stop closed its log could not be journaled.
+TEST_F(CheckTest, AnIntentAfterTheLogClosedIsRefusedAndNotJournaled) {
+  at(10'000);
+  close_log();
+  const proto::Reply reply = reply_to(asked("도착 점수", 900, 2600));
+  ASSERT_TRUE(std::holds_alternative<proto::Error>(reply));
+  EXPECT_EQ(std::get<proto::Error>(reply).code, proto::ErrorCode::kSessionNotStarted);
+  EXPECT_TRUE(journaled().empty());
 }
 
 TEST_F(CheckTest, ARepeatIsTheSameIntentAndOnlyAChangeIsJournaled) {

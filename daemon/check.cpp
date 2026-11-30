@@ -134,28 +134,31 @@ json reply(const Verdict& v, const IntentBook::Registered& registered, const Liv
 
 IntentBook::IntentBook(SessionLog& log) : log_(log) {}
 
-IntentBook::Registered IntentBook::register_check(const compare::TimedIntent& asked,
-                                                  std::int64_t now_ms) {
+std::optional<IntentBook::Registered> IntentBook::register_check(const compare::TimedIntent& asked,
+                                                                 std::int64_t now_ms) {
   const std::string key = compare::normalize_text(asked.text);
   const std::scoped_lock lock(mutex_);
-  const std::int64_t check_id = ++checks_;
   auto it = std::ranges::find_if(entries_, [&](const Entry& e) {
     return e.key == key && e.intent.t_start_ms == asked.t_start_ms;
   });
   if (it == entries_.end()) {
     compare::TimedIntent intent = asked;
     intent.intent_id = std::ssize(entries_) + 1;
+    if (!log_.record(intent)) {
+      return std::nullopt;
+    }
     it = entries_.insert(entries_.end(), {.key = key, .intent = std::move(intent)});
-    log_.record(it->intent);
   } else if ((asked.t_end_ms && asked.t_end_ms != it->intent.t_end_ms) ||
              asked.hint != it->intent.hint) {
-    if (asked.t_end_ms) {
-      it->intent.t_end_ms = asked.t_end_ms;
+    compare::TimedIntent updated = it->intent;
+    updated.t_end_ms = asked.t_end_ms ? asked.t_end_ms : updated.t_end_ms;
+    updated.hint = asked.hint;
+    if (!log_.record(updated)) {
+      return std::nullopt;
     }
-    it->intent.hint = asked.hint;
-    log_.record(it->intent);
+    it->intent = std::move(updated);
   }
-  Registered out{.intent = it->intent, .check_id = check_id, .near = {}};
+  Registered out{.intent = it->intent, .check_id = ++checks_, .near = {}};
   const Window mine = window_of(out.intent, now_ms);
   for (const Entry& e : entries_) {
     const Window theirs = window_of(e.intent, now_ms);
@@ -187,7 +190,7 @@ proto::Reply check(const proto::CheckArgs& args, const Live& live, IntentBook& i
         .details = {{"retained_from_ms", retained_from}},
     };
   }
-  const IntentBook::Registered registered = intents.register_check(
+  const std::optional<IntentBook::Registered> registered = intents.register_check(
       {
           .intent_id = 0,
           .text = args.text,
@@ -196,12 +199,18 @@ proto::Reply check(const proto::CheckArgs& args, const Live& live, IntentBook& i
           .hint = kHints.at(static_cast<std::size_t>(args.hint)),
       },
       live.now_ms());
+  if (!registered) {
+    return proto::Error{
+        .code = proto::ErrorCode::kSessionNotStarted,
+        .message = "the session is stopping and records no more intents; this check was not kept",
+    };
+  }
   // The last verdict is the answer, final or not once --wait-final-ms has passed.
   std::optional<Verdict> last;
   await(
       live, seen,
       [&](const Seen& s, std::int64_t now_ms) -> std::variant<bool, Recheck> {
-        last = verdict(s, registered, now_ms);
+        last = verdict(s, *registered, now_ms);
         if (last->status.maturity != compare::Maturity::kPending) {
           return true;
         }
@@ -210,7 +219,7 @@ proto::Reply check(const proto::CheckArgs& args, const Live& live, IntentBook& i
       },
       std::chrono::steady_clock::now() + std::chrono::milliseconds{args.wait_final_ms});
   assert(last.has_value());  // await evaluates at least once
-  return reply(*last, registered, live);
+  return reply(*last, *registered, live);
 }
 
 }  // namespace democue::daemon

@@ -149,8 +149,8 @@ TEST(SessionLogRoundTripTest, WritesAnIntentLinePerRecord) {
   const test::TempDir dir;
   PipelineMetrics metrics;
   SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
-  log.record(open);
-  log.record(ended);
+  ASSERT_TRUE(log.record(open));
+  ASSERT_TRUE(log.record(ended));
   log.write_events();
 
   EXPECT_EQ(test::read_lines(dir.path() / "intents.jsonl"),
@@ -188,9 +188,9 @@ TEST(SessionLogRoundTripTest, TheReportReadsTheLastLineOfEachIntent) {
       .t_end_ms = 6000,
       .hint = compare::Hint::kScreen,
   };
-  log.record(first);
-  log.record(second);
-  log.record(ended);
+  ASSERT_TRUE(log.record(first));
+  ASSERT_TRUE(log.record(second));
+  ASSERT_TRUE(log.record(ended));
   log.write_events();
 
   const compare::SessionDir read = compare::read_session_dir(dir.path());

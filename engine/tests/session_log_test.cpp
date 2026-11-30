@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "democue/compare/report.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
@@ -478,6 +479,24 @@ TEST(SessionLogTest, WriteEventsReturnsTheBatchInQueueOrder) {
   log.close();
   EXPECT_FALSE(log.wait_events());
   EXPECT_TRUE(log.write_events().empty());
+}
+
+// T7 may have written its last batch once the log is closed: a later intent would never be.
+TEST(SessionLogTest, AnIntentAfterCloseIsRefused) {
+  const test::TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
+  const compare::TimedIntent intent{
+      .intent_id = 1,
+      .text = "도착",
+      .t_start_ms = 0,
+      .t_end_ms = std::nullopt,
+      .hint = {},
+  };
+  EXPECT_TRUE(log.record(intent));
+  log.close();
+  EXPECT_FALSE(log.record(intent));
+  EXPECT_EQ(log.write_events().size(), 1U);
 }
 
 TEST(SessionLogTest, ThrowsWhenTheDirectoryCannotBeCreated) {

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,8 +28,8 @@ class IntentBook {
 
   // `asked` without its id. The same normalized text and start is the same intent: a given end or
   // another hint updates it. Journals the intent only when it is new or changed, so a polled check
-  // adds no report unit.
-  Registered register_check(const compare::TimedIntent& asked, std::int64_t now_ms);
+  // adds no report unit. nullopt, changing nothing, when the log refuses the intent.
+  std::optional<Registered> register_check(const compare::TimedIntent& asked, std::int64_t now_ms);
 
   // The check calls so far (design.md 8.3 counts.checks).
   [[nodiscard]] std::int64_t checks() const;

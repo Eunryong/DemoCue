@@ -104,8 +104,10 @@ class SessionLog {
   void record(const SpeechStarted& started);
   void record(const SpeechEnded& ended);
 
-  // Queues an intent for intents.jsonl, on the utterance queue; called by request threads.
-  void record(const compare::TimedIntent& intent);
+  // Queues an intent for intents.jsonl, on the utterance queue; called by request threads. Returns
+  // false, queuing nothing, once the log is closed (T7 may have written its last batch) or when the
+  // queue is full.
+  [[nodiscard]] bool record(const compare::TimedIntent& intent);
 
   // T7. Waits until an event was queued after the previous call returned, or the log was closed.
   // Returns false once closed: the next write_events is the last batch.
@@ -131,7 +133,7 @@ class SessionLog {
 
  private:
   void queue(JournalEvent event, bool may_wait);
-  void queue_asr(JournalEvent record);
+  bool queue_asr(JournalEvent record);
   void wake_writer();
   void write(const JournalEvent& event);
 
