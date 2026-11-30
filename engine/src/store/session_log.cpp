@@ -264,6 +264,10 @@ void SessionLog::record(const Utterance& utterance) { queue_asr(utterance); }
 
 void SessionLog::record(const compare::IntentAlignment& alignment) { queue_asr(alignment); }
 
+void SessionLog::record(const SpeechStarted& started) { queue_asr(started); }
+
+void SessionLog::record(const SpeechEnded& ended) { queue_asr(ended); }
+
 // T5 may wait here: the writer holds the lock only to swap the vectors, and a final or alignment
 // is worth the wait (CONTRIBUTING.md 4 forbids waits in T2 and T4 only).
 void SessionLog::queue_asr(JournalEvent record) {
@@ -299,7 +303,8 @@ void SessionLog::write(const JournalEvent& event) {
           ++(e.final ? finals_written_ : partials_written_);
         } else if constexpr (std::is_same_v<Event, compare::IntentAlignment>) {
           alignments_file_ << json(e) << '\n';
-        } else {
+        } else if constexpr (!std::is_same_v<Event, SpeechStarted> &&
+                             !std::is_same_v<Event, SpeechEnded>) {
           scenes_file_ << json(e) << '\n';
         }
       },

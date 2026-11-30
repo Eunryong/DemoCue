@@ -62,7 +62,9 @@ bool AsrWorker::drain(const SessionClock& clock) {
     }
     if (written - position_ < kVadFrameSamples) {
       if (closed) {
-        if (const auto final = segmenter_.finish(position_)) {
+        const auto final = segmenter_.finish(position_);
+        announce_speech(final);
+        if (final) {
           decode(*final, clock);
         }
       }
@@ -71,6 +73,7 @@ bool AsrWorker::drain(const SessionClock& clock) {
     ring_.read(position_, frame_);
     const auto request = segmenter_.push(position_, frame_dbfs(frame_));
     position_ += kVadFrameSamples;
+    announce_speech(request);
     if (request) {
       handle(*request, clock);
     }
@@ -82,6 +85,26 @@ void AsrWorker::run(SessionClock& clock) {
   while (drain(clock)) {
     clock.sleep_until(clock.now() + kPollInterval);
   }
+}
+
+// Logs the edges the segmenter's last step crossed: the end of speech before its final is decoded,
+// and the start of each new utterance in speech, including the next one after a forced cut.
+void AsrWorker::announce_speech(const std::optional<DecodeRequest>& request) {
+  const std::optional<OpenSpeech> open = segmenter_.speech();
+  if (announced_ && !open) {
+    const bool final = request && request->kind == DecodeKind::kFinal;
+    log_.record(SpeechEnded{
+        .utterance_id = *announced_,
+        .t_ms = sample_to_ms(final ? request->speech_end_sample : position_),
+    });
+  }
+  if (open && open->utterance_id != announced_) {
+    log_.record(SpeechStarted{
+        .utterance_id = open->utterance_id,
+        .t_ms = sample_to_ms(open->onset_sample),
+    });
+  }
+  announced_ = open ? std::optional(open->utterance_id) : std::nullopt;
 }
 
 void AsrWorker::handle(const DecodeRequest& request, const SessionClock& clock) {
@@ -119,7 +142,9 @@ void AsrWorker::decode(const DecodeRequest& request, const SessionClock& clock) 
   }
   u.final = FinalInfo{.asr_latency_ms = std::nullopt, .decode_ms = to_ms(clock.now() - started)};
   degraded_ = false;
-  finals_.push_back(u);
+  if (!intents_.empty()) {
+    finals_.push_back(u);
+  }
   std::vector<compare::IntentAlignment> alignments;
   for (const NarrationIntent& intent : intents_) {
     if (compare::in_comparison_window(intent, u)) {
@@ -139,6 +164,7 @@ void AsrWorker::skip_backlog(std::int64_t live_edge) {
       static_cast<std::uint64_t>(sample_to_ms(live_edge - position_)), std::memory_order_relaxed);
   position_ = live_edge;
   segmenter_.reset(live_edge);
+  announce_speech(std::nullopt);
   ring_.release(live_edge);
   degraded_ = true;
 }

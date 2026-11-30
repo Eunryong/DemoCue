@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <variant>
 #include <vector>
 
 #include "democue/asr.h"
@@ -238,6 +239,55 @@ TEST_F(AsrWorkerTest, EachFinalRealignsTheIntentsWhoseWindowHoldsIt) {
   EXPECT_EQ(static_cast<int>(second["matched"]), 2);
   EXPECT_EQ(static_cast<int>(second["actual_end_ms"]), 2'100);  // the second final's word
   EXPECT_EQ(second["diffs"].size(), 0U);
+}
+
+// The speech edges and finals queued so far, in queue order: kind, utterance_id and t_ms (t_end_ms
+// for a final).
+using Edge = std::tuple<std::string, std::int64_t, std::int64_t>;
+
+std::vector<Edge> speech_edges(SessionLog& log) {
+  std::vector<Edge> out;
+  for (const JournalEvent& event : log.write_events()) {
+    if (const auto* s = std::get_if<SpeechStarted>(&event)) {
+      out.emplace_back("started", s->utterance_id, s->t_ms);
+    } else if (const auto* e = std::get_if<SpeechEnded>(&event)) {
+      out.emplace_back("ended", e->utterance_id, e->t_ms);
+    } else if (const auto* u = std::get_if<Utterance>(&event); u != nullptr && u->final) {
+      out.emplace_back("final", u->utterance_id, u->t_end_ms);
+    }
+  }
+  return out;
+}
+
+TEST_F(AsrWorkerTest, SpeechEndIsLoggedBeforeItsFinalIsDecoded) {
+  AudioRing ring(AudioBackpressure::kDrop);
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), real_time());
+  write_one_sentence(ring);
+  worker.drain(clock_);
+  const std::vector<Edge> expected{
+      {"started", 0, 300},
+      {"ended", 0, 1300},
+      {"final", 0, 1300},
+  };
+  EXPECT_EQ(speech_edges(log_), expected);
+}
+
+TEST_F(AsrWorkerTest, AForcedCutStartsTheNextUtteranceWithoutEndingSpeech) {
+  constexpr std::int64_t kLead = 300;
+  constexpr std::int64_t kSpeech = 26'000;
+  constexpr std::int64_t kTail = 600;
+  AudioRing ring(AudioBackpressure::kBlock);
+  write_ms(ring, kLead, 0);
+  write_ms(ring, kSpeech, kSpeechLevel);
+  write_ms(ring, kTail, 0);
+  ring.close();
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), {});
+  worker.drain(clock_);
+  const std::vector<Edge> expected{
+      {"started", 0, 300},  {"started", 1, 25'300}, {"final", 0, 25'300},
+      {"ended", 1, 26'300}, {"final", 1, 26'300},
+  };
+  EXPECT_EQ(speech_edges(log_), expected);
 }
 
 }  // namespace

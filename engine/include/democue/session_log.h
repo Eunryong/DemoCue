@@ -23,10 +23,24 @@ namespace democue {
 // Log queue size (design.md 9.2).
 inline constexpr std::size_t kSessionLogCapacity = 4096;
 
+// T5: speech began, at the VAD onset or, under continued speech, with the next utterance after a
+// forced cut (design.md 5.8 speech_started).
+struct SpeechStarted {
+  std::int64_t utterance_id = 0;
+  std::int64_t t_ms = 0;
+};
+
+// T5: speech ended, before the final decode starts (design.md 5.8 speech_ended).
+struct SpeechEnded {
+  std::int64_t utterance_id = 0;
+  std::int64_t t_ms = 0;
+};
+
 // Everything the pipeline threads queue, as one ordered stream that the journal writer (T7) writes
-// to the event files.
+// to the event files and applies to the StateStore. Speech edges have no file: only the store
+// reads them.
 using JournalEvent = std::variant<SceneStart, SceneStable, OcrReady, OcrDropped, Utterance,
-                                  compare::IntentAlignment>;
+                                  compare::IntentAlignment, SpeechStarted, SpeechEnded>;
 
 // summary.json: whole-session totals and latency (design.md 8.3 `stop`, 9.5).
 struct SessionSummary {
@@ -81,6 +95,10 @@ class SessionLog {
 
   // Queues a comparison 1 result for alignments.jsonl, on the utterance queue (T5 writes both).
   void record(const compare::IntentAlignment& alignment);
+
+  // Queues a speech edge on the utterance queue, for the StateStore only.
+  void record(const SpeechStarted& started);
+  void record(const SpeechEnded& ended);
 
   // T7. Waits until an event was queued after the previous call returned, or the log was closed.
   // Returns false once closed: the next write_events is the last batch.

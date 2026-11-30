@@ -118,6 +118,13 @@ std::int64_t SpeechSegmenter::retain_from() const {
   return decode_begin(position_);
 }
 
+std::optional<OpenSpeech> SpeechSegmenter::speech() const {
+  if (const auto* speaking = std::get_if<Speaking>(&phase_)) {
+    return OpenSpeech{.utterance_id = utterance_id_, .onset_sample = speaking->onset_sample};
+  }
+  return std::nullopt;
+}
+
 DecodeRequest SpeechSegmenter::request(DecodeKind kind, const Speaking& s, std::int64_t end,
                                        std::int64_t speech_end) const {
   return {
