@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -176,24 +177,21 @@ TEST_F(DaemonTest, AStopWhileStartingCancelsTheSessionAndEndsTheDaemon) {
   EXPECT_TRUE(fs::exists(dir() / "sessions" / id / "summary.json"));
 }
 
-TEST_F(DaemonTest, AnIdleDaemonIsAbandonedAfterTheIdleExit) {
+// Nothing ends a session but stop or a signal: once its inputs have ended it still answers.
+TEST_F(DaemonTest, ASessionWhoseInputsEndedKeepsRunning) {
+  constexpr std::int64_t kAfterTheInputsMs = 7000;  // the inputs are 6 s of media
   make_daemon();
-  const auto now = steady_clock::now();
-  EXPECT_FALSE(daemon().abandoned(now));
-  EXPECT_TRUE(daemon().abandoned(now + kIdleExit));
-}
-
-TEST_F(DaemonTest, ASessionWhoseInputsEndedIsForgottenAfterTheRetentionWithoutRequests) {
-  make_daemon();
-  ASSERT_TRUE(start().at("ok").get<bool>());
-  const auto later = [] { return steady_clock::now() + kForgottenAfter; };
-  EXPECT_FALSE(daemon().abandoned(steady_clock::now()));
+  const json started = start();
+  ASSERT_TRUE(started.at("ok").get<bool>()) << started.dump();
   const auto deadline = steady_clock::now() + kNever;
-  while (!daemon().abandoned(later()) && steady_clock::now() < deadline) {
-    std::this_thread::yield();  // until the inputs, 6 s of media at speed 8, have ended
+  json observed = serve("observe");
+  while (observed.at("meta").at("now_ms").get<std::int64_t>() < kAfterTheInputsMs &&
+         steady_clock::now() < deadline) {
+    std::this_thread::yield();  // speed 8: under a second
+    observed = serve("observe");
   }
-  EXPECT_TRUE(daemon().abandoned(later()));
-  EXPECT_FALSE(daemon().abandoned(steady_clock::now()));
+  EXPECT_TRUE(observed.at("ok").get<bool>()) << observed.dump();
+  EXPECT_FALSE(daemon().finished());
 }
 
 // Throws on its first recognition, once the test lets it.
