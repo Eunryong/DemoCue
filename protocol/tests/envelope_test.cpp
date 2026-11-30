@@ -52,10 +52,10 @@ TEST(EnvelopeTest, EveryErrorCodeIsASchemaValidEnvelopeWithItsExitCode) {
 }
 
 TEST(EnvelopeTest, SuccessExitsZeroAndCarriesItsData) {
-  const json envelope = proto::envelope(observe_meta(), json{{"scene_id", 4}});
+  const json envelope = proto::envelope(observe_meta(), democue::test::minimal_observe_data());
   EXPECT_TRUE(valid_envelope(printed(envelope)));
   EXPECT_EQ(proto::exit_code(envelope), 0);
-  EXPECT_EQ(envelope.at("data").at("scene_id"), 4);
+  EXPECT_EQ(envelope.at("data"), democue::test::minimal_observe_data());
   EXPECT_EQ(envelope.at("meta").at("engine_version"), DEMOCUE_EXPECTED_VERSION);
 }
 
@@ -75,7 +75,7 @@ TEST(EnvelopeTest, FinishSetsElapsedSinceProcessStart) {
 }
 
 TEST(EnvelopeTest, FinishAddsElapsedWhenALineLacksIt) {
-  json envelope = proto::envelope(observe_meta(), json::object());
+  json envelope = proto::envelope(observe_meta(), democue::test::minimal_observe_data());
   envelope.at("meta").erase("elapsed_ms");
   EXPECT_TRUE(valid_envelope(printed(envelope)));
 }

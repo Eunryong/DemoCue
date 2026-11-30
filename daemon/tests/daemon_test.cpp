@@ -193,9 +193,13 @@ TEST_F(DaemonTest, AWorkerErrorIsAnEngineErrorForQueriesAndStopStillEnds) {
   });
   ASSERT_TRUE(start().at("ok").get<bool>());
   gate.release();
+  // observe answers until the store closes with the worker's error.
+  const auto failed = [](const json& r) {
+    return !r.at("ok").get<bool>() && r.at("error").at("message") == "ocr failed";
+  };
   json reply = serve("observe");
   const auto deadline = steady_clock::now() + kNever;
-  while (reply.at("error").at("message") != "ocr failed" && steady_clock::now() < deadline) {
+  while (!failed(reply) && steady_clock::now() < deadline) {
     std::this_thread::yield();
     reply = serve("observe");
   }

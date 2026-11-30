@@ -114,6 +114,18 @@ TEST_F(EndToEndTest, StartSpawnsTheDaemonAndStopEndsIt) {
   wait_exit(pid.value_or(0));
 }
 
+TEST_F(EndToEndTest, ObserveAnswersFromTheRunningSession) {
+  const Printed started = start();
+  ASSERT_EQ(started.exit_code, 0) << started.envelope.dump();
+  const Printed now = democue({"observe", "--include-subtitles"});
+  EXPECT_EQ(now.exit_code, 0) << now.envelope.dump();
+  EXPECT_EQ(now.envelope.at("meta").at("session_id"), started.envelope.at("data").at("session_id"));
+  EXPECT_GE(now.envelope.at("data").at("scene").at("scene_id").get<int>(), 0);
+  const Printed later = democue({"observe", "--at", "s:3600000"});
+  EXPECT_EQ(later.exit_code, 1);
+  EXPECT_EQ(code(later), "RANGE_IN_FUTURE");
+}
+
 TEST_F(EndToEndTest, ASecondStartIsSessionAlreadyRunning) {
   const Printed first = start();
   ASSERT_EQ(first.exit_code, 0) << first.envelope.dump();

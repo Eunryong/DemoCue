@@ -34,6 +34,27 @@ inline testing::AssertionResult matches_schema(const nlohmann::json& schema,
   return testing::AssertionSuccess();
 }
 
+// The smallest data schemas/observe.json accepts, for tests of the envelope around a reply.
+inline nlohmann::ordered_json minimal_observe_data() {
+  return {
+      {
+          "scene",
+          {
+              {"scene_id", 0},
+              {"started", {{"t_ms", 0}, {"wall", nullptr}}},
+              {"stable", false},
+              {"motion_level", 0},
+              {"ocr_status", "none"},
+              {"ocr_age_ms", nullptr},
+          },
+      },
+      {"text_blocks", nlohmann::ordered_json::array()},
+      {"full_text", ""},
+      {"change_regions", nlohmann::ordered_json::array()},
+      {"consistency", nlohmann::ordered_json::array()},
+  };
+}
+
 // What a CLI command printed: exactly one envelope line (envelope.json), whose data on success
 // also matches schemas/<command>.json when that file exists (design.md 8.1, CONTRIBUTING.md 4).
 inline testing::AssertionResult valid_envelope(std::string_view printed) {

@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <mutex>
@@ -18,6 +19,7 @@
 #include "democue/protocol/request.h"
 #include "democue/protocol/runtime.h"
 #include "democue/state_store.h"
+#include "observe.h"
 #include "session.h"
 
 namespace democue::daemon {
@@ -180,10 +182,18 @@ Daemon::Reply Daemon::query(const proto::Request& request) {
     }
     session = std::get<Session*>(found);
   }
-  const proto::Meta meta = meta_of(request.command, session);
-  if (auto error =
-          session->engine->store().read([](const StoreState& s) { return s.engine_error; })) {
+  const std::int64_t now_ms = session->now_ms();
+  const proto::Meta meta{
+      .command = proto::kCommands.at(static_cast<std::size_t>(request.command)).name,
+      .session_id = session->id,
+      .now_ms = now_ms,
+  };
+  const StateStore& store = session->engine->store();
+  if (auto error = store.read([](const StoreState& s) { return s.engine_error; })) {
     return {meta, proto::Error{.code = ErrorCode::kEngineError, .message = *std::move(error)}};
+  }
+  if (const auto* args = std::get_if<proto::ObserveArgs>(&request.args)) {
+    return {meta, observe(*args, store, now_ms, session->wall)};
   }
   return {meta, proto::Error{
                     .code = ErrorCode::kEngineError,

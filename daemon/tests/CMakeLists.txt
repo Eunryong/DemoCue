@@ -31,7 +31,7 @@ add_custom_command(OUTPUT ${DEMOCUE_FAKE_BIN}/democue
   DEPENDS democue)
 add_custom_target(fake_democue ALL DEPENDS ${DEMOCUE_FAKE_BIN}/democue)
 
-add_executable(democued_server_tests daemon_test.cpp server_test.cpp session_test.cpp)
+add_executable(democued_server_tests daemon_test.cpp observe_test.cpp server_test.cpp session_test.cpp)
 target_link_libraries(democued_server_tests PRIVATE
   democued_fakes democue_test_schema GTest::gtest_main)
 target_compile_definitions(democued_server_tests PRIVATE

@@ -24,9 +24,10 @@ target_link_libraries(democued_dev_bench PUBLIC democued_asr_eval democued_ocr_e
 target_compile_options(democued_dev_bench PRIVATE ${DEMOCUE_WARNINGS})
 
 # The agent commands' server: sessions, handlers and the socket loop (docs/decisions/D-23-democued.md).
-add_library(democued_server STATIC daemon.cpp models.cpp server.cpp session.cpp)
+add_library(democued_server STATIC daemon.cpp models.cpp observe.cpp server.cpp session.cpp)
 target_include_directories(democued_server PUBLIC .)
-target_link_libraries(democued_server PUBLIC democue_engine democue_protocol PRIVATE opencv_videoio)
+target_link_libraries(democued_server
+  PUBLIC democue_engine democue_protocol PRIVATE democue_report opencv_videoio)
 target_compile_options(democued_server PRIVATE ${DEMOCUE_WARNINGS})
 
 # The daemon and dev commands; the only executable that links the engine (docs/decisions/D-23-democued.md).

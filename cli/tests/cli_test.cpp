@@ -26,6 +26,7 @@
 #include "democue/protocol/errors.h"
 #include "democue/protocol/framing.h"
 #include "democue/protocol/runtime.h"
+#include "democue_test/schema.h"
 #include "democue_test/temp_path.h"
 
 namespace {
@@ -164,8 +165,7 @@ std::string canned(const proto::Reply& reply) {
 }
 
 TEST_F(CliTest, TheDaemonsReplyIsPrintedWithElapsedAndItsExitCode) {
-  Listener daemon(runtime().socket, Answer::kReply,
-                  canned(nlohmann::ordered_json{{"scene", nullptr}}));
+  Listener daemon(runtime().socket, Answer::kReply, canned(democue::test::minimal_observe_data()));
   const Printed r = democue({"observe", "--at", "s:1000", "--include-subtitles"});
   EXPECT_EQ(r.exit_code, 0);
   EXPECT_EQ(r.envelope.at("meta").at("session_id"), "s-1");
@@ -188,7 +188,7 @@ TEST_F(CliTest, ADaemonErrorExitsOne) {
 
 // The daemon runs elsewhere and has no stdin: paths go absolute, --text-file goes as --text.
 TEST_F(CliTest, PathsGoAbsoluteAndTextFileGoesAsText) {
-  Listener start(runtime().socket, Answer::kReply, canned(nlohmann::ordered_json::object()));
+  Listener start(runtime().socket, Answer::kReply, canned(democue::test::minimal_observe_data()));
   EXPECT_EQ(democue({"start", "--video-kind", "file", "--video", "demo.mp4", "--audio-kind",
                      "from_video", "--session", "s-2"})
                 .exit_code,
@@ -198,7 +198,7 @@ TEST_F(CliTest, PathsGoAbsoluteAndTextFileGoesAsText) {
   EXPECT_EQ(sent.at("args").at("out"), (fs::current_path() / "sessions").string());
   EXPECT_EQ(sent.at("session"), "s-2");
 
-  Listener check(runtime().socket, Answer::kReply, canned(nlohmann::ordered_json::object()));
+  Listener check(runtime().socket, Answer::kReply, canned(democue::test::minimal_observe_data()));
   EXPECT_EQ(democue({"check", "--text-file", "-", "--start", "s:0"}, "도착 후에는\n").exit_code, 0);
   EXPECT_EQ(check.request().at("args"), (json{{"start", "s:0"}, {"text", "도착 후에는"}}));
 }
