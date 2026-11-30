@@ -1,5 +1,7 @@
-add_executable(democue main.cpp)
-target_link_libraries(democue PRIVATE democue_protocol)
+add_executable(democue main.cpp report.cpp)
+# report is built in this process from the log directory (design.md 8.8); democue_report is pure
+# compare plus file I/O and JSON, so the check below still holds.
+target_link_libraries(democue PRIVATE democue_report democue_protocol)
 target_compile_options(democue PRIVATE ${DEMOCUE_WARNINGS})
 
 # The CLI loads no model and no OpenCV, so it must never link them (design.md R-14). Walks the

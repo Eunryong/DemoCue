@@ -33,6 +33,7 @@
 #include "democue/protocol/framing.h"
 #include "democue/protocol/request.h"
 #include "democue/protocol/runtime.h"
+#include "report.h"
 
 namespace {
 
@@ -321,8 +322,12 @@ json run(std::span<const std::string_view> argv) {
   if (auto error = resolve(request)) {
     return proto::envelope(meta, *error);
   }
-  if (auto parsed = proto::parse_request(request); std::holds_alternative<proto::Error>(parsed)) {
-    return proto::envelope(meta, std::get<proto::Error>(parsed));
+  auto parsed = proto::parse_request(request);
+  if (auto* error = std::get_if<proto::Error>(&parsed)) {
+    return proto::envelope(meta, *error);
+  }
+  if (request.command == proto::Command::kReport) {
+    return democue::cli::report_locally(std::get<proto::Request>(parsed), meta);
   }
   return ask_daemon(request, meta);
 }

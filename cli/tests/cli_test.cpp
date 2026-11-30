@@ -1,4 +1,4 @@
-#include "democue_test/cli.h"
+#include "cli_run.h"
 
 #include <gtest/gtest.h>
 #include <sys/socket.h>
@@ -37,29 +37,8 @@ using nlohmann::json;
 
 using democue::test::Printed;
 
-class CliTest : public testing::Test {
- protected:
-  void SetUp() override {
-    fs::create_directories(base_);
-    // NOLINTNEXTLINE(concurrency-mt-unsafe,misc-include-cleaner): set before any thread starts
-    ::setenv("XDG_RUNTIME_DIR", base_.c_str(), 1);
-    runtime_ = std::get<proto::RuntimeDir>(proto::runtime_dir());
-  }
-  void TearDown() override { fs::remove_all(base_); }
-
-  [[nodiscard]] Printed democue(const std::vector<std::string>& args,
-                                const std::string& input = "") const {
-    return democue::test::run_democue(DEMOCUE, args, base_, input);
-  }
-  [[nodiscard]] const proto::RuntimeDir& runtime() const { return runtime_; }
-  [[nodiscard]] const fs::path& base() const { return base_; }
-
- private:
-  fs::path base_ = democue::test::short_temp_path();
-  proto::RuntimeDir runtime_;
-};
-
-std::string error_code(const Printed& r) { return r.envelope.at("error").at("code"); }
+using democue::test::CliTest;
+using democue::test::error_code;
 
 void expect_argument_error(const Printed& r, const std::string& command) {
   EXPECT_EQ(r.exit_code, 2) << command;
