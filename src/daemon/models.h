@@ -8,8 +8,9 @@
 
 namespace democue::daemon {
 
-// The stage 4 and 5 models `start` loads (design.md 8.2 takes no model paths). scripts/models.txt
-// fetches them; a test fails when a name here is missing there.
+// The stage 4 and 5 models `start` and `analyze` load from one directory (`--model-dir`, else
+// default_model_dir). scripts/models.txt fetches them; a test fails when a name here is missing
+// there.
 inline constexpr std::string_view kOcrDetFile = "ch_PP-OCRv4_det_mobile.onnx";
 inline constexpr std::string_view kOcrRecFile = "korean_PP-OCRv5_rec_mobile.onnx";
 inline constexpr std::string_view kOcrDictFile = "ppocrv5_korean_dict.txt";
@@ -24,6 +25,12 @@ struct ModelFiles {
 };
 
 ModelFiles model_files(const std::filesystem::path& dir);
+
+// The model directory when a request names none: `env` ($DEMOCUE_MODEL_DIR) if set and not empty,
+// else <exe_dir>/../share/democue/models if it exists (an installed democued), else `build_dir`
+// (the source tree's models/ that the build recorded).
+std::filesystem::path default_model_dir(const char* env, const std::filesystem::path& exe_dir,
+                                        const std::filesystem::path& build_dir);
 
 // The model boundary (CONTRIBUTING.md 5): ONNX Runtime and whisper in democued, fakes in the test
 // daemon. Throws when a model cannot be loaded.

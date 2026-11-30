@@ -182,7 +182,7 @@ std::pair<proto::Meta, proto::Reply> analyze(const proto::AnalyzeArgs& args, con
     return {meta, std::move(*error)};
   }
   const fs::path& log_dir = std::get<fs::path>(made);
-  if (auto failed = run_analysis(args, log_dir, models)) {
+  if (auto failed = run_analysis(args, log_dir, with_model_dir(models, args.model_dir))) {
     return {meta, *std::move(failed)};
   }
   const proto::SessionRecord record{

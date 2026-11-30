@@ -58,6 +58,7 @@ class AnalyzeTest : public testing::Test {
         .tts_offset_ms = kTtsOffsetMs,
         .script_file = dir_ / "script.txt",
         .out = dir_ / "sessions",
+        .model_dir = std::nullopt,
         .query = {.types = {}, .min_severity = 0, .include_ok = true, .limit = kLimit},
     };
   }

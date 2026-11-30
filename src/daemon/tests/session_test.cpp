@@ -73,6 +73,7 @@ class SessionTest : public testing::Test {
         .audio_offset_ms = 0,
         .script_file = dir_ / "script.txt",
         .out = dir_ / "sessions",
+        .model_dir = std::nullopt,
     };
   }
 
@@ -187,6 +188,18 @@ TEST_F(SessionTest, AModelThatFailsToLoadIsModelLoadFailedWithTheModelDir) {
   EXPECT_EQ(std::get<proto::Error>(result).details.at("path"), (dir() / "models").string());
 }
 
+// --model-dir replaces the daemon's default directory for this start only.
+TEST_F(SessionTest, StartLoadsTheModelsOfItsModelDirectory) {
+  const fs::path given = dir() / "other-models";
+  fs::create_directories(given);
+  std::ofstream(given / fakes::kFailLoadMarker) << "";
+  proto::StartArgs with_dir = args();
+  with_dir.model_dir = given;
+  const auto result = start(with_dir);
+  ASSERT_EQ(error_code(result), proto::ErrorCode::kModelLoadFailed);
+  EXPECT_EQ(std::get<proto::Error>(result).details.at("path"), given.string());
+}
+
 // Holds each recognition until the test opens it, then reads nothing or throws.
 class GatedOcr final : public OcrEngine {
  public:
@@ -276,6 +289,21 @@ TEST(ModelFilesTest, EveryModelStartLoadsIsFetchedByScriptsModelsTxt) {
   for (const auto name : {kOcrDetFile, kOcrRecFile, kOcrDictFile, kAsrFile}) {
     EXPECT_NE(std::ranges::find(fetched, name), fetched.end()) << name;
   }
+}
+
+// $DEMOCUE_MODEL_DIR first, then an installed democued's share/democue/models, then the source
+// tree's models/ the build recorded.
+TEST(ModelFilesTest, TheDefaultDirectoryIsTheEnvironmentThenTheInstallThenTheBuild) {
+  const fs::path prefix = democue::test::unique_temp_path("prefix");
+  const fs::path bin = prefix / "bin";
+  fs::create_directories(bin);
+  EXPECT_EQ(default_model_dir(nullptr, bin, "/src/models"), fs::path("/src/models"));
+  EXPECT_EQ(default_model_dir("", bin, "/src/models"), fs::path("/src/models"));
+  fs::create_directories(prefix / "share" / "democue" / "models");
+  EXPECT_EQ(default_model_dir(nullptr, bin, "/src/models"),
+            prefix / "share" / "democue" / "models");
+  EXPECT_EQ(default_model_dir("/env/models", bin, "/src/models"), fs::path("/env/models"));
+  fs::remove_all(prefix);
 }
 
 }  // namespace

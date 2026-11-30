@@ -163,6 +163,10 @@ std::variant<fs::path, proto::Error> create_log_dir(const fs::path& out, proto::
                {{"path", out}});
 }
 
+Models with_model_dir(const Models& models, const std::optional<fs::path>& dir) {
+  return dir ? Models{.files = model_files(*dir), .load = models.load} : models;
+}
+
 std::variant<std::unique_ptr<Engine>, proto::Error> open_engine(const EngineConfig& config,
                                                                 const Models& models) {
   Engines engines;
@@ -183,9 +187,10 @@ std::variant<std::unique_ptr<Engine>, proto::Error> open_engine(const EngineConf
 }
 
 std::variant<Started, proto::Error> start_session(const proto::StartArgs& args,
-                                                  const fs::path& log_dir, const Models& models,
+                                                  const fs::path& log_dir, const Models& defaults,
                                                   const proto::RuntimeDir& runtime,
                                                   steady_clock::time_point deadline) {
+  const Models models = with_model_dir(defaults, args.model_dir);
   std::error_code ec;
   if (args.script_file && !fs::copy_file(*args.script_file, log_dir / "script.txt", ec)) {
     return error(ErrorCode::kInvalidArgument, "--script-file: cannot copy: " + ec.message(),

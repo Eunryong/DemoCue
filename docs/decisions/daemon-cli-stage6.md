@@ -70,7 +70,7 @@
 
 **`analyze`.** CLI가 `socketpair`를 만들고 `democued serve --conn-fd 3`을 띄워 요청 하나를 보내고, 기한 없이 응답을 기다린다(D-29 A). 잠금을 쓰지 않으므로 실시간 세션과 겹쳐도 서로 막지 않는다. 일회용 데몬은 `analyze`만 받는다. 상주 데몬에 `analyze`를 보내면 `INVALID_ARGUMENT`다. 결과는 `--out`의 세션 목록에 `a-` id로 남아 `democue report --session a-... --out <같은 곳>`으로 다시 볼 수 있다.
 
-**`democued`와 모델 찾기.** `democued`는 실행 중인 `democue`와 같은 디렉터리에 있어야 한다. 모든 실행 파일을 `build/<preset>/bin`에 모았다. 모델 디렉터리는 빌드할 때 `DEMOCUE_MODEL_DIR=<소스>/models`로 넣는다(잠정). 파일 이름 네 개(det PP-OCRv4, korean rec v5와 사전, whisper large-v3-turbo-q5_0)는 테스트가 `scripts/models.txt`와 맞는지 확인한다.
+**`democued`와 모델 찾기.** `democued`는 실행 중인 `democue`와 같은 디렉터리에 있어야 한다. 모든 실행 파일을 `build/<preset>/bin`에 모았다. 모델 디렉터리는 `start`·`analyze`의 `--model-dir`, 없으면 `$DEMOCUE_MODEL_DIR`(CLI가 띄운 데몬에 환경이 그대로 간다), 설치된 `democued` 옆 `../share/democue/models`, 빌드 때 기록한 `<소스>/models` 순서로 정한다. 파일 이름 네 개(det PP-OCRv4, korean rec v5와 사전, whisper large-v3-turbo-q5_0)는 테스트가 `scripts/models.txt`와 맞는지 확인한다.
 
 ## 명령별 동작 (design.md 8장이 열어 둔 것)
 
@@ -169,7 +169,7 @@ design.md 본문은 이 PR에서 고치지 않았다. 고쳐야 할 곳을 적�
 1. `live`/`loopback`을 `INVALID_ARGUMENT`(종료 코드 2)로 둘지 `SOURCE_UNAVAILABLE`(종료 코드 1, 재시도 가능으로 적혀 있음)로 둘지. 지금은 `INVALID_ARGUMENT`.
 2. ~~데몬 자동 종료 시간~~ 결정됨(2026-11-30): 자동 종료는 없다. 데몬이 꺼지는 것은 요청 유무와 관계없고, `stop`, SIGTERM·SIGINT, 실패한 `start`뿐이다. 떠 있는 데몬의 비용은 모델 메모리뿐이고(입력이 끝나면 처리 스레드는 큐에서 잠든다), 실시간 캡처 세션을 시간으로 끊으면 사용자가 켜 둔 녹화를 데몬이 임의로 끄게 된다.
 3. ~~세션 기록 위치~~ 결정됨(2026-11-30): 세션 목록을 로그 루트(`--out`)의 `sessions.jsonl`에 둔다. `report`는 `--out`(기본 `./sessions`)으로 그 목록을 읽는다. 런타임 디렉터리의 기록은 데몬 상태 판단에만 쓴다.
-4. 모델 디렉터리를 빌드 때 소스 경로로 넣었다. 설치 형태가 생기면 바꿔야 한다.
+4. ~~모델 디렉터리~~ 결정됨(2026-11-30): 실행할 때 `--model-dir` → `$DEMOCUE_MODEL_DIR` → 설치 경로 `../share/democue/models` → 빌드 때의 소스 `models/` 순서로 찾는다.
 5. `T_delay`(D-8) 값과 `tts(timing)` 원인. 그리고 **design.md 8.5의 TTS 오독 예시("급가속"이 "급감속"으로 들림)는 지금 `T_word` 0.8에서 치환으로 잡히지 않는다.** `급가속이`/`급감속이`의 자모 유사도가 약 0.91이다. 4단계에서 ASR 오인식 `급가속이`/`극가속이`를 일치로 보려고 정한 값과 같은 한 자모 차이라 자모 거리로는 둘을 가를 수 없다. 테스트는 잡히는 예(`급제동`)로 썼다.
 6. `--hint screen`의 의미.
 7. `--region-change`를 새 장면으로 대신하는 것.

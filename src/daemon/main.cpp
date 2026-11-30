@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -21,6 +22,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
 #include "democue/ocr.h"
+#include "democue/protocol/runtime.h"
 #include "democue/speech.h"
 #include "dev_analyze.h"
 #include "dev_bench.h"
@@ -32,6 +34,14 @@
 #include "server.h"
 
 namespace {
+
+// democue spawns democued with its own environment, so $DEMOCUE_MODEL_DIR reaches it.
+std::filesystem::path default_model_dir() {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, before any thread starts
+  return democue::daemon::default_model_dir(
+      std::getenv("DEMOCUE_MODEL_DIR"),
+      democue::proto::sibling_executable("democued").parent_path(), DEMOCUE_BUILD_MODEL_DIR);
+}
 
 // Shell convention: 1 for runtime errors, 2 for usage errors (design.md 8.1 exit codes).
 constexpr int kExitRuntimeError = 1;
@@ -221,6 +231,7 @@ bool run_analyze(const Flags& flags) {
           .tts_offset_ms = *offset,
           .script_file = script,
           .out = flags.at("--out"),
+          .model_dir = std::nullopt,  // dev analyze takes each model file instead
           .query =
               {
                   .types = {},
@@ -391,7 +402,7 @@ int main(int argc, char** argv) {
     const auto command = std::span(args).subspan(std::min<std::size_t>(args.size(), 1));
     if (!command.empty() && command.front() == "serve") {
       return democue::daemon::run_serve(command.subspan(1),
-                                        democue::daemon::model_files(DEMOCUE_MODEL_DIR),
+                                        democue::daemon::model_files(default_model_dir()),
                                         democue::daemon::load_models);
     }
     if (command.size() < 2 || command.front() != "dev") {

@@ -872,6 +872,7 @@ JSON이 기준이고 종료 코드는 보조다. 둘이 어긋나면 버그다.
 | `--script-file` | 경로 | 없음 | 선택. 전체 대본(줄 단위)을 미리 주면 정렬과 어휘 편향에 사용(D-6) |
 | `--out` | 경로 | `./sessions` | 세션 로그 디렉터리 |
 | `--profile` | 이름 | `default` | 임계값·사전·규칙 파일 묶음 |
+| `--model-dir` | 경로 | 데몬 기본값 | 모델 파일 네 개가 있는 디렉터리. 없으면 `$DEMOCUE_MODEL_DIR`, 설치된 `democued` 옆 `../share/democue/models`, 빌드 때의 소스 `models/` 순서로 찾는다 |
 
 **응답 `data`**
 
@@ -1294,6 +1295,7 @@ JSON이 기준이고 종료 코드는 보조다. 둘이 어긋나면 버그다.
 | `--script-file` | 경로 | 없음 | 의도 내레이션 대본. 없으면 비교 ①을 건너뛰고 비교 ②와 화면 내부 정합성만 검사 (형식은 D-27) |
 | `--out` | 경로 | `./sessions` | 세션 로그 디렉터리 |
 | `--profile` | 이름 | `default` | 임계값·사전·규칙 파일 묶음 |
+| `--model-dir` | 경로 | 데몬 기본값 | 모델 파일 네 개가 있는 디렉터리. 없으면 `$DEMOCUE_MODEL_DIR`, 설치된 `democued` 옆 `../share/democue/models`, 빌드 때의 소스 `models/` 순서로 찾는다 |
 | `--types`, `--min-severity`, `--include-ok`, `--limit` | | | `democue report`와 같음 |
 
 - **완성 영상과 별도 TTS의 차이**: 별도 TTS 오디오가 있으면 앱 효과음·배경음이 섞이지 않은 음성으로 인식하므로 ASR 정확도가 높고, 비교 ①(의도 vs 실제 발화)의 신뢰도가 올라간다. 완성 영상만 있으면 섞인 소리를 그대로 인식한다(R-16).
