@@ -70,9 +70,11 @@ inline testing::AssertionResult valid_envelope(std::string_view printed) {
   }
   const auto& command = envelope.at("meta").at("command");
   const std::string data_schema = command.is_string() ? command.get<std::string>() + ".json" : "";
-  if (!envelope.at("ok").get<bool>() || data_schema.empty() ||
-      !std::filesystem::exists(std::filesystem::path(DEMOCUE_SCHEMAS) / data_schema)) {
+  if (!envelope.at("ok").get<bool>()) {
     return testing::AssertionSuccess();
+  }
+  if (!std::filesystem::exists(std::filesystem::path(DEMOCUE_SCHEMAS) / data_schema)) {
+    return testing::AssertionFailure() << "no data schema for " << command;
   }
   return matches_schema(load_schema(data_schema), envelope.at("data"));
 }

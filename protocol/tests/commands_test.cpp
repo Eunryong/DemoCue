@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <filesystem>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -144,6 +145,16 @@ TEST(CommandsTest, SchemaCommandNamesEqualTheTable) {
   }
   names.erase(names.end() - 1);  // null: argv named no command
   EXPECT_EQ(names.get<std::vector<std::string>>(), table);
+}
+
+// valid_envelope checks an ok reply's data against schemas/<command>.json, so every command needs
+// one (CONTRIBUTING.md 4: a response field and its schema change together).
+TEST(CommandsTest, EveryCommandHasADataSchema) {
+  for (const proto::CommandSpec& spec : proto::kCommands) {
+    const std::filesystem::path file =
+        std::filesystem::path(DEMOCUE_SCHEMAS) / (std::string(spec.name) + ".json");
+    EXPECT_TRUE(std::filesystem::exists(file)) << file;
+  }
 }
 
 }  // namespace
