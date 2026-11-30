@@ -10,3 +10,18 @@ target_compile_definitions(democued_tests PRIVATE DEMOCUED="$<TARGET_FILE:democu
 target_compile_options(democued_tests PRIVATE ${DEMOCUE_WARNINGS})
 
 gtest_discover_tests(democued_tests)
+
+# The model boundary's fakes and generated inputs, shared by the server tests and the fake daemon.
+add_library(democued_fakes STATIC fake_engines.cpp)
+target_include_directories(democued_fakes PUBLIC . PRIVATE ${PROJECT_SOURCE_DIR}/engine/tests)
+target_link_libraries(democued_fakes PUBLIC democued_server PRIVATE opencv_videoio)
+target_compile_options(democued_fakes PRIVATE ${DEMOCUE_WARNINGS})
+
+add_executable(democued_server_tests session_test.cpp)
+target_link_libraries(democued_server_tests PRIVATE
+  democued_fakes democue_test_schema GTest::gtest_main)
+target_compile_definitions(democued_server_tests PRIVATE
+  DEMOCUE_MODELS_TXT="${PROJECT_SOURCE_DIR}/scripts/models.txt")
+target_compile_options(democued_server_tests PRIVATE ${DEMOCUE_WARNINGS})
+
+gtest_discover_tests(democued_server_tests)
