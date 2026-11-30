@@ -196,8 +196,20 @@ Heard heard(const StoreState& state) {
   };
 }
 
-bool speech_ended(const SpeechState& speech, bool require_final) {
-  return !speech.speaking && (!require_final || speech.last_final_id >= speech.last_started_id);
+// The utterance in progress at the call: still voiced, or voiced and not yet final. Later speech
+// is not waited for, or continuous narration would never end the wait (8.7 "현재 발화").
+std::optional<std::int64_t> open_utterance(const SpeechState& speech) {
+  if (speech.speaking || speech.last_final_id < speech.last_started_id) {
+    return speech.last_started_id;
+  }
+  return std::nullopt;
+}
+
+bool utterance_ended(const SpeechState& speech, std::int64_t id, bool require_final) {
+  if (require_final) {
+    return speech.last_final_id >= id;
+  }
+  return !speech.speaking || speech.last_started_id > id;
 }
 
 json utterance_json(const std::optional<Utterance>& u, const proto::WallClock& wall) {
@@ -250,12 +262,13 @@ proto::Reply wait_change(const proto::WaitChangeArgs& args, const Live& live) {
 
 proto::Reply wait_speech_end(const proto::WaitSpeechEndArgs& args, const Live& live) {
   const auto called = steady_clock::now();
-  const bool was_speaking = !speech_ended(
-      live.store.read([](const StoreState& s) { return s.speech; }), args.require_final);
+  const SpeechState at_call = live.store.read([](const StoreState& s) { return s.speech; });
+  const std::optional<std::int64_t> open = open_utterance(at_call);
+  const bool was_speaking = open && !utterance_ended(at_call, *open, args.require_final);
   const auto ended = await(
       live, heard,
       [&](const Heard& h, std::int64_t /*now_ms*/) -> std::variant<Heard, Recheck> {
-        if (speech_ended(h.speech, args.require_final)) {
+        if (!open || utterance_ended(h.speech, *open, args.require_final)) {
           return h;
         }
         return Recheck{};

@@ -329,6 +329,22 @@ TEST_F(WaitTest, SpeechEndsWithTheFinalOfTheLastUtterance) {
   EXPECT_EQ(data.at("utterance").at("utterance_id"), 1);
 }
 
+// Continuous narration: the next sentence starts before the previous one's final is decoded. The
+// wait is for the utterance open at the call (8.7), not for a moment of total silence.
+TEST_F(WaitTest, SpeechEndsWithTheOpenUtterancesFinalEvenWhenTheNextHasStarted) {
+  apply({SpeechStarted{.utterance_id = 0, .t_ms = 500}});
+  auto waiting = parked([this] { return speech_end(true, kNever); });
+  apply({
+      SpeechEnded{.utterance_id = 0, .t_ms = 1500},
+      SpeechStarted{.utterance_id = 1, .t_ms = 1900},
+  });
+  apply({final(0, 500, "도착했어요")});
+  const json data = waiting.get();
+  EXPECT_TRUE(data.at("ended").get<bool>());
+  EXPECT_TRUE(data.at("was_speaking").get<bool>());
+  EXPECT_EQ(data.at("utterance").at("utterance_id"), 0);
+}
+
 TEST_F(WaitTest, WithoutRequireFinalTheVadEndIsEnoughAndThePartialIsTheUtterance) {
   apply({SpeechStarted{.utterance_id = 0, .t_ms = 500}});
   EXPECT_FALSE(speech_end(false).at("ended").get<bool>());
