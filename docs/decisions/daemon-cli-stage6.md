@@ -56,9 +56,16 @@
 | `start` 뒤 아무 요청 없음 | 띄운 뒤 30 s 동안 `start`가 오지 않음 | 데몬이 소켓을 지우고 끝난다(잠정) |
 | 잊힌 세션 | 입력 파일이 끝났고 600 s 동안 요청 없음 | 기본 drain으로 `stop`하고 끝난다(잠정) |
 | SIGTERM, SIGINT | | `stop`과 같다 |
-| 처리 스레드 예외 | `StateStore`가 에러와 함께 닫힘 | 조회는 `ENGINE_ERROR`. `stop`은 세션을 끝낸다 |
+| 처리 스레드 예외 | `StateStore`가 에러와 함께 닫힘 | 조회는 `ENGINE_ERROR`. `stop`은 세션을 끝낸다. `speed=max`에서 T2나 T5가 끝나면 프레임 큐를 닫고 오디오 링의 읽기를 멈춰, T1과 T4가 자리를 기다리지 않고 버린다 |
+| 요청 처리 중 예외 | 연결 스레드가 잡음 | `ENGINE_ERROR` 응답, `democued.log`에 `request_failed`. `start`에서 났으면 실패한 `start`처럼 데몬이 끝난다 |
 
 **`stop`.** 입력을 멈추고 큐를 닫아 T2, T3, T5가 남은 일을 마치게 한 뒤 `summary.json`을 쓴다. drain 기한을 넘기면 `report_ready=false`로 먼저 답하고, 스레드를 기다린 뒤 요약을 쓰고 끝난다. 응답을 쓰기 전에 소켓을 지우므로 바로 다음 `start`가 끝나 가는 데몬에 붙지 않는다.
+
+`stop`이 시작되면 accept 루프는 drain이 끝나기 전에 끝나고 데몬 종료 단계(`finish`)에서 엔진을 한 번 더 멈춘다. SIGTERM이 `stop` 중에 와도 같다. `Engine::stop`은 호출을 하나씩 돌리므로 뒤에 온 쪽은 앞의 호출이 끝나기를 기다렸다가 같은 요약을 받거나 같은 에러를 다시 던진다. 요약은 한 번만 쓴다.
+
+`Starting` 중의 `stop`(에이전트 셸 타임아웃이 느린 `start`를 죽인 뒤, R-9)은 시작을 취소하고 바로 `SESSION_NOT_STARTED`로 답한다(잠정). `details.session_id`에 취소한 세션이 있다. 시작을 기다리지 않는 이유는 `start`가 최대 120 s 걸릴 수 있는데 `stop`의 CLI는 drain + 10 s만 기다리기 때문이다. 시작이 끝나면 그 `start`는 `ENGINE_UNREACHABLE`로 답하고, 데몬은 만들어진 세션을 멈춰 `summary.json`을 쓴 뒤 끝난다.
+
+`stop`이 로그를 닫은 뒤 도착한 `check`는 의도를 기록할 수 없으므로 `SESSION_NOT_STARTED`("the session is stopping")로 답하고 아무것도 남기지 않는다. 의도 큐(4,096)가 가득 찼을 때도 같다.
 
 **`analyze`.** CLI가 `socketpair`를 만들고 `democued serve --conn-fd 3`을 띄워 요청 하나를 보내고, 기한 없이 응답을 기다린다(D-29 A). 잠금을 쓰지 않으므로 실시간 세션과 겹쳐도 서로 막지 않는다. 일회용 데몬은 `analyze`만 받는다. 상주 데몬에 `analyze`를 보내면 `INVALID_ARGUMENT`다. 결과는 세션 기록에 `a-` id로 남아 `democue report --session a-...`로 다시 볼 수 있다.
 
@@ -129,7 +136,8 @@
 - 종료 코드와 에러 코드: 0, 1, 2와 9개 코드 모두 실제 `democue` 실행 파일 또는 처리기 테스트에서 나온다. `SESSION_NOT_STARTED`, `SESSION_ALREADY_RUNNING`, `ENGINE_UNREACHABLE`(kill −9 뒤, 응답 없는 데몬), `INVALID_ARGUMENT`(표 규칙마다, 데몬이 판단하는 `end < start`), `SOURCE_UNAVAILABLE`, `MODEL_LOAD_FAILED`, `ENGINE_ERROR`는 끝에서 끝까지, `RANGE_EVICTED`, `RANGE_IN_FUTURE`는 처리기 테스트다.
 - `wait-change` 대기 중 `observe`: 프로세스 안 서버 테스트에서 `wait-change --text-appears 도착`이 저장소에서 기다리는 것을 확인한 뒤(`waiters() == 1`) 다른 연결의 `observe`가 답하는 것을 보고, 그다음 OCR을 풀어 "도착했어요"가 나오면 `satisfied=true`가 된다. 실제 `democue` 프로세스로도 같은 흐름을 돈다.
 - 모델 없는 가짜 데몬(`build/<preset>/fake-bin/democued`)이 끝에서 끝까지 테스트를 맡는다. 가짜는 OCR 추론과 ASR 추론뿐이다(CONTRIBUTING.md 5).
-- 커밋마다 debug·release 빌드 경고 0, `ctest -j 18` 통과를 따로 확인했다(커밋을 하나씩 체크아웃해 빌드하고 테스트하는 스크립트로).
+- 커밋마다 debug·release 빌드 경고 0, `ctest -j 18` 통과를 따로 확인했다(커밋을 하나씩 체크아웃해 빌드하고 테스트하는 스크립트로). 결과는 PR 설명에 커밋별로 적는다.
+- 독립 검증(FAIL) 뒤 고친 것마다 먼저 실패하는 테스트가 있다. `stop` 중 SIGTERM(고치기 전 3번 중 3번 `thread::join failed: Invalid argument`), `stop` drain 중 루프 종료, 실패한 T5와 막힌 T4(고치기 전 20 s 넘게 멈춤), 닫힌 프레임 큐의 막힌 push(같음), `Starting` 중 `stop`, 로그가 닫힌 뒤 `check`, 요청에서 빠져나온 예외(고치기 전 `std::terminate`, 종료 코드 134).
 
 ## design.md와 다른 것
 
@@ -138,6 +146,7 @@ design.md 본문은 이 PR에서 고치지 않았다. 고쳐야 할 곳을 적�
 | 곳 | design.md | 구현 | 이유 |
 |----|-----------|------|------|
 | 4.1 T7, 5.7, 5.8 | `StateStore`가 `SessionLog`에 쓰고 EventBus가 따로 있다 | 처리 스레드는 `SessionLog` 큐에 넣고, T7이 파일과 `StateStore`에 같은 묶음을 쓴다. EventBus는 `StateStore`의 버전 번호와 조건 변수다 | T2는 실시간에서 락을 기다리면 안 된다(CONTRIBUTING.md 4). 저장소가 하나뿐이면 디스크와 메모리가 어긋날 수 없다 |
+| 9.6 대기 해제 | 클라이언트가 끊기면 그 대기 구독만 해제 | 대기는 기한(최대 60 s)까지 남고, 응답을 쓰다 실패하면 `client_gone`을 남긴다 | 연결마다 스레드이고 대기는 어디에도 등록하지 않으므로 해제할 구독이 없다. 세션은 영향을 받지 않는다 |
 | 4.1 T8 | 요청 처리 스레드 1개 | accept 스레드 1개 + 연결마다 스레드 1개 | 대기 명령은 최대 60 s이고 동시에 몇 개뿐이다. 이벤트 루프와 기한 힙보다 코드가 훨씬 작다. 기다리는 스레드는 어디에도 등록하지 않으므로 CLI가 죽어도 치울 것이 없다 |
 | 8.1 세션 연결, 9.6 | 연결 단위·위치는 D-23 | 데몬 하나 = 세션 하나, 소켓 활성화 | 위 "프로세스와 소켓" |
 | 8.4 `change_regions` | 장면 안 변화 영역 | 항상 `[]` | 엔진에 변화 영역 검출이 없다(ocr-queue-p2.md에서 미룸) |
@@ -157,20 +166,19 @@ design.md 본문은 이 PR에서 고치지 않았다. 고쳐야 할 곳을 적�
 ## 소유자가 정할 것 (잠정 기본값으로 진행)
 
 1. `live`/`loopback`을 `INVALID_ARGUMENT`(종료 코드 2)로 둘지 `SOURCE_UNAVAILABLE`(종료 코드 1, 재시도 가능으로 적혀 있음)로 둘지. 지금은 `INVALID_ARGUMENT`.
-2. 데몬 자동 종료 시간: `start` 없이 30 s, 입력이 끝난 뒤 요청 없이 600 s. 7단계 실시간 캡처는 입력이 끝나지 않으므로 그때 다른 규칙이 필요하다.
+2. 데몬 자동 종료 시간: `start` 없이 30 s(`kIdleExit`), 입력이 끝난 뒤 요청 없이 600 s(`kForgottenAfter`, 메모리 보관 600 s와 같은 값이지만 따로 정한 것). 7단계 실시간 캡처는 입력이 끝나지 않으므로 그때 다른 규칙이 필요하다.
 3. 세션 기록(`sessions.jsonl`)이 런타임 디렉터리에 있어 macOS 재부팅 뒤 지워질 수 있다. 그러면 `report --session`이 그 세션을 못 찾는다(로그 디렉터리는 남는다).
 4. 모델 디렉터리를 빌드 때 소스 경로로 넣었다. 설치 형태가 생기면 바꿔야 한다.
 5. `T_delay`(D-8) 값과 `tts(timing)` 원인. 그리고 **design.md 8.5의 TTS 오독 예시("급가속"이 "급감속"으로 들림)는 지금 `T_word` 0.8에서 치환으로 잡히지 않는다.** `급가속이`/`급감속이`의 자모 유사도가 약 0.91이다. 4단계에서 ASR 오인식 `급가속이`/`극가속이`를 일치로 보려고 정한 값과 같은 한 자모 차이라 자모 거리로는 둘을 가를 수 없다. 테스트는 잡히는 예(`급제동`)로 썼다.
 6. `--hint screen`의 의미.
 7. `--region-change`를 새 장면으로 대신하는 것.
 8. 프로토콜 버전 필드가 없다. 새로 빌드한 CLI가 예전 데몬과 이야기해도 알아채지 못한다.
+9. `Starting` 중의 `stop`과 로그가 닫힌 뒤의 `check`가 `SESSION_NOT_STARTED`로 답한다. design.md 8.3이 `stop`에 허용하는 에러가 이것뿐이라 골랐다.
 
 ## 남은 위험과 못 한 것
 
 - 실시간 입력은 파일을 속도 1로 재생한 것이다. 실제 화면·루프백 캡처는 7단계다.
 - 장면 안정 판정은 최근 5개 처리 프레임의 움직임 평균이다. 프레임을 버리면(부하가 큰 `ctest -j 18`의 속도 8 재생에서 봤다) 짧은 장면이 안정되기 전에 끝날 수 있다. 테스트 영상은 화면마다 2 s로 늘렸다. 실시간 세션에서 같은 일이 생기는지는 P1 재측정 대상이다.
-- `check`가 `stop` 직전에 세션을 잡고 T7의 마지막 묶음 뒤에 의도를 기록하면 그 줄은 쓰이지 않는다. 의도 큐(4,096)가 가득 차면 의도가 버려지고 `log_dropped`로 세어진다.
-- `speed=max`에서 T2나 T5가 예외로 끝나면 T1이나 T4가 꽉 찬 큐에서 영원히 기다릴 수 있다(5단계부터 있던 문제).
 - CLI가 대기 중에 죽으면 기다리던 데몬 스레드는 기한(최대 60 s)까지 살아 있다가 응답을 못 쓰고 `client_gone`을 로그에 남긴다.
 - EOF 없이 끝나는 일회용 analyze 데몬(응답 없이 종료)은 손으로만 확인했다.
 - 앞 단계 검증에서 나온 후속 항목 중 이번에 손대지 않은 것: `dev bench` `ocr_latency_from_stable_ms`가 속도 1에서만 유효하다는 경고 없음, `DevBenchTest`의 `cout` rdbuf 복원, R-2 지표가 장면 시작 기준, 오디오만 `dev run`도 `--det/--rec/--dict`를 요구, `요`로 끝나는 명사(주요/필요/중요)에서 들은 문장이 잘림(`compare/src/align.cpp`), `no_ocr` 단위의 점수 근거 손실, `--thresholds` 값 범위 검사 없음. 실패한 실행이 예전 `summary.json`/`report.json`을 남기는 문제는 세션마다 새 디렉터리를 만드는 `start`/`analyze`에는 해당하지 않지만 `dev run`/`dev analyze`에는 그대로다.
