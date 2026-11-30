@@ -180,5 +180,13 @@ TEST_F(EndToEndTest, AModelThatFailsToLoadIsModelLoadFailed) {
   EXPECT_EQ(r.envelope.at("error").at("details").at("path"), (runtime().dir / "models").string());
 }
 
+TEST_F(EndToEndTest, WaitSpeechEndAnswersOnceTheNarrationHasEnded) {
+  ASSERT_EQ(start().exit_code, 0);
+  const Printed ended = democue({"wait-speech-end", "--timeout-ms", "20000"});
+  EXPECT_EQ(ended.exit_code, 0) << ended.envelope.dump();
+  EXPECT_TRUE(ended.envelope.at("data").at("ended").get<bool>());
+  EXPECT_EQ(democue({"wait-speech-end", "--timeout-ms", "60001"}).exit_code, 2);
+}
+
 }  // namespace
 }  // namespace democue::daemon

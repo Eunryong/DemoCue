@@ -13,7 +13,6 @@
 #include <nlohmann/json.hpp>
 #include <opencv2/videoio.hpp>
 #include <optional>
-#include <ratio>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -168,10 +167,9 @@ Session::Session(std::string id, fs::path log_dir, double speed, std::unique_ptr
       },
       engine(std::move(engine)) {}
 
-std::int64_t Session::now_ms() const {
-  using Ms = std::chrono::duration<double, std::milli>;
-  return std::llround(std::chrono::duration_cast<Ms>(clock.now()).count() * wall.speed);
-}
+std::int64_t Session::now_ms() const { return live().now_ms(); }
+
+Live Session::live() const { return {.store = engine->store(), .clock = clock, .wall = wall}; }
 
 std::variant<fs::path, proto::Error> create_log_dir(const fs::path& out, proto::WallTime now) {
   const std::string id = session_id(now);

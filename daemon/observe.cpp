@@ -20,19 +20,13 @@
 #include "democue/protocol/request.h"
 #include "democue/protocol/time.h"
 #include "democue/state_store.h"
+#include "live.h"
 
 namespace democue::daemon {
 
 namespace {
 
 using json = nlohmann::ordered_json;
-
-std::int64_t t_ms_of(const proto::TimeArg& at, const proto::WallClock& wall) {
-  if (const auto* session = std::get_if<proto::SessionMs>(&at)) {
-    return session->t_ms;
-  }
-  return proto::t_ms_of(wall, std::get<proto::WallTime>(at));
-}
 
 // design.md 8.4 ocr_status; `failed` waits for a stage that catches per-request OCR failures.
 const char* ocr_status(const LiveScene& scene) {
@@ -101,7 +95,7 @@ Listed listed(const compare::ScreenView& view, const proto::ObserveArgs& args) {
 
 proto::Reply observe(const proto::ObserveArgs& args, const StateStore& store, std::int64_t now_ms,
                      const proto::WallClock& wall) {
-  const std::int64_t at = args.at ? t_ms_of(*args.at, wall) : now_ms;
+  const std::int64_t at = args.at ? media_ms(*args.at, wall) : now_ms;
   if (at > now_ms) {
     const auto wait =
         static_cast<std::int64_t>(std::ceil(static_cast<double>(at - now_ms) / wall.speed));

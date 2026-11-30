@@ -15,6 +15,7 @@
 #include "democue/protocol/runtime.h"
 #include "democue/protocol/time.h"
 #include "democue/session_clock.h"
+#include "live.h"
 #include "models.h"
 
 namespace democue::daemon {
@@ -27,6 +28,7 @@ struct Session {
           std::unique_ptr<Engine> engine);
 
   [[nodiscard]] std::int64_t now_ms() const;  // media time: the clock's time times the speed
+  [[nodiscard]] Live live() const;
 
   std::string id;
   std::filesystem::path log_dir;

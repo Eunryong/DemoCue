@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <mutex>
@@ -21,6 +20,7 @@
 #include "democue/state_store.h"
 #include "observe.h"
 #include "session.h"
+#include "waits.h"
 
 namespace democue::daemon {
 
@@ -52,6 +52,21 @@ proto::Error already_running(const std::string& session_id) {
 
 proto::Error shutting_down() {
   return {.code = ErrorCode::kEngineUnreachable, .message = "the daemon is shutting down"};
+}
+
+// The query commands; the waits answer once their wait ends.
+proto::Reply handle(const proto::Request& request, Session& session) {
+  if (const auto* args = std::get_if<proto::ObserveArgs>(&request.args)) {
+    return observe(*args, session.engine->store(), session.now_ms(), session.wall);
+  }
+  if (const auto* args = std::get_if<proto::WaitSpeechEndArgs>(&request.args)) {
+    return wait_speech_end(*args, session.live());
+  }
+  return proto::Error{
+      .code = ErrorCode::kEngineError,
+      .message = std::string(proto::kCommands.at(static_cast<std::size_t>(request.command)).name) +
+                 " is not served by this daemon yet",
+  };
 }
 
 std::string line_of(const proto::Meta& meta, const proto::Reply& reply) {
@@ -182,24 +197,13 @@ Daemon::Reply Daemon::query(const proto::Request& request) {
     }
     session = std::get<Session*>(found);
   }
-  const std::int64_t now_ms = session->now_ms();
-  const proto::Meta meta{
-      .command = proto::kCommands.at(static_cast<std::size_t>(request.command)).name,
-      .session_id = session->id,
-      .now_ms = now_ms,
-  };
-  const StateStore& store = session->engine->store();
-  if (auto error = store.read([](const StoreState& s) { return s.engine_error; })) {
-    return {meta, proto::Error{.code = ErrorCode::kEngineError, .message = *std::move(error)}};
+  proto::Reply reply = handle(request, *session);
+  // Read after the handler, so a failure that ended a wait is the answer too.
+  if (auto error =
+          session->engine->store().read([](const StoreState& s) { return s.engine_error; })) {
+    reply = proto::Error{.code = ErrorCode::kEngineError, .message = *std::move(error)};
   }
-  if (const auto* args = std::get_if<proto::ObserveArgs>(&request.args)) {
-    return {meta, observe(*args, store, now_ms, session->wall)};
-  }
-  return {meta, proto::Error{
-                    .code = ErrorCode::kEngineError,
-                    .message = std::string(meta.command.value_or("")) +
-                               " is not served by this daemon yet",
-                }};
+  return {meta_of(request.command, session), std::move(reply)};
 }
 
 void Daemon::watch_input(Session& session) {
