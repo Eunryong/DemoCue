@@ -4,7 +4,10 @@
 #include <cstdint>
 #include <opencv2/core.hpp>
 #include <optional>
+#include <string>
+#include <vector>
 
+#include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
 #include "democue/frame_queue.h"
@@ -78,14 +81,16 @@ TEST(SessionLogRoundTripTest, ReaderGetsBackWhatTheLogWrote) {
   metrics.asr_partial_skipped = kPartialsSkipped;
   metrics.last_frame_ms = kLastFrameMs;
   metrics.audio_end_ms = kAudioEndMs;
-  log.write_metrics(kEnd, 0, 0);
-  log.write_summary(kEnd);
+  log.write_events();
+  log.write_summary(log.summary(kEnd));
 
   const compare::SessionDir read = compare::read_session_dir(dir.path());
-  EXPECT_EQ(read.wall_time_ms, 4500);
+  ASSERT_TRUE(read.summary.has_value());
+  const compare::SessionSummary summary = read.summary.value_or(compare::SessionSummary{});
+  EXPECT_EQ(summary.wall_time_ms, 4500);
   EXPECT_EQ(read.media_end_ms, 9000);
-  EXPECT_EQ(read.dropped_total, 1U + 1U + 2U + 3U + 40U);
-  EXPECT_EQ(read.asr_gap_ms, 40);
+  EXPECT_EQ(summary.dropped_total, 1U + 1U + 2U + 3U + 40U);
+  EXPECT_EQ(summary.asr_gap_ms, 40);
   EXPECT_FALSE(read.input.has_value());
   EXPECT_TRUE(read.script.empty());
 
@@ -124,6 +129,79 @@ TEST(SessionLogRoundTripTest, ReaderGetsBackWhatTheLogWrote) {
   EXPECT_EQ(u.words.at(0).t_start_ms, 6400);
   EXPECT_EQ(u.words.at(0).t_end_ms, 6800);
   EXPECT_FLOAT_EQ(u.words.at(0).prob, 0.5F);
+}
+
+TEST(SessionLogRoundTripTest, WritesAnIntentLinePerRecord) {
+  const compare::TimedIntent open{
+      .intent_id = 1,
+      .text = "도착 \"후\"",
+      .t_start_ms = 1000,
+      .t_end_ms = std::nullopt,
+      .hint = compare::Hint::kAuto,
+  };
+  const compare::TimedIntent ended{
+      .intent_id = 1,
+      .text = "도착 \"후\"",
+      .t_start_ms = 1000,
+      .t_end_ms = 4000,
+      .hint = compare::Hint::kScreen,
+  };
+  const test::TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
+  ASSERT_TRUE(log.record(open));
+  ASSERT_TRUE(log.record(ended));
+  log.write_events();
+
+  EXPECT_EQ(test::read_lines(dir.path() / "intents.jsonl"),
+            (std::vector<std::string>{
+                R"({"event":"intent","intent_id":1,"text":"도착 \"후\"","t_start_ms":1000,)"
+                R"("t_end_ms":null,"hint":"auto"})",
+                R"({"event":"intent","intent_id":1,"text":"도착 \"후\"","t_start_ms":1000,)"
+                R"("t_end_ms":4000,"hint":"screen"})",
+            }));
+  EXPECT_EQ(test::read_lines(dir.path() / "utterances.jsonl"), std::vector<std::string>{});
+}
+
+TEST(SessionLogRoundTripTest, TheReportReadsTheLastLineOfEachIntent) {
+  const test::TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
+  const compare::TimedIntent first{
+      .intent_id = 1,
+      .text = "도착 후에는",
+      .t_start_ms = 1000,
+      .t_end_ms = std::nullopt,
+      .hint = compare::Hint::kAuto,
+  };
+  const compare::TimedIntent ended{
+      .intent_id = 1,
+      .text = "도착 후에는",
+      .t_start_ms = 1000,
+      .t_end_ms = 4000,
+      .hint = compare::Hint::kNone,
+  };
+  const compare::TimedIntent second{
+      .intent_id = 2,
+      .text = "출발",
+      .t_start_ms = 5000,
+      .t_end_ms = 6000,
+      .hint = compare::Hint::kScreen,
+  };
+  ASSERT_TRUE(log.record(first));
+  ASSERT_TRUE(log.record(second));
+  ASSERT_TRUE(log.record(ended));
+  log.write_events();
+
+  const compare::SessionDir read = compare::read_session_dir(dir.path());
+  ASSERT_EQ(read.intents.size(), 2U);
+  EXPECT_EQ(read.intents.at(0).intent_id, 1);
+  EXPECT_EQ(read.intents.at(0).text, "도착 후에는");
+  EXPECT_EQ(read.intents.at(0).t_start_ms, 1000);
+  EXPECT_EQ(read.intents.at(0).t_end_ms, 4000);
+  EXPECT_EQ(read.intents.at(0).hint, compare::Hint::kNone);
+  EXPECT_EQ(read.intents.at(1).intent_id, 2);
+  EXPECT_EQ(read.intents.at(1).hint, compare::Hint::kScreen);
 }
 
 }  // namespace

@@ -4,6 +4,7 @@ target_include_directories(democue_speech INTERFACE include)
 
 add_library(democue_engine STATIC
   src/version.cpp
+  src/engine.cpp
   src/asr/asr_worker.cpp
   src/asr/group_words.cpp
   src/asr/speech_segmenter.cpp
@@ -17,6 +18,7 @@ add_library(democue_engine STATIC
   src/ocr/ocr_engine.cpp
   src/ocr/ocr_worker.cpp
   src/store/session_log.cpp
+  src/store/state_store.cpp
   src/vision/vision_worker.cpp)
 target_include_directories(democue_engine PUBLIC include)
 # SYSTEM so FFmpeg's headers stay outside our warnings-as-errors (CLAUDE.md 4).

@@ -94,5 +94,19 @@ TEST(FrameQueueTest, BlockPolicyLosesNoFrameWhenTheConsumerIsSlower) {
   EXPECT_EQ(seqs, expected);
 }
 
+// T2 closes the queue as it ends; a failed T2 must not leave T1 waiting on a full queue.
+TEST(FrameQueueTest, ABlockedPushReturnsOnceTheConsumerClosesTheQueue) {
+  FrameQueue queue(1, Backpressure::kBlock, cv::Size(kWidth, kHeight));
+  Frame first = make_frame(0);
+  ASSERT_FALSE(queue.push(first));
+  std::jthread producer([&] {
+    Frame second = make_frame(1);
+    EXPECT_TRUE(queue.push(second));
+  });
+  queue.close();
+  producer.join();
+  EXPECT_EQ(drain(queue), std::vector<std::int64_t>{0});
+}
+
 }  // namespace
 }  // namespace democue

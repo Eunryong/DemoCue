@@ -51,6 +51,10 @@ class AudioRing {
   // T5. Gives the samples before `upto` back to the writer; never moves backwards.
   void release(std::int64_t upto);
 
+  // T5, as it ends: from now on write drops what does not fit instead of waiting, so T4 cannot
+  // wait on a reader that has stopped.
+  void stop_reading();
+
  private:
   [[nodiscard]] std::size_t room() const;
   void store(std::span<const float> samples);
@@ -64,6 +68,8 @@ class AudioRing {
   std::atomic<std::int64_t> released_{0};
   // Set by T4 after its last write.
   std::atomic<bool> closed_{false};
+  // Set by T5 as it ends.
+  std::atomic<bool> reader_stopped_{false};
   std::size_t owed_silence_ = 0;  // T4 only
 };
 

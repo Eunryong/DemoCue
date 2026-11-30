@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "envelope.json",
+  "description": "design.md 8.1 response envelope. data is checked by schemas/<command>.json.",
+  "type": "object",
+  "properties": {
+    "ok": { "type": "boolean" },
+    "data": { "type": ["object", "null"] },
+    "error": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/Error" }] },
+    "meta": { "$ref": "#/$defs/Meta" }
+  },
+  "required": ["ok", "data", "error", "meta"],
+  "additionalProperties": false,
+  "if": { "properties": { "ok": { "const": true } } },
+  "then": { "properties": { "data": { "type": "object" }, "error": { "type": "null" } } },
+  "else": { "properties": { "data": { "type": "null" }, "error": { "type": "object" } } },
+  "$defs": {
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "SESSION_NOT_STARTED",
+            "SESSION_ALREADY_RUNNING",
+            "ENGINE_UNREACHABLE",
+            "INVALID_ARGUMENT",
+            "SOURCE_UNAVAILABLE",
+            "RANGE_EVICTED",
+            "RANGE_IN_FUTURE",
+            "MODEL_LOAD_FAILED",
+            "ENGINE_ERROR"
+          ]
+        },
+        "message": { "type": "string" },
+        "retryable": { "type": "boolean" },
+        "details": { "type": "object" }
+      },
+      "required": ["code", "message", "retryable", "details"],
+      "additionalProperties": false
+    },
+    "Meta": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "null when argv names no known command",
+          "enum": [
+            "start",
+            "stop",
+            "observe",
+            "check",
+            "wait-change",
+            "wait-speech-end",
+            "report",
+            "analyze",
+            null
+          ]
+        },
+        "session_id": { "type": ["string", "null"], "description": "null without a session" },
+        "now_ms": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "session time; null when no engine answered"
+        },
+        "engine_version": { "type": "string" },
+        "elapsed_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["command", "session_id", "now_ms", "engine_version", "elapsed_ms"],
+      "additionalProperties": false
+    }
+  }
+}

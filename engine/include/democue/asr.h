@@ -68,8 +68,8 @@ struct AsrOptions {
 };
 
 // T5 (design.md 4.1, 5.5, 5.6): reads the ring in 10 ms frames, runs the SpeechSegmenter and the
-// decodes it asks for, logs every partial and final utterance, and after each final logs comparison
-// 1 for every intent whose window holds it.
+// decodes it asks for, logs every speech edge and every partial and final utterance, and after
+// each final logs comparison 1 for every intent whose window holds it.
 class AsrWorker {
  public:
   AsrWorker(AudioRing& ring, SessionLog& log, PipelineMetrics& metrics, Transcribe transcribe,
@@ -88,6 +88,7 @@ class AsrWorker {
   void run(SessionClock& clock);
 
  private:
+  void announce_speech(const std::optional<DecodeRequest>& request);
   void handle(const DecodeRequest& request, const SessionClock& clock);
   void decode(const DecodeRequest& request, const SessionClock& clock);
   void skip_backlog(std::int64_t live_edge);
@@ -100,10 +101,12 @@ class AsrWorker {
   Transcribe transcribe_;
   std::optional<double> speed_;
   std::vector<NarrationIntent> intents_;
-  std::vector<Utterance> finals_;  // every final so far, for intents that span several
+  std::vector<Utterance>
+      finals_;  // with intents only: every final so far, for intents that span several
   SpeechSegmenter segmenter_;
-  std::int64_t position_ = 0;  // next sample to read
-  bool degraded_ = false;      // audio was skipped; set on the next utterance
+  std::optional<std::int64_t> announced_;  // the utterance in speech as last logged
+  std::int64_t position_ = 0;              // next sample to read
+  bool degraded_ = false;                  // audio was skipped; set on the next utterance
   std::array<float, kVadFrameSamples> frame_{};
   std::vector<float> decode_buffer_;  // reserved for the longest request once
 };

@@ -1,0 +1,325 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "report.json",
+  "description": "design.md 8.8 democue report data. input and processing (8.9) appear when the session has analyze inputs.",
+  "type": "object",
+  "properties": {
+    "session_id": { "type": "string" },
+    "partial": { "type": "boolean", "description": "the session has no summary.json yet" },
+    "input": { "$ref": "#/$defs/Input" },
+    "processing": { "$ref": "#/$defs/Processing" },
+    "summary": { "$ref": "#/$defs/Summary" },
+    "thresholds": { "$ref": "#/$defs/Thresholds" },
+    "items": { "type": "array", "items": { "$ref": "#/$defs/Item" } },
+    "next_cursor": { "type": ["string", "null"], "pattern": "^o:[0-9]+$" }
+  },
+  "required": ["session_id", "partial", "summary", "thresholds", "items", "next_cursor"],
+  "additionalProperties": false,
+  "$defs": {
+    "ItemType": {
+      "enum": ["speech_fidelity", "content_sync", "internal_consistency", "pipeline_gap"]
+    },
+    "Cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown"] },
+    "Input": {
+      "type": "object",
+      "properties": {
+        "video": { "type": "string" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "audio_source": { "enum": ["video_track", "tts_file"] },
+        "tts_offset_ms": { "type": "integer" },
+        "script": { "enum": ["none", "text_only"] }
+      },
+      "required": ["video", "duration_ms", "audio_source", "tts_offset_ms", "script"],
+      "additionalProperties": false
+    },
+    "Processing": {
+      "type": "object",
+      "properties": {
+        "wall_time_ms": { "type": "integer", "minimum": 0 },
+        "realtime_factor": { "type": "number", "minimum": 0 },
+        "dropped_total": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["wall_time_ms", "realtime_factor", "dropped_total"],
+      "additionalProperties": false
+    },
+    "Summary": {
+      "type": "object",
+      "properties": {
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "checks_total": { "type": "integer", "minimum": 0 },
+        "checks_not_comparable": { "type": "integer", "minimum": 0 },
+        "issues_by_type": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/ItemType" },
+          "additionalProperties": { "type": "integer", "minimum": 1 }
+        },
+        "issues_by_cause": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/Cause" },
+          "additionalProperties": { "type": "integer", "minimum": 1 }
+        },
+        "coverage": {
+          "type": "object",
+          "properties": {
+            "ocr_scene_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+            "asr_gap_ms": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "null while the session runs: only summary.json has it"
+            },
+            "ocr_skipped_scenes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "OCR results of scenes whose scene_start the live log dropped"
+            }
+          },
+          "required": ["ocr_scene_ratio", "asr_gap_ms", "ocr_skipped_scenes"],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "duration_ms",
+        "checks_total",
+        "checks_not_comparable",
+        "issues_by_type",
+        "issues_by_cause",
+        "coverage"
+      ],
+      "additionalProperties": false
+    },
+    "Thresholds": {
+      "description": "compare::Thresholds the report was computed with (compare-stage5.md)",
+      "type": "object",
+      "properties": {
+        "term_match": { "type": "number" },
+        "sync": { "type": "number" },
+        "coverage": { "type": "number" },
+        "heard_line": { "type": "number" },
+        "ocr_confidence": { "type": "number" },
+        "window_ms": { "type": "integer" },
+        "dtw_report_ms": { "type": "integer" },
+        "dtw_lambda_per_s": { "type": "number" },
+        "count_mismatch": { "type": "boolean" }
+      },
+      "required": [
+        "term_match",
+        "sync",
+        "coverage",
+        "heard_line",
+        "ocr_confidence",
+        "window_ms",
+        "dtw_report_ms",
+        "dtw_lambda_per_s",
+        "count_mismatch"
+      ],
+      "additionalProperties": false
+    },
+    "Item": {
+      "type": "object",
+      "properties": {
+        "t": { "$ref": "defs.json#/$defs/Timestamp" },
+        "type": { "$ref": "#/$defs/ItemType" },
+        "cause": { "$ref": "#/$defs/Cause" },
+        "severity_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "intended_text": { "type": ["string", "null"] },
+        "heard_text": { "type": ["string", "null"] },
+        "scene_id": { "type": ["integer", "null"] },
+        "screen_top_text": { "type": "array", "items": { "type": "string" } },
+        "dtw_offset_ms": { "type": ["integer", "null"] },
+        "code_evidence": { "type": "array", "maxItems": 0, "description": "stage 2 RAG" },
+        "evidence": { "type": "object" }
+      },
+      "required": [
+        "t",
+        "type",
+        "cause",
+        "severity_score",
+        "intended_text",
+        "heard_text",
+        "scene_id",
+        "screen_top_text",
+        "dtw_offset_ms",
+        "code_evidence",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "if": { "properties": { "type": { "const": "internal_consistency" } } },
+      "then": { "properties": { "evidence": { "$ref": "defs.json#/$defs/ConsistencyFinding" } } },
+      "else": {
+        "if": { "properties": { "type": { "const": "pipeline_gap" } } },
+        "then": { "properties": { "evidence": { "$ref": "#/$defs/Gap" } } },
+        "else": { "properties": { "evidence": { "$ref": "#/$defs/CheckEvidence" } } }
+      }
+    },
+    "Gap": {
+      "description": "a scene whose OCR was dropped under real-time backpressure (6.8 pipeline_gap)",
+      "type": "object",
+      "properties": {
+        "gap": { "const": "ocr_dropped" },
+        "scene_id": { "type": "integer", "minimum": 0 },
+        "t_start_ms": { "type": "integer", "minimum": 0 },
+        "t_end_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["gap", "scene_id", "t_start_ms", "t_end_ms"],
+      "additionalProperties": false
+    },
+    "CheckEvidence": {
+      "description": "design.md 8.5 speech, screen, cause and consistency (compare::check_data)",
+      "type": "object",
+      "properties": {
+        "speech": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/Speech" }],
+          "description": "null for a heard sentence: no intended text to compare with"
+        },
+        "screen": { "$ref": "#/$defs/Screen" },
+        "cause": { "$ref": "#/$defs/Cause" },
+        "consistency": {
+          "type": "array",
+          "items": { "$ref": "defs.json#/$defs/ConsistencyFinding" }
+        }
+      },
+      "required": ["speech", "screen", "cause", "consistency"],
+      "additionalProperties": false
+    },
+    "TimestampOrNull": {
+      "oneOf": [{ "type": "null" }, { "$ref": "defs.json#/$defs/Timestamp" }]
+    },
+    "Speech": {
+      "type": "object",
+      "properties": {
+        "heard_text": { "type": ["string", "null"], "description": "null when nothing was heard" },
+        "actual_start": { "$ref": "#/$defs/TimestampOrNull" },
+        "actual_end": { "$ref": "#/$defs/TimestampOrNull" },
+        "delay_ms": {
+          "type": ["integer", "null"],
+          "description": "null when unheard or for a script line, which has no intended time"
+        },
+        "overlap": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": {
+                "with_utterance_id": { "type": "integer", "minimum": 0 },
+                "overlap_ms": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["with_utterance_id", "overlap_ms"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "word_diffs": { "type": "array", "items": { "$ref": "#/$defs/WordDiff" } },
+        "coverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "wer": { "type": "number", "minimum": 0 },
+        "fidelity_ok": { "type": "boolean" }
+      },
+      "required": [
+        "heard_text",
+        "actual_start",
+        "actual_end",
+        "delay_ms",
+        "overlap",
+        "word_diffs",
+        "coverage",
+        "wer",
+        "fidelity_ok"
+      ],
+      "additionalProperties": false
+    },
+    "WordDiff": {
+      "type": "object",
+      "properties": {
+        "op": { "enum": ["missing", "substituted", "inserted"] },
+        "intended": { "type": ["string", "null"], "description": "null for inserted" },
+        "heard": { "type": ["string", "null"], "description": "null for missing" },
+        "t_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["op", "intended", "heard", "t_ms"],
+      "additionalProperties": false
+    },
+    "Screen": {
+      "type": "object",
+      "properties": {
+        "comparable": { "type": "boolean" },
+        "not_comparable_reason": {
+          "enum": ["intro_hint", "no_content_terms", "no_screen_text", "no_ocr", null]
+        },
+        "window": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "description": "the heard span widened by window_ms; null when nothing was heard",
+              "properties": {
+                "t0_ms": { "type": "integer" },
+                "t1_ms": { "type": "integer" },
+                "deixis": { "enum": ["none"] }
+              },
+              "required": ["t0_ms", "t1_ms", "deixis"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "scenes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "scene_id": { "type": "integer", "minimum": 0 },
+              "t_start_ms": { "type": "integer", "minimum": 0 },
+              "t_end_ms": { "type": "integer", "minimum": 0 },
+              "top_text": { "type": "array", "items": { "type": "string" }, "maxItems": 20 }
+            },
+            "required": ["scene_id", "t_start_ms", "t_end_ms", "top_text"],
+            "additionalProperties": false
+          }
+        },
+        "score": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "best_scene_id": { "type": ["integer", "null"] },
+        "matched_terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "term": { "type": "string" },
+              "block_id": { "type": "string", "pattern": "^[0-9]+:[0-9]+$" },
+              "ocr_text": { "type": "string" },
+              "similarity": { "type": "number", "minimum": 0, "maximum": 1 }
+            },
+            "required": ["term", "block_id", "ocr_text", "similarity"],
+            "additionalProperties": false
+          }
+        },
+        "unmatched_terms": { "type": "array", "items": { "type": "string" } },
+        "shift_probe": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": {
+                "best_shift_ms": { "type": "integer" },
+                "score_at_best": { "type": "number", "minimum": 0, "maximum": 1 }
+              },
+              "required": ["best_shift_ms", "score_at_best"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "sync_ok": { "type": ["boolean", "null"] }
+      },
+      "required": [
+        "comparable",
+        "not_comparable_reason",
+        "window",
+        "scenes",
+        "score",
+        "best_scene_id",
+        "matched_terms",
+        "unmatched_terms",
+        "shift_probe",
+        "sync_ok"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

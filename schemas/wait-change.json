@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "wait-change.json",
+  "description": "design.md 8.6 wait-change data. Every condition is evaluated on the current scene, first at the call. --region-change is provisional: the engine detects no change regions yet, so it holds once a scene starts after the call, with matched null.",
+  "type": "object",
+  "properties": {
+    "satisfied": { "type": "boolean", "description": "false after the timeout or stop; still ok" },
+    "elapsed_ms": { "type": "integer", "minimum": 0 },
+    "at": {
+      "$ref": "defs.json#/$defs/Timestamp",
+      "description": "when the condition held, or when the wait ended"
+    },
+    "scene_id": { "type": "integer", "minimum": 0 },
+    "matched": {
+      "description": "the block --text-appears found; null for every other condition",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "properties": {
+            "block_id": { "type": "string", "pattern": "^[0-9]+:[0-9]+$" },
+            "text": { "type": "string" },
+            "similarity": { "type": "number", "minimum": 0, "maximum": 1 },
+            "bbox": { "$ref": "defs.json#/$defs/BBox" }
+          },
+          "required": ["block_id", "text", "similarity", "bbox"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "last_observed": {
+      "description": "the current scene when not satisfied; null when satisfied",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "properties": {
+            "scene_id": { "type": "integer", "minimum": 0 },
+            "ocr_status": { "enum": ["none", "pending", "ready", "dropped", "failed"] },
+            "top_text": { "type": "array", "items": { "type": "string" }, "maxItems": 8 }
+          },
+          "required": ["scene_id", "ocr_status", "top_text"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": ["satisfied", "elapsed_ms", "at", "scene_id", "matched", "last_observed"],
+  "additionalProperties": false,
+  "if": { "properties": { "satisfied": { "const": true } } },
+  "then": { "properties": { "last_observed": { "type": "null" } } },
+  "else": { "properties": { "matched": { "type": "null" }, "last_observed": { "type": "object" } } }
+}

@@ -40,6 +40,12 @@ struct DecodeRequest {
   std::int64_t speech_end_sample = 0;    // final: first silent frame after speech; partial: end
 };
 
+// The utterance in speech now.
+struct OpenSpeech {
+  std::int64_t utterance_id = 0;
+  std::int64_t onset_sample = 0;  // first voiced frame
+};
+
 // Utterance boundaries and the decode schedule as one pure state machine (design.md 5.5): no
 // clock, no ring, no model. T5 feeds it the loudness of each 10 ms frame and runs what it returns.
 class SpeechSegmenter {
@@ -56,6 +62,9 @@ class SpeechSegmenter {
 
   // First sample a future request can name; T5 may release everything before it.
   [[nodiscard]] std::int64_t retain_from() const;
+
+  // The utterance in speech after the last frame pushed, if any.
+  [[nodiscard]] std::optional<OpenSpeech> speech() const;
 
  private:
   struct Idle {};

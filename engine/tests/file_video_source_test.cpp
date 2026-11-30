@@ -133,6 +133,26 @@ TEST(FileVideoSourceTest, LateFramesAreRecordedAndStillDelivered) {
   EXPECT_EQ(metrics.frames_dropped_queue_full.load(), 0U);
 }
 
+TEST(FileVideoSourceTest, StopEndsPlaybackBeforeTheNextFrameAndClosesTheQueue) {
+  const TempVideo video;
+  test::GatedClock clock;
+  PipelineMetrics metrics;
+  std::vector<std::int64_t> times;
+  {
+    FileVideoSource source(video.path(), 1.0);
+    FrameQueue queue(kFrames, Backpressure::kBlock, source.frame_size());
+    source.start(queue, clock, metrics);
+    clock.wait_until_asleep();  // frame 0 is out, frame 1 waits for its time
+    source.stop();
+    clock.open();
+    Frame frame;
+    while (queue.pop(frame)) {
+      times.push_back(frame.t_ms);
+    }
+  }
+  EXPECT_EQ(times, (std::vector<std::int64_t>{0, 33}));
+}
+
 TEST(FileVideoSourceTest, ThrowsForAMissingFile) {
   EXPECT_THROW(FileVideoSource("/nonexistent/democue.mp4", 1.0), std::runtime_error);
 }

@@ -95,7 +95,7 @@ class Rig {
   std::vector<cv::FileStorage> finish_and_read() {
     queue_.close();
     worker_.join();
-    log_.write_metrics(clock_.now(), 0, queue_.size());
+    log_.write_events();
     std::vector<cv::FileStorage> lines;
     for (const std::string& line : read_lines(dir_.path() / "scenes.jsonl")) {
       lines.push_back(parse(line));

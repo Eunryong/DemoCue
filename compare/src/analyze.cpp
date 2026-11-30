@@ -19,6 +19,7 @@
 #include "democue/speech.h"
 #include "dtw.h"
 #include "heard.h"
+#include "intent.h"
 #include "screen.h"
 #include "sync.h"
 #include "terms.h"
@@ -31,7 +32,15 @@ struct Unit {
   std::optional<SpeechCheck> speech;
   std::vector<Word> words;  // time order; empty for an unheard line
   std::int64_t t_ms = 0;
+  std::optional<NotComparable> not_comparable;  // decided before comparison 2 (7.5 #1)
 };
+
+// 50 ms absorbs word timestamp error (design.md 7.2 step 5 draft).
+constexpr std::int64_t kOverlapMinMs = 50;
+
+bool fidelity_ok(const ScriptAlignment& a, const Thresholds& thresholds) {
+  return a.coverage >= thresholds.coverage && a.substituted == 0;
+}
 
 std::vector<Word> words_within(std::span<const Utterance> finals, std::int64_t t0_ms,
                                std::int64_t t1_ms) {
@@ -74,9 +83,83 @@ std::vector<Unit> units_from_script(std::span<const std::string> script,
       previous_end = *a.actual_end_ms;
       claim(unclaimed, *a.actual_start_ms, *a.actual_end_ms);
     }
-    const bool ok = a.coverage >= thresholds.coverage && a.substituted == 0;
-    unit.speech =
-        SpeechCheck{.line = line, .intended = script_line, .alignment = std::move(a), .ok = ok};
+    const bool ok = fidelity_ok(a, thresholds);
+    unit.speech = SpeechCheck{
+        .unit = ScriptLine{.index = line},
+        .intended = script_line,
+        .alignment = std::move(a),
+        .ok = ok,
+    };
+    units.push_back(std::move(unit));
+  }
+  return units;
+}
+
+// The largest overlap of intent i's aligned span with another intent's, and the final that holds
+// the shared stretch.
+std::optional<Overlap> overlap_of(std::size_t i, const std::vector<IntentAlignment>& aligned,
+                                  std::span<const Utterance> finals) {
+  const ScriptAlignment& mine = aligned.at(i).alignment;
+  if (!mine.actual_start_ms || !mine.actual_end_ms) {
+    return std::nullopt;
+  }
+  std::optional<Overlap> best;
+  for (std::size_t j = 0; j < aligned.size(); ++j) {
+    const ScriptAlignment& other = aligned.at(j).alignment;
+    if (j == i || !other.actual_start_ms || !other.actual_end_ms) {
+      continue;
+    }
+    const std::int64_t t0 = std::max(*mine.actual_start_ms, *other.actual_start_ms);
+    const std::int64_t t1 = std::min(*mine.actual_end_ms, *other.actual_end_ms);
+    if (t1 - t0 < kOverlapMinMs || (best && t1 - t0 <= best->overlap_ms)) {
+      continue;
+    }
+    const auto holder = std::ranges::find_if(finals, [&](const Utterance& u) {
+      return std::ranges::any_of(
+          u.words, [&](const Word& w) { return w.t_start_ms < t1 && w.t_end_ms > t0; });
+    });
+    assert(holder != finals.end());  // both spans are heard words
+    best = Overlap{.with_utterance_id = holder->utterance_id, .overlap_ms = t1 - t0};
+  }
+  return best;
+}
+
+// Each intent is aligned in its own 7.2 window and claims no words, so two intents can share
+// heard words; 7.2 step 5 reports that as an overlap instead of hiding one of them.
+std::vector<Unit> units_from_intents(const TimedIntents& in, std::span<const Utterance> finals,
+                                     const Thresholds& thresholds) {
+  std::vector<IntentAlignment> aligned;
+  aligned.reserve(in.intents.size());
+  for (const TimedIntent& intent : in.intents) {
+    aligned.push_back(align_intent(closed_at(intent, in.now_ms), finals));
+  }
+  std::vector<Unit> units;
+  for (std::size_t i = 0; i < in.intents.size(); ++i) {
+    const TimedIntent& intent = in.intents.at(i);
+    const ScriptAlignment& a = aligned.at(i).alignment;
+    Unit unit{
+        .speech = std::nullopt,
+        .words = {},
+        .t_ms = a.actual_start_ms.value_or(intent.t_start_ms),
+        .not_comparable = std::nullopt,
+    };
+    if (a.actual_start_ms && a.actual_end_ms) {
+      unit.words = words_within(finals, *a.actual_start_ms, *a.actual_end_ms);
+    }
+    if (intent.hint == Hint::kNone) {
+      unit.not_comparable = NotComparable::kIntroHint;
+    }
+    unit.speech = SpeechCheck{
+        .unit =
+            IntentTiming{
+                .intent_id = intent.intent_id,
+                .delay_ms = aligned.at(i).delay_ms,
+                .overlap = overlap_of(i, aligned, finals),
+            },
+        .intended = intent.text,
+        .alignment = a,
+        .ok = fidelity_ok(a, thresholds),
+    };
     units.push_back(std::move(unit));
   }
   return units;
@@ -86,9 +169,25 @@ std::vector<Unit> units_from_speech(std::span<const Utterance> finals) {
   std::vector<Unit> units;
   for (std::vector<Word>& sentence : heard_sentences(finals)) {
     const std::int64_t t = sentence.front().t_start_ms;
-    units.push_back({.speech = std::nullopt, .words = std::move(sentence), .t_ms = t});
+    units.push_back({
+        .speech = std::nullopt,
+        .words = std::move(sentence),
+        .t_ms = t,
+        .not_comparable = std::nullopt,
+    });
   }
   return units;
+}
+
+std::vector<Unit> units_of(const Units& units, const Snapshot& snapshot,
+                           const Thresholds& thresholds) {
+  if (const auto* script = std::get_if<ScriptLines>(&units)) {
+    return units_from_script(script->lines, snapshot.finals, thresholds);
+  }
+  if (const auto* intents = std::get_if<TimedIntents>(&units)) {
+    return units_from_intents(*intents, snapshot.finals, thresholds);
+  }
+  return units_from_speech(snapshot.finals);
 }
 
 std::string joined(std::span<const Word> words) {
@@ -100,7 +199,7 @@ std::string joined(std::span<const Word> words) {
   return out;
 }
 
-// design.md 7.6 cause table, offline subset: no intent times, so no tts(timing) row (8.9).
+// design.md 7.6 cause table without the tts(timing) row: D-8 has not set T_delay.
 Cause classify(const std::optional<SpeechCheck>& speech, const ContentSync& screen,
                const Thresholds& thresholds) {
   if (speech && !speech->ok) {
@@ -182,18 +281,21 @@ std::vector<ReportItem> problem_items(const Report& report, const Screens& scree
   return items;
 }
 
-}  // namespace
-
-Report analyze(const Snapshot& snapshot, std::span<const std::string> script,
-               const Thresholds& thresholds) {
-  const Screens screens = read_screens(snapshot.scenes);
-  std::vector<Unit> units = script.empty() ? units_from_speech(snapshot.finals)
-                                           : units_from_script(script, snapshot.finals, thresholds);
+std::vector<UnitTerms> terms_of(const std::vector<Unit>& units) {
   std::vector<UnitTerms> terms;
   terms.reserve(units.size());
   for (const Unit& unit : units) {
     terms.push_back({.terms = content_terms(unit.words), .rows = {}});
   }
+  return terms;
+}
+
+}  // namespace
+
+Report analyze(const Snapshot& snapshot, const Units& narration, const Thresholds& thresholds) {
+  const Screens screens = read_screens(snapshot.scenes);
+  std::vector<Unit> units = units_of(narration, snapshot, thresholds);
+  std::vector<UnitTerms> terms = terms_of(units);
   const MatchTable table = build_match_table(index_terms(terms), screens, thresholds);
   Report report;
   std::vector<AlignedUnit> aligned;
@@ -204,17 +306,25 @@ Report analyze(const Snapshot& snapshot, std::span<const std::string> script,
         .t_ms = unit.t_ms,
         .speech = std::move(unit.speech),
         .heard = std::nullopt,
-        .screen = NotComparable::kNoContentTerms,
+        .screen = unit.not_comparable.value_or(NotComparable::kNoContentTerms),
         .dtw_offset_ms = std::nullopt,
         .cause = Cause::kNone,
     };
     if (!unit.words.empty()) {
-      const std::int64_t t0 = unit.words.front().t_start_ms;
-      const std::int64_t t1 = unit.words.back().t_end_ms;
-      check.heard = Heard{.text = joined(unit.words), .t_start_ms = t0, .t_end_ms = t1};
+      check.heard = Heard{
+          .text = joined(unit.words),
+          .t_start_ms = unit.words.front().t_start_ms,
+          .t_end_ms = unit.words.back().t_end_ms,
+      };
+    }
+    if (check.heard && !unit.not_comparable) {
       check.screen = score_unit(terms.at(u), *check.heard, table, screens, thresholds);
       if (std::holds_alternative<SyncScore>(check.screen)) {
-        aligned.push_back({.terms = &terms.at(u), .t0_ms = t0, .t1_ms = t1});
+        aligned.push_back({
+            .terms = &terms.at(u),
+            .t0_ms = check.heard->t_start_ms,
+            .t1_ms = check.heard->t_end_ms,
+        });
         aligned_check.push_back(u);
       }
     }

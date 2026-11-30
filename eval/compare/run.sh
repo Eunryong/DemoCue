@@ -8,7 +8,7 @@ root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$root"
 out=${1:?usage: run.sh <out-dir> [variant-glob]}
 glob=${2:-*}
-bin=${DEMOCUED:-build/release/daemon/democued}
+bin=${DEMOCUED:-build/release/bin/democued}
 models=(--det models/ch_PP-OCRv4_det_mobile.onnx --rec models/korean_PP-OCRv5_rec_mobile.onnx
   --dict models/ppocrv5_korean_dict.txt --model models/ggml-large-v3-turbo-q5_0.bin)
 mkdir -p "$out"

@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "check.json",
+  "description": "design.md 8.5 check data. speech, screen, cause and consistency are the report's check evidence (report.json CheckEvidence). Provisional: hint screen is scored like auto, and fidelity_ok ignores the delay because T_delay is unset (D-8).",
+  "type": "object",
+  "properties": {
+    "check_id": { "type": "integer", "minimum": 1, "description": "numbers the session's check calls" },
+    "intent_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "the same for a repeat with the same normalized text and start"
+    },
+    "status": { "enum": ["final", "pending", "no_speech"] },
+    "retry_after_ms": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "pending only: wall ms until a pending reason can change"
+    },
+    "speech": { "$ref": "report.json#/$defs/Speech" },
+    "screen": { "$ref": "report.json#/$defs/Screen" },
+    "cause": { "$ref": "report.json#/$defs/Cause" },
+    "consistency": {
+      "type": "array",
+      "description": "the findings of the scenes in the screen window",
+      "items": { "$ref": "defs.json#/$defs/ConsistencyFinding" }
+    }
+  },
+  "required": [
+    "check_id",
+    "intent_id",
+    "status",
+    "retry_after_ms",
+    "speech",
+    "screen",
+    "cause",
+    "consistency"
+  ],
+  "additionalProperties": false,
+  "if": { "properties": { "status": { "const": "pending" } } },
+  "then": { "properties": { "retry_after_ms": { "type": "integer" } } },
+  "else": { "properties": { "retry_after_ms": { "type": "null" } } }
+}

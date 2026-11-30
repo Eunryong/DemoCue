@@ -24,6 +24,7 @@
 #include "democue/sources.h"
 #include "democue_test/temp_path.h"
 #include "fake_clock.h"
+#include "wav_file.h"
 
 namespace democue {
 namespace {
@@ -35,7 +36,6 @@ using std::chrono::microseconds;
 // then 0.5 s of silence. Mono, like the narration tracks; a stereo downmix follows FFmpeg's default
 // center mix level (as `ffmpeg -ac 1`), which this test does not pin.
 constexpr std::uint32_t kWavRate = 48000;
-constexpr std::uint16_t kWavChannels = 1;
 constexpr std::uint32_t kToneFrames = kWavRate / 2;
 constexpr std::uint32_t kWavFrames = kWavRate;
 constexpr double kToneHz = 1000;
@@ -47,42 +47,14 @@ fs::path temp_path(const std::string& extension) {
   return test::unique_temp_path("audio") += extension;
 }
 
-void put_tag(std::ofstream& out, std::string_view tag) {
-  out.write(tag.data(), static_cast<std::streamsize>(tag.size()));
-}
-
-template <typename T>
-void put(std::ofstream& out, T value) {
-  out.write(reinterpret_cast<const char*>(&value), sizeof value);  // NOLINT: raw little-endian
-}
-
 void write_wav(const fs::path& path) {
-  constexpr std::uint16_t kBits = 16;
-  constexpr std::uint16_t kBitsPerByte = 8;
-  constexpr std::uint16_t kBytesPerFrame = kWavChannels * kBits / kBitsPerByte;
-  constexpr std::uint32_t kFmtSize = 16;
-  constexpr std::uint16_t kPcm = 1;
-  constexpr std::uint32_t kHeaderRest = 36;
-  const std::uint32_t data_size = kWavFrames * kBytesPerFrame;
-  std::ofstream out(path, std::ios::binary);
-  put_tag(out, "RIFF");
-  put(out, kHeaderRest + data_size);
-  put_tag(out, "WAVEfmt ");
-  put(out, kFmtSize);
-  put(out, kPcm);
-  put(out, kWavChannels);
-  put(out, kWavRate);
-  put(out, kWavRate * kBytesPerFrame);
-  put(out, kBytesPerFrame);
-  put(out, kBits);
-  put_tag(out, "data");
-  put(out, data_size);
+  std::vector<std::int16_t> samples(kWavFrames);
   for (std::uint32_t i = 0; i < kWavFrames; ++i) {
     const double phase = 2 * std::numbers::pi * kToneHz * i / kWavRate;
     const double value = i < kToneFrames ? kToneAmplitude * std::sin(phase) : 0;
-    const auto sample = static_cast<std::int16_t>(std::lround(value * kInt16Full));
-    put(out, sample);
+    samples.at(i) = static_cast<std::int16_t>(std::lround(value * kInt16Full));
   }
+  test::write_wav(path, kWavRate, samples);
 }
 
 class TempFile {
@@ -203,6 +175,24 @@ TEST(FileAudioSourceTest, OffsetPlacesTheFileOnTheSessionTimeline) {
 
   const Played early = play(wav.path(), std::nullopt, clock, metrics, -kOffsetMs);
   EXPECT_TRUE(std::ranges::equal(early.samples, std::span(track).subspan(kOffsetSamples)));
+}
+
+TEST(FileAudioSourceTest, StopEndsPlaybackBeforeTheNextBlockAndClosesTheRing) {
+  constexpr std::int64_t kBlockSamples = 320;  // 20 ms
+  const TempFile wav(".wav");
+  write_wav(wav.path());
+  test::GatedClock clock;
+  PipelineMetrics metrics;
+  AudioRing ring(AudioBackpressure::kBlock);
+  {
+    FileAudioSource source(wav.path(), 1.0, 0);
+    source.start(ring, clock, metrics);
+    clock.wait_until_asleep();  // block 0 waits until it has played
+    source.stop();
+    clock.open();
+  }
+  EXPECT_EQ(ring.written(), kBlockSamples);
+  EXPECT_TRUE(ring.closed());
 }
 
 TEST(FileAudioSourceTest, TellsVideoFromAudioOnlyFiles) {

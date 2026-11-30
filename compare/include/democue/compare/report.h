@@ -49,13 +49,55 @@ inline constexpr std::array<std::int64_t, 10> kShiftProbeMs{
 
 enum class Cause : std::uint8_t { kNone, kTts, kScreenTiming, kContent, kUnknown };
 
-// Comparison 1 of one script line against the whole session (design.md 6.6 SpeechFidelity with
-// timing_basis none: an offline script has no times, D-27 A).
+// design.md 6.5 comparable_hint (D-16 C). kScreen is scored like kAuto until a rule needs it.
+enum class Hint : std::uint8_t { kAuto, kScreen, kNone };
+
+// The agent's check (design.md 6.5, 8.5) as a narration unit, in media time.
+struct TimedIntent {
+  std::int64_t intent_id = 0;
+  std::string text;
+  std::int64_t t_start_ms = 0;
+  std::optional<std::int64_t> t_end_ms;  // absent: still speaking (8.5 without --end)
+  Hint hint = Hint::kAuto;
+};
+
+// What the narration units are: heard sentences when there is no script, script lines without
+// times (D-27 A, comparison 1 against the whole session), or the agent's timed intents
+// (comparison 1 in each intent's 7.2 window).
+struct HeardSentences {};
+struct ScriptLines {
+  std::span<const std::string> lines;
+};
+struct TimedIntents {
+  std::vector<TimedIntent> intents;
+  std::int64_t now_ms = 0;  // an open end is taken as now
+};
+using Units = std::variant<HeardSentences, ScriptLines, TimedIntents>;
+
+struct ScriptLine {
+  std::size_t index = 0;  // 0-based
+};
+
+// design.md 7.2 step 5: the intent's aligned span overlaps another intent's aligned span.
+struct Overlap {
+  std::int64_t with_utterance_id = 0;  // the final holding the shared stretch (6.6, 8.5)
+  std::int64_t overlap_ms = 0;
+};
+
+// The timing half of 6.6 SpeechFidelity, which only timed intents have.
+struct IntentTiming {
+  std::int64_t intent_id = 0;
+  std::optional<std::int64_t> delay_ms;  // actual start - intent start; absent when unheard
+  std::optional<Overlap> overlap;
+};
+
+// Comparison 1 of one script line or timed intent (design.md 6.6 SpeechFidelity).
 struct SpeechCheck {
-  std::size_t line = 0;  // 0-based script line
+  std::variant<ScriptLine, IntentTiming> unit;
   std::string intended;
-  ScriptAlignment alignment;  // all `missing` when the line was not heard
-  bool ok = false;            // coverage >= T_cov and no substituted word
+  ScriptAlignment alignment;  // all `missing` when the unit was not heard
+  // coverage >= T_cov and no substituted word. No |delay_ms| <= T_delay: D-8 has not set T_delay.
+  bool ok = false;
 };
 
 struct MatchedBlock {
@@ -88,6 +130,7 @@ struct SyncScore {
 };
 
 enum class NotComparable : std::uint8_t {
+  kIntroHint,       // 7.5 #1: the agent's hint is none
   kNoContentTerms,  // 7.5 #2
   kNoScreenText,    // 7.5 #3: every scene in the window was OCRed and shows no UI text
   // A scene in the window was never OCRed (dropped or unstable) and the read ones show no UI text
@@ -103,11 +146,12 @@ struct Heard {
   std::int64_t t_end_ms = 0;
 };
 
-// One narration unit's verdict (design.md 6.6). A unit is a script line when a script was given,
-// otherwise a heard sentence.
+// One narration unit's verdict (design.md 6.6).
 struct NarrationCheck {
-  std::int64_t t_ms = 0;              // heard start; for an unheard line, the previous unit's end
-  std::optional<SpeechCheck> speech;  // present iff the unit is a script line
+  // Heard start; for an unheard script line the previous unit's end, for an unheard intent its
+  // start.
+  std::int64_t t_ms = 0;
+  std::optional<SpeechCheck> speech;  // absent iff the unit is a heard sentence
   std::optional<Heard> heard;         // absent iff the line was not heard
   ContentSync screen;
   std::optional<std::int64_t> dtw_offset_ms;  // only when |offset| >= T_shift (7.7)
@@ -147,7 +191,14 @@ struct ConsistencyFinding {
   double confidence = 0;  // min OCR confidence of the evidence (x 0.5 when truncated)
 };
 
-enum class ItemType : std::uint8_t { kSpeechFidelity, kContentSync, kInternalConsistency };
+// design.md 6.8 order. analyze() gives no kPipelineGap: the report adds one per scene whose OCR the
+// snapshot shows dropped.
+enum class ItemType : std::uint8_t {
+  kSpeechFidelity,
+  kContentSync,
+  kInternalConsistency,
+  kPipelineGap,
+};
 
 // design.md 6.8, problems only: a unit with cause != none gives one item whose type follows the
 // cause (tts: speech_fidelity, else content_sync); a finding gives one internal_consistency item.
@@ -156,7 +207,8 @@ struct ReportItem {
   ItemType type = ItemType::kContentSync;
   Cause cause = Cause::kNone;  // findings: kContent, an app-state problem (7.6 table)
   double severity = 0;         // 6.8 "점수 미달 폭"
-  std::size_t index = 0;       // into checks, or into findings for kInternalConsistency
+  // Into checks, findings for kInternalConsistency, or the snapshot's scenes for kPipelineGap.
+  std::size_t index = 0;
 };
 
 struct Report {
@@ -165,10 +217,31 @@ struct Report {
   std::vector<ReportItem> items;             // time order
 };
 
-// The stage 5 verdicts for a finished session: comparison 1 per script line (when `script` is not
-// empty), comparison 2 and the cause per narration unit, unit-to-scene alignment, and the
-// consistency findings of every OCRed scene.
-Report analyze(const Snapshot& snapshot, std::span<const std::string> script,
-               const Thresholds& thresholds);
+// The verdicts over a snapshot: comparison 1 per script line or intent, comparison 2 and the
+// cause per narration unit, unit-to-scene alignment, and the consistency findings of every OCRed
+// scene.
+Report analyze(const Snapshot& snapshot, const Units& narration, const Thresholds& thresholds);
+
+// Whether an intent's verdict can still change (design.md 6.6 status, 7.2 step 6).
+enum class Maturity : std::uint8_t { kFinal, kPending, kNoSpeech };
+
+struct CheckStatus {
+  Maturity maturity = Maturity::kPending;
+  std::optional<std::int64_t> retry_after_ms;  // only when pending: when a reason can change
+};
+
+// What the engine knows at now_ms beyond the snapshot.
+struct LiveState {
+  std::int64_t now_ms = 0;
+  bool speech_open = false;  // VAD speaking, or a partial without its final
+  // Scenes whose OCR can still arrive: OCR in flight, or the current scene before it is stable.
+  // The snapshot holds them as NoOcr::kUnstable.
+  std::span<const std::int64_t> ocr_pending_scenes;
+};
+
+// The status of `check`, analyze's verdict for `intent` over `snapshot`.
+CheckStatus check_status(const Snapshot& snapshot, const TimedIntent& intent,
+                         const NarrationCheck& check, const LiveState& live,
+                         const Thresholds& thresholds);
 
 }  // namespace democue::compare

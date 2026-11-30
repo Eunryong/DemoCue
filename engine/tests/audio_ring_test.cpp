@@ -87,5 +87,24 @@ TEST(AudioRingTest, CloseEndsTheStream) {
   EXPECT_TRUE(ring.closed());
 }
 
+// A failed T5 must not leave T4 waiting for room it will never release.
+TEST(AudioRingTest, ABlockedWriteDropsOnceTheReaderStops) {
+  AudioRing ring(AudioBackpressure::kBlock);
+  std::jthread writer([&] {
+    ring.write(std::vector<float>(kAudioRingSamples));
+    // Waits until the reader stops; then at most the room its last release gave still fits.
+    bool dropped = false;
+    for (int i = 0; i < 3 && !dropped; ++i) {
+      dropped = ring.write(std::vector<float>(kAudioRingSamples));
+    }
+    EXPECT_TRUE(dropped);
+  });
+  while (ring.written() < kCapacity) {
+    std::this_thread::yield();
+  }
+  ring.stop_reading();
+  writer.join();
+}
+
 }  // namespace
 }  // namespace democue

@@ -24,6 +24,7 @@ extern "C" {
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <utility>
@@ -193,12 +194,17 @@ FileAudioSource::FileAudioSource(const fs::path& file, std::optional<double> spe
 }
 
 void FileAudioSource::start(AudioRing& ring, SessionClock& clock, PipelineMetrics& metrics) {
-  thread_ = std::jthread([this, &ring, &clock, &metrics] { run(ring, clock, metrics); });
+  thread_ = std::jthread(
+      [this, &ring, &clock, &metrics] { run(stop_.get_token(), ring, clock, metrics); });
 }
 
-void FileAudioSource::run(AudioRing& ring, SessionClock& clock, PipelineMetrics& metrics) {
+void FileAudioSource::stop() { stop_.request_stop(); }
+
+void FileAudioSource::run(const std::stop_token& stop, AudioRing& ring, SessionClock& clock,
+                          PipelineMetrics& metrics) {
   const std::span<const float> pcm(pcm_);
-  for (std::size_t begin = 0; begin < pcm.size(); begin += kAudioBlockSamples) {
+  for (std::size_t begin = 0; begin < pcm.size() && !stop.stop_requested();
+       begin += kAudioBlockSamples) {
     const auto block = pcm.subspan(begin, std::min(kAudioBlockSamples, pcm.size() - begin));
     if (speed_) {
       const auto block_end = static_cast<double>(begin + block.size());

@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "observe.json",
+  "description": "design.md 8.4 observe data.",
+  "type": "object",
+  "properties": {
+    "scene": {
+      "type": "object",
+      "properties": {
+        "scene_id": { "type": "integer", "minimum": 0 },
+        "started": { "$ref": "defs.json#/$defs/Timestamp" },
+        "stable": { "type": "boolean" },
+        "motion_level": { "type": "number", "minimum": 0 },
+        "ocr_status": { "enum": ["none", "pending", "ready", "dropped", "failed"] },
+        "ocr_age_ms": {
+          "type": ["integer", "null"],
+          "description": "how long before now the OCR'd keyframe was; null unless ocr_status is ready"
+        }
+      },
+      "required": ["scene_id", "started", "stable", "motion_level", "ocr_status", "ocr_age_ms"],
+      "additionalProperties": false
+    },
+    "text_blocks": {
+      "type": "array",
+      "description": "reading order",
+      "items": {
+        "type": "object",
+        "properties": {
+          "block_id": { "type": "string", "description": "{scene_id}:{index in OCR order}" },
+          "text": { "type": "string" },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "bbox": { "$ref": "defs.json#/$defs/BBox" },
+          "line_index": { "type": "integer", "minimum": 0 },
+          "role": { "enum": ["ui", "subtitle"] }
+        },
+        "required": ["block_id", "text", "confidence", "bbox", "line_index", "role"],
+        "additionalProperties": false
+      }
+    },
+    "full_text": { "type": "string", "description": "the listed blocks in reading order" },
+    "change_regions": {
+      "type": "array",
+      "description": "always empty: the engine detects no change regions yet, only new scenes",
+      "items": {
+        "type": "object",
+        "properties": {
+          "bbox": { "$ref": "defs.json#/$defs/BBox" },
+          "area_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+          "t_ms": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["bbox", "area_ratio", "t_ms"],
+        "additionalProperties": false
+      }
+    },
+    "consistency": {
+      "type": "array",
+      "items": { "$ref": "defs.json#/$defs/ConsistencyFinding" }
+    }
+  },
+  "required": ["scene", "text_blocks", "full_text", "change_regions", "consistency"],
+  "additionalProperties": false
+}

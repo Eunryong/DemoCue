@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "wait-speech-end.json",
+  "description": "design.md 8.7 wait-speech-end data. Speech has ended when the VAD is silent and, unless --no-require-final, the last utterance that started has its final.",
+  "type": "object",
+  "properties": {
+    "ended": { "type": "boolean", "description": "false after the timeout or stop; still ok" },
+    "was_speaking": { "type": "boolean", "description": "speech had not ended at the call" },
+    "elapsed_ms": { "type": "integer", "minimum": 0 },
+    "utterance": {
+      "description": "the latest final, or under --no-require-final the utterance still being decoded; null before any",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "properties": {
+            "utterance_id": { "type": "integer", "minimum": 0 },
+            "text": { "type": "string" },
+            "start": { "$ref": "defs.json#/$defs/Timestamp" },
+            "end": { "$ref": "defs.json#/$defs/Timestamp" },
+            "status": { "enum": ["partial", "final"] },
+            "asr_latency_ms": {
+              "type": ["integer", "null"],
+              "description": "finals only: speech end to the final being ready"
+            }
+          },
+          "required": ["utterance_id", "text", "start", "end", "status", "asr_latency_ms"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": ["ended", "was_speaking", "elapsed_ms", "utterance"],
+  "additionalProperties": false
+}

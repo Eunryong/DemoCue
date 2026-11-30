@@ -1,0 +1,57 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "start.json",
+  "description": "design.md 8.2 start data.",
+  "type": "object",
+  "properties": {
+    "session_id": { "type": "string" },
+    "started_at": { "$ref": "defs.json#/$defs/Timestamp" },
+    "video_info": {
+      "type": "object",
+      "properties": {
+        "width": { "type": "integer", "minimum": 0 },
+        "height": { "type": "integer", "minimum": 0 },
+        "fps": { "type": "number", "minimum": 0 },
+        "kind": { "enum": ["file"] }
+      },
+      "required": ["width", "height", "fps", "kind"],
+      "additionalProperties": false
+    },
+    "audio_info": {
+      "type": "object",
+      "properties": {
+        "sample_rate": { "type": "integer", "minimum": 1 },
+        "kind": { "enum": ["file", "from_video"] }
+      },
+      "required": ["sample_rate", "kind"],
+      "additionalProperties": false
+    },
+    "models": {
+      "type": "object",
+      "properties": {
+        "ocr_det": { "type": "string" },
+        "ocr_rec": { "type": "string" },
+        "ocr_runtime": { "enum": ["opencv_dnn", "onnxruntime"] },
+        "asr": { "type": "string" }
+      },
+      "required": ["ocr_det", "ocr_rec", "ocr_runtime", "asr"],
+      "additionalProperties": false
+    },
+    "warmup_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "model loading and engine construction"
+    },
+    "log_dir": { "type": "string" }
+  },
+  "required": [
+    "session_id",
+    "started_at",
+    "video_info",
+    "audio_info",
+    "models",
+    "warmup_ms",
+    "log_dir"
+  ],
+  "additionalProperties": false
+}

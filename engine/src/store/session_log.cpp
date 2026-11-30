@@ -2,22 +2,27 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
 #include "democue/compare/align.h"
+#include "democue/compare/report.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
@@ -44,6 +49,18 @@ std::string_view name(Transition t) {
       return "cut";
     case Transition::kGradual:
       return "gradual";
+  }
+  return "";
+}
+
+std::string_view name(compare::Hint h) {
+  switch (h) {
+    case compare::Hint::kAuto:
+      return "auto";
+    case compare::Hint::kScreen:
+      return "screen";
+    case compare::Hint::kNone:
+      return "none";
   }
   return "";
 }
@@ -190,6 +207,13 @@ std::string json(const compare::IntentAlignment& a) {
       s.inserted, diffs);
 }
 
+// One line per registration or update; the report reads the last line per intent_id.
+std::string json(const compare::TimedIntent& i) {
+  return std::format(
+      R"({{"event":"intent","intent_id":{},"text":{},"t_start_ms":{},"t_end_ms":{},"hint":"{}"}})",
+      i.intent_id, json_string(i.text), i.t_start_ms, json_or_null(i.t_end_ms), name(i.hint));
+}
+
 std::ofstream open_for_writing(const fs::path& file) {
   std::ofstream out(file);
   if (!out) {
@@ -217,30 +241,40 @@ SessionLog::SessionLog(const fs::path& dir, PipelineMetrics& metrics, Backpressu
   scenes_file_ = open_for_writing(dir / "scenes.jsonl");
   utterances_file_ = open_for_writing(dir / "utterances.jsonl");
   alignments_file_ = open_for_writing(dir / "alignments.jsonl");
+  intents_file_ = open_for_writing(dir / "intents.jsonl");
   pending_.reserve(kSessionLogCapacity);
-  writing_.reserve(kSessionLogCapacity);
   pending_asr_.reserve(kSessionLogCapacity);
+  writing_.reserve(2 * kSessionLogCapacity);  // both queues, full
   writing_asr_.reserve(kSessionLogCapacity);
 }
 
-void SessionLog::queue(Event event, bool may_wait) {
-  std::unique_lock lock(pending_mutex_, std::defer_lock);
-  if (may_wait) {
-    lock.lock();
-  } else {
-    // T2 waits only offline (CONTRIBUTING.md 4): if the writer holds the lock for its swap, drop
-    // and count.
-    static_cast<void>(lock.try_lock());
+// One atomic add and a notify, no lock: T2 may call it (CONTRIBUTING.md 4).
+void SessionLog::wake_writer() {
+  generation_.fetch_add(1);
+  generation_.notify_one();
+}
+
+void SessionLog::queue(JournalEvent event, bool may_wait) {
+  {
+    std::unique_lock lock(pending_mutex_, std::defer_lock);
+    if (may_wait) {
+      lock.lock();
+    } else {
+      // T2 waits only offline (CONTRIBUTING.md 4): if the writer holds the lock for its swap, drop
+      // and count.
+      static_cast<void>(lock.try_lock());
+    }
+    if (!lock.owns_lock() || pending_.size() == kSessionLogCapacity) {
+      metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
+      return;
+    }
+    pending_.push_back(std::move(event));
   }
-  if (!lock.owns_lock() || pending_.size() == kSessionLogCapacity) {
-    metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
-    return;
-  }
-  pending_.push_back(std::move(event));
+  wake_writer();
 }
 
 void SessionLog::record(const SceneEvent& event) {
-  queue(std::visit([](const auto& e) -> Event { return e; }, event),
+  queue(std::visit([](const auto& e) -> JournalEvent { return e; }, event),
         policy_ == Backpressure::kBlock);
 }
 
@@ -252,54 +286,93 @@ void SessionLog::record(const Utterance& utterance) { queue_asr(utterance); }
 
 void SessionLog::record(const compare::IntentAlignment& alignment) { queue_asr(alignment); }
 
+void SessionLog::record(const SpeechStarted& started) { queue_asr(started); }
+
+void SessionLog::record(const SpeechEnded& ended) { queue_asr(ended); }
+
+bool SessionLog::record(const compare::TimedIntent& intent) { return queue_asr(intent); }
+
 // T5 may wait here: the writer holds the lock only to swap the vectors, and a final or alignment
 // is worth the wait (CONTRIBUTING.md 4 forbids waits in T2 and T4 only).
-void SessionLog::queue_asr(AsrRecord record) {
-  const std::scoped_lock lock(asr_mutex_);
-  if (pending_asr_.size() == kSessionLogCapacity) {
-    metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
-    return;
-  }
-  pending_asr_.push_back(std::move(record));
-}
-
-void SessionLog::write_asr_records() {
+bool SessionLog::queue_asr(JournalEvent record) {
   {
     const std::scoped_lock lock(asr_mutex_);
-    pending_asr_.swap(writing_asr_);
-  }
-  for (const AsrRecord& record : writing_asr_) {
-    if (const auto* u = std::get_if<Utterance>(&record)) {
-      utterances_file_ << json(*u) << '\n';
-      ++(u->final ? finals_written_ : partials_written_);
-    } else {
-      alignments_file_ << json(std::get<compare::IntentAlignment>(record)) << '\n';
+    // T7 swaps for its last batch under this lock after it has seen closed_, so an event queued
+    // while closed_ reads false is still written. Only request threads record after close.
+    if (closed_.load()) {
+      return false;
     }
+    if (pending_asr_.size() == kSessionLogCapacity) {
+      metrics_.log_dropped.fetch_add(1, std::memory_order_relaxed);
+      return false;
+    }
+    pending_asr_.push_back(std::move(record));
   }
-  writing_asr_.clear();
-  utterances_file_.flush();
-  alignments_file_.flush();
-  check(utterances_file_, dir_ / "utterances.jsonl");
-  check(alignments_file_, dir_ / "alignments.jsonl");
+  wake_writer();
+  return true;
 }
 
-void SessionLog::write_events() {
+bool SessionLog::wait_events() {
+  generation_.wait(seen_);
+  // Read before write_events swaps the queues, so an event queued after the swap changes the
+  // generation again and the next wait returns at once.
+  seen_ = generation_.load();
+  return !closed_.load();
+}
+
+void SessionLog::close() {
+  closed_.store(true);
+  wake_writer();
+}
+
+void SessionLog::write(const JournalEvent& event) {
+  std::visit(
+      [&]<class Event>(const Event& e) {
+        if constexpr (std::is_same_v<Event, Utterance>) {
+          utterances_file_ << json(e) << '\n';
+          ++(e.final ? finals_written_ : partials_written_);
+        } else if constexpr (std::is_same_v<Event, compare::IntentAlignment>) {
+          alignments_file_ << json(e) << '\n';
+        } else if constexpr (std::is_same_v<Event, compare::TimedIntent>) {
+          intents_file_ << json(e) << '\n';
+        } else if constexpr (!std::is_same_v<Event, SpeechStarted> &&
+                             !std::is_same_v<Event, SpeechEnded>) {
+          scenes_file_ << json(e) << '\n';
+        }
+      },
+      event);
+}
+
+std::span<const JournalEvent> SessionLog::write_events() {
+  writing_.clear();
   {
     const std::scoped_lock lock(pending_mutex_);
     pending_.swap(writing_);
   }
-  for (const Event& event : writing_) {
-    scenes_file_ << std::visit([](const auto& e) { return json(e); }, event) << '\n';
+  {
+    const std::scoped_lock lock(asr_mutex_);
+    pending_asr_.swap(writing_asr_);
   }
-  writing_.clear();
-  scenes_file_.flush();
-  check(scenes_file_, dir_ / "scenes.jsonl");
+  writing_.insert(writing_.end(), std::make_move_iterator(writing_asr_.begin()),
+                  std::make_move_iterator(writing_asr_.end()));
+  writing_asr_.clear();
+  for (const JournalEvent& event : writing_) {
+    write(event);
+  }
+  for (auto [file, name] : {
+           std::pair{&scenes_file_, "scenes.jsonl"},
+           std::pair{&utterances_file_, "utterances.jsonl"},
+           std::pair{&alignments_file_, "alignments.jsonl"},
+           std::pair{&intents_file_, "intents.jsonl"},
+       }) {
+    file->flush();
+    check(*file, dir_ / name);
+  }
+  return writing_;
 }
 
 void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
                                std::size_t ocr_queue_depth) {
-  write_events();
-  write_asr_records();
   const double seconds = std::chrono::duration<double>(now - last_time_).count();
   const std::uint64_t in = metrics_.frames_in.load(std::memory_order_relaxed);
   const std::uint64_t processed = metrics_.frames_processed.load(std::memory_order_relaxed);
@@ -336,9 +409,39 @@ void SessionLog::write_metrics(SessionTime now, std::size_t frame_queue_depth,
   last_audio_late_ = audio_late;
 }
 
-void SessionLog::write_summary(SessionTime now) const {
+SessionSummary SessionLog::summary(SessionTime now) const {
+  return {
+      .duration_ms = to_ms(now),
+      .media_end_ms = std::max(metrics_.last_frame_ms.load(), metrics_.audio_end_ms.load()),
+      .counts =
+          {
+              .frames_in = metrics_.frames_in.load(),
+              .frames_processed = metrics_.frames_processed.load(),
+              .frames_dropped = metrics_.frames_dropped_queue_full.load(),
+              .log_dropped = metrics_.log_dropped.load(),
+              .ocr_dropped_queue_full = metrics_.ocr_dropped_queue_full.load(),
+              .ocr_dropped_superseded = metrics_.ocr_dropped_superseded.load(),
+              .audio_dropped_samples = metrics_.audio_dropped_samples.load(),
+              .utterances_final = finals_written_.load(),
+              .utterances_partial = partials_written_.load(),
+              .asr_partial_skipped = metrics_.asr_partial_skipped.load(),
+              .asr_audio_skipped_ms = metrics_.asr_audio_skipped_ms.load(),
+          },
+      .latency_ms =
+          {
+              .vision = latency_stats(metrics_.vision.counts(), LatencyCounts{}),
+              .decode_late = latency_stats(metrics_.decode_late.counts(), LatencyCounts{}),
+              .audio_late = latency_stats(metrics_.audio_late.counts(), LatencyCounts{}),
+          },
+      .report_ready = true,
+  };
+}
+
+void SessionLog::write_summary(const SessionSummary& summary) const {
+  assert(summary.report_ready);
   const fs::path file = dir_ / "summary.json";
   std::ofstream out = open_for_writing(file);
+  const SessionSummary::Counts& c = summary.counts;
   out << std::format(R"({{"duration_ms":{},"media_end_ms":{},)"
                      R"("counts":{{"frames_in":{},"frames_processed":{},"frames_dropped":{},)"
                      R"("log_dropped":{},"ocr_dropped_queue_full":{},"ocr_dropped_superseded":{},)"
@@ -346,16 +449,12 @@ void SessionLog::write_summary(SessionTime now) const {
                      R"("asr_partial_skipped":{},"asr_audio_skipped_ms":{}}},)"
                      R"("latency_ms":{{"vision":{},"decode_late":{},"audio_late":{}}}}})"
                      "\n",
-                     to_ms(now),
-                     std::max(metrics_.last_frame_ms.load(), metrics_.audio_end_ms.load()),
-                     metrics_.frames_in.load(), metrics_.frames_processed.load(),
-                     metrics_.frames_dropped_queue_full.load(), metrics_.log_dropped.load(),
-                     metrics_.ocr_dropped_queue_full.load(), metrics_.ocr_dropped_superseded.load(),
-                     metrics_.audio_dropped_samples.load(), finals_written_, partials_written_,
-                     metrics_.asr_partial_skipped.load(), metrics_.asr_audio_skipped_ms.load(),
-                     json(latency_stats(metrics_.vision.counts(), LatencyCounts{})),
-                     json(latency_stats(metrics_.decode_late.counts(), LatencyCounts{})),
-                     json(latency_stats(metrics_.audio_late.counts(), LatencyCounts{})));
+                     summary.duration_ms, summary.media_end_ms, c.frames_in, c.frames_processed,
+                     c.frames_dropped, c.log_dropped, c.ocr_dropped_queue_full,
+                     c.ocr_dropped_superseded, c.audio_dropped_samples, c.utterances_final,
+                     c.utterances_partial, c.asr_partial_skipped, c.asr_audio_skipped_ms,
+                     json(summary.latency_ms.vision), json(summary.latency_ms.decode_late),
+                     json(summary.latency_ms.audio_late));
   check(out, file);
 }
 

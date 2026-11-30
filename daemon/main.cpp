@@ -7,10 +7,12 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -23,7 +25,10 @@
 #include "dev_bench.h"
 #include "dev_eval.h"
 #include "dev_ocr.h"
+#include "dev_p4.h"
 #include "dev_run.h"
+#include "models.h"
+#include "server.h"
 
 namespace {
 
@@ -34,6 +39,9 @@ constexpr int kExitArgumentError = 2;
 // An hour each way: past the longest session the design measures (P4, 30 minutes), while the
 // leading silence a positive offset adds (16 kHz float) stays under 250 MB.
 constexpr std::int64_t kMaxOffsetMs = 3'600'000;
+
+// design.md 9.4 P4: a 30-minute session.
+constexpr int kP4Minutes = 30;
 
 using Flags = std::map<std::string_view, std::string_view>;
 
@@ -197,21 +205,29 @@ bool run_analyze(const Flags& flags) {
   if (script && inside(*script, flags.at("--out"))) {
     return false;
   }
-  democue::dev::run_dev_analyze({
-      .video = flags.at("--video"),
-      .tts_audio = path_of(flags, "--tts-audio"),
-      .tts_offset_ms = *offset,
-      .script = script,
-      .out = flags.at("--out"),
-      .ocr =
-          {
-              .detector = flags.at("--det"),
-              .recognizer = flags.at("--rec"),
-              .dictionary = flags.at("--dict"),
-          },
-      .whisper = flags.at("--model"),
-      .include_ok = flags.contains("--include-ok"),
-  });
+  const std::filesystem::path det = flags.at("--det");
+  democue::dev::run_dev_analyze(
+      {
+          .video = flags.at("--video"),
+          .tts_audio = path_of(flags, "--tts-audio"),
+          .tts_offset_ms = *offset,
+          .script_file = script,
+          .out = flags.at("--out"),
+          .query =
+              {
+                  .types = {},
+                  .min_severity = 0,
+                  .include_ok = flags.contains("--include-ok"),
+                  .limit = std::numeric_limits<std::int64_t>::max(),
+              },
+      },
+      {
+          .dir = det.parent_path(),
+          .det = det,
+          .rec = flags.at("--rec"),
+          .dict = flags.at("--dict"),
+          .whisper = flags.at("--model"),
+      });
   return true;
 }
 
@@ -221,6 +237,26 @@ bool run_report(const Flags& flags) {
       flags.at("--log-dir"),
       thresholds ? democue::compare::read_thresholds(*thresholds) : democue::compare::kThresholds,
       flags.contains("--include-ok"));
+  return true;
+}
+
+bool run_p4(const Flags& flags) {
+  int minutes = kP4Minutes;
+  if (const auto text = get(flags, "--minutes")) {
+    const char* last = std::to_address(text->end());
+    const auto [end, error] = std::from_chars(std::to_address(text->begin()), last, minutes);
+    if (error != std::errc() || end != last || minutes <= 0) {
+      return false;
+    }
+  }
+  democue::dev::run_dev_p4({
+      .video = flags.at("--video"),
+      .audio_kind = std::string(get(flags, "--audio-kind").value_or("from_video")),
+      .audio = path_of(flags, "--audio"),
+      .minutes = minutes,
+      .out = flags.at("--out"),
+      .democue = path_of(flags, "--democue"),
+  });
   return true;
 }
 
@@ -253,8 +289,15 @@ constexpr std::array<std::string_view, 3> kAnalyzeOptional{
 constexpr std::array<std::string_view, 1> kReportRequired{"--log-dir"};
 constexpr std::array<std::string_view, 1> kReportOptional{"--thresholds"};
 constexpr std::array<std::string_view, 1> kIncludeOk{"--include-ok"};
+constexpr std::array<std::string_view, 2> kP4Required{"--video", "--out"};
+constexpr std::array<std::string_view, 4> kP4Optional{
+    "--audio-kind",
+    "--audio",
+    "--minutes",
+    "--democue",
+};
 
-constexpr std::array<DevCommand, 6> kCommands{{
+constexpr std::array<DevCommand, 7> kCommands{{
     {
         .name = "ocr",
         .usage = "democued dev ocr --images <dir> --labels <dir> --det <onnx> --rec <onnx> "
@@ -310,6 +353,15 @@ constexpr std::array<DevCommand, 6> kCommands{{
         .switches = kIncludeOk,
         .run = run_report,
     },
+    {
+        .name = "p4",
+        .usage = "democued dev p4 --video <media> [--audio-kind from_video|file [--audio <media>]] "
+                 "[--minutes <n>] --out <dir> [--democue <path>]",
+        .required = kP4Required,
+        .optional = kP4Optional,
+        .switches = {},
+        .run = run_p4,
+    },
 }};  // NOLINT(readability-trailing-comma): the outer braces are std::array's own aggregate
 
 int usage_error() {
@@ -322,14 +374,19 @@ int usage_error() {
 
 }  // namespace
 
-// Dev commands are for people, not agents: plain-text output, no JSON envelope (CONTRIBUTING.md 4
-// covers agent commands).
+// `serve` is the agent commands' daemon, which democue spawns. Dev commands are for people, not
+// agents: plain-text output, no JSON envelope (CONTRIBUTING.md 4 covers agent commands).
 int main(int argc, char** argv) {
   // One boundary for files, models and OpenCV: any failure ends the run with exit 1.
   try {
     const auto raw = std::span(argv, static_cast<std::size_t>(argc));
     const std::vector<std::string_view> args(raw.begin(), raw.end());
     const auto command = std::span(args).subspan(std::min<std::size_t>(args.size(), 1));
+    if (!command.empty() && command.front() == "serve") {
+      return democue::daemon::run_serve(command.subspan(1),
+                                        democue::daemon::model_files(DEMOCUE_MODEL_DIR),
+                                        democue::daemon::load_models);
+    }
     if (command.size() < 2 || command.front() != "dev") {
       return usage_error();
     }

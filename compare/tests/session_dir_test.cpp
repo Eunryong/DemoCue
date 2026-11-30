@@ -5,13 +5,16 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
+#include "democue/protocol/time.h"
 #include "democue/speech.h"
 #include "democue_test/temp_path.h"
 
@@ -107,12 +110,48 @@ TEST(SessionDirTest, ReadsFinalUtterancesOnly) {
 
 TEST(SessionDirTest, SumsEveryDropCounterOfTheSummary) {
   const SessionDir session = read_session_dir(fixture());
-  EXPECT_EQ(session.wall_time_ms, 4500);
+  ASSERT_TRUE(session.summary.has_value());
+  const SessionSummary summary = session.summary.value_or(SessionSummary{});
+  EXPECT_EQ(summary.wall_time_ms, 4500);
   EXPECT_EQ(session.media_end_ms, 9000);
   // frames 1 + log 2 + OCR superseded 1 + audio samples 320 + ASR skipped 500 ms; skipped
   // partials are not dropped work.
-  EXPECT_EQ(session.dropped_total, 824U);
-  EXPECT_EQ(session.asr_gap_ms, 500);
+  EXPECT_EQ(summary.dropped_total, 824U);
+  EXPECT_EQ(summary.asr_gap_ms, 500);
+}
+
+// A running session has no summary.json yet; its media ends at the latest logged time, here the
+// start of scene 2, after the last utterance.
+TEST(SessionDirTest, LiveLogWithoutSummaryEndsAtItsLastEvent) {
+  const SessionCopy session;
+  fs::remove(session.path() / "summary.json");
+  const SessionDir read = read_session_dir(session.path());
+  EXPECT_FALSE(read.summary.has_value());
+  EXPECT_EQ(read.media_end_ms, 5200);
+  EXPECT_EQ(read.snapshot.scenes.back().t_end_ms, 5200);
+}
+
+TEST(SessionDirTest, LiveLogEndsAtALaterUtterance) {
+  const SessionCopy session;
+  fs::remove(session.path() / "summary.json");
+  std::ofstream(session.path() / "utterances.jsonl", std::ios::app)
+      << R"({"event":"utterance","utterance_id":1,"status":"partial","t_start_ms":6000,)"
+         R"("t_end_ms":6400,"text":"배","words":[],"avg_prob":0,"degraded":false,)"
+         R"("asr_latency_ms":null,"decode_ms":null})"
+      << '\n';
+  EXPECT_EQ(read_session_dir(session.path()).media_end_ms, 6400);
+}
+
+// The live writer may be mid-line when the report reads the file.
+TEST(SessionDirTest, LastLineWithoutItsNewlineIsLeftOut) {
+  const SessionCopy session;
+  std::ofstream(session.path() / "utterances.jsonl", std::ios::app)
+      << R"({"event":"utterance","utterance_id":1,"status":"final","t_sta)";
+  std::ofstream(session.path() / "scenes.jsonl", std::ios::app)
+      << R"({"event":"scene_start","scene_id":3,"t_ms":6000,"transition":"cut"})";
+  const SessionDir read = read_session_dir(session.path());
+  EXPECT_EQ(read.snapshot.finals.size(), 1U);
+  EXPECT_EQ(read.snapshot.scenes.size(), 3U);
 }
 
 TEST(SessionDirTest, ReadsTheAnalyzeInputsAndSkipsBlankScriptLines) {
@@ -180,14 +219,96 @@ TEST(SessionDirTest, NonUtf8ScriptLineIsNamedByFileAndLine) {
   EXPECT_NE(read_error(session.path()).find("script.txt:2:"), std::string::npos);
 }
 
-TEST(SessionDirTest, OcrForAnUnknownSceneIsMalformed) {
+// Under real-time backpressure the log may drop a scene_start (log_dropped) and keep its OCR.
+TEST(SessionDirTest, OcrForAnUnknownSceneIsSkippedAndCounted) {
   const SessionCopy session;
-  session.write("scenes.jsonl",
-                R"({"event":"scene_ocr","scene_id":7,"ocr_status":"dropped","reason":"queue_full"})"
-                "\n");
-  const std::string error = read_error(session.path());
-  EXPECT_NE(error.find("scenes.jsonl:1:"), std::string::npos) << error;
-  EXPECT_NE(error.find("unknown scene 7"), std::string::npos) << error;
+  std::ofstream(session.path() / "scenes.jsonl", std::ios::app)
+      << R"({"event":"scene_ocr","scene_id":7,"ocr_status":"dropped","reason":"queue_full"})"
+      << '\n';
+  const SessionDir read = read_session_dir(session.path());
+  EXPECT_EQ(read.ocr_skipped_scenes, 1U);
+  EXPECT_EQ(read.snapshot.scenes.size(), 3U);
+  EXPECT_EQ(read_session_dir(fixture()).ocr_skipped_scenes, 0U);
+}
+
+TEST(SessionDirTest, SessionJsonGivesTheWallClock) {
+  constexpr double kSpeed = 2;
+  const SessionCopy session;
+  EXPECT_FALSE(read_session_dir(session.path()).wall.has_value());
+  session.write("session.json", R"({"session_id":"s-1","started_at":{"t_ms":0,)"
+                                R"("wall":"2026-11-28T11:27:00.250Z"},"speed":2,)"
+                                R"("video":"/v.mp4","audio_kind":"from_video","audio":null,)"
+                                R"("audio_offset_ms":0})");
+  const SessionDir read = read_session_dir(session.path());
+  ASSERT_TRUE(read.wall.has_value());
+  const proto::WallClock wall = read.wall.value_or(proto::WallClock{});
+  EXPECT_EQ(proto::format_wall(wall.start), "2026-11-28T11:27:00.250Z");
+  EXPECT_DOUBLE_EQ(wall.speed, kSpeed);
+}
+
+TEST(SessionDirTest, SessionJsonWithASessionTimeIsMalformed) {
+  const SessionCopy session;
+  session.write("session.json", R"({"started_at":{"t_ms":0,"wall":"s:0"},"speed":1})");
+  EXPECT_NE(read_error(session.path()).find("session.json"), std::string::npos);
+}
+
+constexpr const char* kIntents =
+    R"({"event":"intent","intent_id":2,"text":"배터리는 80%","t_start_ms":5000,"t_end_ms":null,)"
+    R"("hint":"auto"})"
+    "\n"
+    R"({"event":"intent","intent_id":1,"text":"도착까지 5분","t_start_ms":500,"t_end_ms":null,)"
+    R"("hint":"auto"})"
+    "\n"
+    R"({"event":"intent","intent_id":1,"text":"도착까지 5분","t_start_ms":500,"t_end_ms":2500,)"
+    R"("hint":"none"})"
+    "\n";
+
+TEST(SessionDirTest, IntentsKeepTheLastLinePerIdInIdOrder) {
+  const SessionCopy session;
+  EXPECT_TRUE(read_session_dir(session.path()).intents.empty());
+  session.write("intents.jsonl", kIntents);
+  const std::vector<TimedIntent> intents = read_session_dir(session.path()).intents;
+  ASSERT_EQ(intents.size(), 2U);
+  EXPECT_EQ(intents.at(0).intent_id, 1);
+  EXPECT_EQ(intents.at(0).text, "도착까지 5분");
+  EXPECT_EQ(intents.at(0).t_start_ms, 500);
+  EXPECT_EQ(intents.at(0).t_end_ms, 2500);
+  EXPECT_EQ(intents.at(0).hint, Hint::kNone);
+  EXPECT_EQ(intents.at(1).intent_id, 2);
+  EXPECT_EQ(intents.at(1).t_end_ms, std::nullopt);
+  EXPECT_EQ(intents.at(1).hint, Hint::kAuto);
+}
+
+TEST(SessionDirTest, UnknownHintIsNamedByFileAndLine) {
+  const SessionCopy session;
+  session.write("intents.jsonl", R"({"event":"intent","intent_id":1,"text":"a","t_start_ms":0,)"
+                                 R"("t_end_ms":null,"hint":"later"})"
+                                 "\n");
+  EXPECT_NE(read_error(session.path()).find("intents.jsonl:1:"), std::string::npos);
+}
+
+// The units of the report: the agent's intents, else the script, else what was heard.
+TEST(SessionDirTest, AnalyzesIntentsThenScriptThenHeardSentences) {
+  const SessionCopy session;
+  const Report scripted = analyze_session(read_session_dir(session.path()), kThresholds);
+  ASSERT_EQ(scripted.checks.size(), 2U);
+  ASSERT_TRUE(scripted.checks.at(0).speech.has_value());
+  const SpeechCheck line = scripted.checks.at(0).speech.value_or(SpeechCheck{});
+  EXPECT_TRUE(std::holds_alternative<ScriptLine>(line.unit));
+
+  session.write("intents.jsonl", kIntents);
+  const Report intended = analyze_session(read_session_dir(session.path()), kThresholds);
+  ASSERT_EQ(intended.checks.size(), 2U);
+  ASSERT_TRUE(intended.checks.at(0).speech.has_value());
+  const SpeechCheck intent = intended.checks.at(0).speech.value_or(SpeechCheck{});
+  EXPECT_EQ(std::get<IntentTiming>(intent.unit).intent_id, 1);
+  EXPECT_EQ(std::get<NotComparable>(intended.checks.at(0).screen), NotComparable::kIntroHint);
+
+  fs::remove(session.path() / "intents.jsonl");
+  fs::remove(session.path() / "script.txt");
+  const Report heard = analyze_session(read_session_dir(session.path()), kThresholds);
+  ASSERT_EQ(heard.checks.size(), 1U);
+  EXPECT_FALSE(heard.checks.at(0).speech.has_value());
 }
 
 TEST(SessionDirTest, MissingFieldIsNamedByFile) {

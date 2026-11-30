@@ -1,0 +1,7 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "analyze.json",
+  "description": "design.md 8.9 democue analyze data: the report of the analysis (report.json), which always has input and processing.",
+  "allOf": [{ "$ref": "report.json" }],
+  "required": ["input", "processing"]
+}

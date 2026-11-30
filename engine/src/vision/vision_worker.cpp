@@ -43,8 +43,11 @@ double VisionWorker::changed_share(const cv::Mat& reference, int pixel_delta) {
 double VisionWorker::update_motion(double moving_share) {
   motion_.at(motion_next_) = moving_share;
   motion_next_ = (motion_next_ + 1) % motion_.size();
-  return std::reduce(motion_.begin(), motion_.end()) / static_cast<double>(motion_.size());
+  motion_level_ = std::reduce(motion_.begin(), motion_.end()) / static_cast<double>(motion_.size());
+  return motion_level_;
 }
+
+double VisionWorker::motion() const { return motion_level_; }
 
 double VisionWorker::sharpness() {
   cv::Laplacian(gray_, laplacian_, CV_32F);
