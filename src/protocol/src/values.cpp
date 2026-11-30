@@ -21,6 +21,7 @@
 #include "democue/protocol/commands.h"
 #include "democue/protocol/errors.h"
 #include "democue/protocol/time.h"
+#include "democue/shared/utf8.h"
 
 namespace democue::proto {
 
@@ -58,10 +59,9 @@ std::optional<BBox> parse_bbox(sv text) {
 
 // UTF-8 code points: the lengths in design.md 8 count characters, not bytes.
 std::size_t characters(sv text) {
-  constexpr unsigned kTopTwoBits = 0xC0U;
-  constexpr unsigned kContinuation = 0x80U;  // 10xxxxxx continues a code point
-  return static_cast<std::size_t>(std::ranges::count_if(
-      text, [](char c) { return (static_cast<unsigned char>(c) & kTopTwoBits) != kContinuation; }));
+  return static_cast<std::size_t>(std::ranges::count_if(text, [](char c) {
+    return (static_cast<unsigned char>(c) & kContinuationMask) != kContinuationTag;
+  }));
 }
 
 std::optional<Choice> choose(const Flag& flag, sv text) {

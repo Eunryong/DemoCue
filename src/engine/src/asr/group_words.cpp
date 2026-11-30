@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "democue/asr.h"
+#include "democue/shared/utf8.h"
 #include "democue/speech.h"
 
 namespace democue {
@@ -18,14 +19,12 @@ constexpr std::size_t kMaxUtf8Length = 4;
 
 // Bytes in a UTF-8 sequence that starts with `lead`; 0 for a continuation byte.
 std::size_t sequence_length(unsigned char lead) {
-  constexpr unsigned char kContinuationMask = 0xC0;
-  constexpr unsigned char kContinuation = 0x80;
   constexpr unsigned char kThreeByteLead = 0xE0;
   constexpr unsigned char kFourByteLead = 0xF0;
-  if ((lead & kContinuationMask) == kContinuation) {
+  if ((lead & kContinuationMask) == kContinuationTag) {
     return 0;
   }
-  if (lead < kContinuation) {
+  if (lead < kContinuationTag) {
     return 1;
   }
   if (lead < kThreeByteLead) {

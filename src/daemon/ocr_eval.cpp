@@ -17,6 +17,7 @@
 
 #include "democue/ocr.h"
 #include "democue/shared/units.h"
+#include "democue/shared/utf8.h"
 
 namespace democue::dev {
 
@@ -41,13 +42,6 @@ constexpr std::array<LeadByte, 4> kLeadBytes{
         {.mask = 0xF8U, .value = 0xF0U, .payload = 0x07U, .min = 0x10000},
     },
 };
-constexpr unsigned kContinuationMask = 0xC0U;
-constexpr unsigned kContinuationValue = 0x80U;
-constexpr unsigned kContinuationPayload = 0x3FU;
-constexpr unsigned kContinuationBits = 6;
-constexpr char32_t kMaxCodePoint = 0x10FFFF;
-constexpr char32_t kSurrogateFirst = 0xD800;
-constexpr char32_t kSurrogateLast = 0xDFFF;
 
 constexpr std::u32string_view kWhitespace = U" \t\n\v\f\r 　";
 
@@ -175,10 +169,10 @@ std::optional<std::u32string> decode_utf8(std::string_view utf8) {
     auto cp = static_cast<char32_t>(lead & kind->payload);
     for (const char c : utf8.substr(1, length - 1)) {
       const auto next = static_cast<unsigned char>(c);
-      if ((next & kContinuationMask) != kContinuationValue) {
+      if ((next & kContinuationMask) != kContinuationTag) {
         return std::nullopt;
       }
-      cp = (cp << kContinuationBits) | (next & kContinuationPayload);
+      cp = (cp << kContinuationShift) | (next & kContinuationPayload);
     }
     if (cp < kind->min || cp > kMaxCodePoint || (cp >= kSurrogateFirst && cp <= kSurrogateLast)) {
       return std::nullopt;

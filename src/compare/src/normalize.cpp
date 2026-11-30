@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "democue/shared/utf8.h"
 #include "hangul.h"
 #include "numbers.h"
 
@@ -17,13 +18,6 @@ namespace democue::compare {
 namespace {
 
 constexpr char32_t kAsciiLimit = 0x80;
-constexpr char32_t kContinuationMask = 0xC0;
-constexpr char32_t kContinuationTag = 0x80;
-constexpr char32_t kContinuationBits = 0x3F;
-constexpr unsigned kContinuationShift = 6;
-constexpr char32_t kSurrogateFirst = 0xD800;
-constexpr char32_t kSurrogateLast = 0xDFFF;
-constexpr char32_t kUnicodeLast = 0x10FFFF;
 constexpr char32_t kFullwidthFirst = 0xFF01;
 constexpr char32_t kFullwidthLast = 0xFF5E;
 constexpr char32_t kFullwidthToAscii = 0xFEE0;
@@ -64,9 +58,9 @@ Decoded decode_one(std::string_view s) {
     if ((byte & kContinuationMask) != kContinuationTag) {
       return {};
     }
-    cp = (cp << kContinuationShift) | (byte & kContinuationBits);
+    cp = (cp << kContinuationShift) | (byte & kContinuationPayload);
   }
-  if (cp < form->min || cp > kUnicodeLast || (cp >= kSurrogateFirst && cp <= kSurrogateLast)) {
+  if (cp < form->min || cp > kMaxCodePoint || (cp >= kSurrogateFirst && cp <= kSurrogateLast)) {
     return {};
   }
   return {.cp = cp, .length = form->length};
@@ -86,7 +80,7 @@ void append_utf8(std::string& out, char32_t cp) {
   out += static_cast<char>(form.lead_tag | (cp >> (kContinuationShift * tail)));
   for (std::size_t i = tail; i-- > 0;) {
     out += static_cast<char>(kContinuationTag |
-                             ((cp >> (kContinuationShift * i)) & kContinuationBits));
+                             ((cp >> (kContinuationShift * i)) & kContinuationPayload));
   }
 }
 
