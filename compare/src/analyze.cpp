@@ -281,16 +281,21 @@ std::vector<ReportItem> problem_items(const Report& report, const Screens& scree
   return items;
 }
 
-}  // namespace
-
-Report analyze(const Snapshot& snapshot, const Units& narration, const Thresholds& thresholds) {
-  const Screens screens = read_screens(snapshot.scenes);
-  std::vector<Unit> units = units_of(narration, snapshot, thresholds);
+std::vector<UnitTerms> terms_of(const std::vector<Unit>& units) {
   std::vector<UnitTerms> terms;
   terms.reserve(units.size());
   for (const Unit& unit : units) {
     terms.push_back({.terms = content_terms(unit.words), .rows = {}});
   }
+  return terms;
+}
+
+}  // namespace
+
+Report analyze(const Snapshot& snapshot, const Units& narration, const Thresholds& thresholds) {
+  const Screens screens = read_screens(snapshot.scenes);
+  std::vector<Unit> units = units_of(narration, snapshot, thresholds);
+  std::vector<UnitTerms> terms = terms_of(units);
   const MatchTable table = build_match_table(index_terms(terms), screens, thresholds);
   Report report;
   std::vector<AlignedUnit> aligned;
