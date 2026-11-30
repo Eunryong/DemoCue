@@ -58,6 +58,15 @@ inline std::string read_all(int fd) {
   return text;
 }
 
+// Writes `input` to the child's stdin and closes it. Even an empty write raises SIGPIPE once a
+// fast child has exited, so nothing is written then.
+inline void write_input(int fd, const std::string& input) {
+  if (!input.empty()) {
+    EXPECT_EQ(::write(fd, input.data(), input.size()), std::ssize(input));
+  }
+  ::close(fd);
+}
+
 }  // namespace cli_detail
 
 // Runs the democue executable `program` with XDG_RUNTIME_DIR=runtime_base and `input` on stdin.
@@ -89,8 +98,7 @@ inline Printed run_democue(const std::string& program, const std::vector<std::st
   posix_spawn_file_actions_destroy(&actions);
   ::close(out.at(1));
   ::close(in.at(0));
-  EXPECT_EQ(::write(in.at(1), input.data(), input.size()), std::ssize(input));
-  ::close(in.at(1));
+  cli_detail::write_input(in.at(1), input);
   const std::string printed = cli_detail::read_all(out.at(0));
   ::close(out.at(0));
   int status = 0;
