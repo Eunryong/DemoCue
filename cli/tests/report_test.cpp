@@ -11,6 +11,7 @@
 #include "cli_run.h"
 #include "democue/protocol/runtime.h"
 #include "democue/protocol/time.h"
+#include "democue_test/cli.h"
 
 namespace {
 

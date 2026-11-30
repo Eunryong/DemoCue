@@ -1,4 +1,4 @@
-#include "cli_run.h"
+#include "democue_test/cli.h"
 
 #include <gtest/gtest.h>
 #include <sys/socket.h>
@@ -22,12 +22,12 @@
 #include <variant>
 #include <vector>
 
+#include "cli_run.h"
 #include "democue/protocol/envelope.h"
 #include "democue/protocol/errors.h"
 #include "democue/protocol/framing.h"
 #include "democue/protocol/runtime.h"
 #include "democue_test/schema.h"
-#include "democue_test/temp_path.h"
 
 namespace {
 
