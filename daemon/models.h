@@ -29,4 +29,7 @@ ModelFiles model_files(const std::filesystem::path& dir);
 // daemon. Throws when a model cannot be loaded.
 using LoadEngines = std::function<Engines(const ModelFiles&)>;
 
+// The real OCR and ASR engines from `files`.
+Engines load_models(const ModelFiles& files);
+
 }  // namespace democue::daemon

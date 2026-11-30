@@ -17,7 +17,21 @@ target_include_directories(democued_fakes PUBLIC . PRIVATE ${PROJECT_SOURCE_DIR}
 target_link_libraries(democued_fakes PUBLIC democued_server PRIVATE opencv_videoio)
 target_compile_options(democued_fakes PRIVATE ${DEMOCUE_WARNINGS})
 
-add_executable(democued_server_tests daemon_test.cpp session_test.cpp)
+# democued's server with the fake engines, as fake-bin/democued beside a copy of democue: the
+# end-to-end tests run the real CLI against a model-free daemon without any environment override.
+# The copy is its own rule so it follows every rebuild of democue.
+set(DEMOCUE_FAKE_BIN ${CMAKE_BINARY_DIR}/fake-bin)
+add_executable(fake_democued fake_democued.cpp)
+target_link_libraries(fake_democued PRIVATE democued_fakes)
+set_target_properties(fake_democued PROPERTIES
+  OUTPUT_NAME democued RUNTIME_OUTPUT_DIRECTORY ${DEMOCUE_FAKE_BIN})
+target_compile_options(fake_democued PRIVATE ${DEMOCUE_WARNINGS})
+add_custom_command(OUTPUT ${DEMOCUE_FAKE_BIN}/democue
+  COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:democue> ${DEMOCUE_FAKE_BIN}/democue
+  DEPENDS democue)
+add_custom_target(fake_democue ALL DEPENDS ${DEMOCUE_FAKE_BIN}/democue)
+
+add_executable(democued_server_tests daemon_test.cpp server_test.cpp session_test.cpp)
 target_link_libraries(democued_server_tests PRIVATE
   democued_fakes democue_test_schema GTest::gtest_main)
 target_compile_definitions(democued_server_tests PRIVATE

@@ -24,6 +24,8 @@
 #include "dev_eval.h"
 #include "dev_ocr.h"
 #include "dev_run.h"
+#include "models.h"
+#include "server.h"
 
 namespace {
 
@@ -322,14 +324,19 @@ int usage_error() {
 
 }  // namespace
 
-// Dev commands are for people, not agents: plain-text output, no JSON envelope (CONTRIBUTING.md 4
-// covers agent commands).
+// `serve` is the agent commands' daemon, which democue spawns. Dev commands are for people, not
+// agents: plain-text output, no JSON envelope (CONTRIBUTING.md 4 covers agent commands).
 int main(int argc, char** argv) {
   // One boundary for files, models and OpenCV: any failure ends the run with exit 1.
   try {
     const auto raw = std::span(argv, static_cast<std::size_t>(argc));
     const std::vector<std::string_view> args(raw.begin(), raw.end());
     const auto command = std::span(args).subspan(std::min<std::size_t>(args.size(), 1));
+    if (!command.empty() && command.front() == "serve") {
+      return democue::daemon::run_serve(command.subspan(1),
+                                        democue::daemon::model_files(DEMOCUE_MODEL_DIR),
+                                        democue::daemon::load_models);
+    }
     if (command.size() < 2 || command.front() != "dev") {
       return usage_error();
     }

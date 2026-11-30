@@ -24,7 +24,7 @@ target_link_libraries(democued_dev_bench PUBLIC democued_asr_eval democued_ocr_e
 target_compile_options(democued_dev_bench PRIVATE ${DEMOCUE_WARNINGS})
 
 # The agent commands' server: sessions, handlers and the socket loop (docs/decisions/D-23-democued.md).
-add_library(democued_server STATIC daemon.cpp models.cpp session.cpp)
+add_library(democued_server STATIC daemon.cpp models.cpp server.cpp session.cpp)
 target_include_directories(democued_server PUBLIC .)
 target_link_libraries(democued_server PUBLIC democue_engine democue_protocol PRIVATE opencv_videoio)
 target_compile_options(democued_server PRIVATE ${DEMOCUE_WARNINGS})
@@ -34,8 +34,10 @@ add_executable(democued main.cpp dev_analyze.cpp dev_ocr.cpp dev_run.cpp)
 # videoio is named before imgcodecs, which it depends on, so the static imgcodecs is linked once.
 target_link_libraries(democued PRIVATE
   democued_dev_bench democued_report_eval democued_asr_eval democued_ocr_eval democued_scene_eval
-  democue_report democue_engine
+  democued_server democue_report democue_engine
   opencv_videoio opencv_imgcodecs)
+# start takes no model paths (design.md 8.2); installation is outside stage 6 (provisional).
+target_compile_definitions(democued PRIVATE DEMOCUE_MODEL_DIR="${PROJECT_SOURCE_DIR}/models")
 target_compile_options(democued PRIVATE ${DEMOCUE_WARNINGS})
 
 add_subdirectory(tests)
