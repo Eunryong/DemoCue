@@ -1,0 +1,78 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "defs.json",
+  "description": "design.md 8.10 common types, referenced as defs.json#/$defs/<name>.",
+  "$defs": {
+    "Timestamp": {
+      "type": "object",
+      "properties": {
+        "t_ms": { "type": "integer", "minimum": 0 },
+        "wall": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "null in offline analysis"
+        }
+      },
+      "required": ["t_ms", "wall"],
+      "additionalProperties": false
+    },
+    "BBox": {
+      "type": "array",
+      "items": { "type": "integer" },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "[x, y, w, h] in source frame pixels"
+    },
+    "LatencyStats": {
+      "type": "object",
+      "properties": {
+        "p50": { "type": "number", "minimum": 0 },
+        "p95": { "type": "number", "minimum": 0 },
+        "max": { "type": "number", "minimum": 0 },
+        "count": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["p50", "p95", "max", "count"],
+      "additionalProperties": false
+    },
+    "ConsistencyFinding": {
+      "type": "object",
+      "properties": {
+        "finding_id": { "type": "string" },
+        "scene_id": { "type": "integer", "minimum": 0 },
+        "rule_id": { "type": "string" },
+        "kind": { "enum": ["count_mismatch", "exclusive_states", "value_mismatch"] },
+        "message_key": { "type": "string" },
+        "expected": { "type": "object" },
+        "observed": { "type": "object" },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block_id": { "type": "string" },
+              "text": { "type": "string" },
+              "extracted": { "type": "object" }
+            },
+            "required": ["block_id", "text"],
+            "additionalProperties": false
+          }
+        },
+        "list_truncated": { "type": "boolean" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "required": [
+        "finding_id",
+        "scene_id",
+        "rule_id",
+        "kind",
+        "message_key",
+        "expected",
+        "observed",
+        "evidence",
+        "list_truncated",
+        "confidence"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

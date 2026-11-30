@@ -26,6 +26,15 @@ find_package(nlohmann_json CONFIG REQUIRED)
 add_library(democue_test_support INTERFACE)
 target_include_directories(democue_test_support INTERFACE test_support)
 
+# Tests that print an envelope check it against schemas/ (democue_test/schema.h).
+find_package(nlohmann_json_schema_validator CONFIG REQUIRED)
+add_library(democue_test_schema INTERFACE)
+target_link_libraries(democue_test_schema INTERFACE
+  democue_test_support nlohmann_json_schema_validator::validator)
+target_compile_definitions(democue_test_schema INTERFACE
+  DEMOCUE_SCHEMAS="${PROJECT_SOURCE_DIR}/schemas")
+
+add_subdirectory(protocol)
 add_subdirectory(compare)
 add_subdirectory(engine)
 add_subdirectory(cli)

@@ -12,6 +12,7 @@
       ]
     },
     "gtest",
+    "json-schema-validator",
     "nlohmann-json",
     "onnxruntime",
     {
