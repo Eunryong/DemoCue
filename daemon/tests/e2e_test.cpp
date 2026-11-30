@@ -66,7 +66,8 @@ class EndToEndTest : public testing::Test {
   [[nodiscard]] Printed democue(const std::vector<std::string>& args) const {
     return democue::test::run_democue(DEMOCUE_FAKE_BIN "/democue", args, base_);
   }
-  [[nodiscard]] Printed start(const std::string& video = "screens.avi") const {
+  [[nodiscard]] Printed start(const std::string& video = "screens.avi",
+                              const std::string& speed = "8") const {
     return democue({
         "start",
         "--video-kind",
@@ -74,7 +75,7 @@ class EndToEndTest : public testing::Test {
         "--video",
         (base_ / video).string(),
         "--speed",
-        "8",
+        speed,
         "--audio-kind",
         "file",
         "--audio",
@@ -182,11 +183,13 @@ TEST_F(EndToEndTest, AModelThatFailsToLoadIsModelLoadFailed) {
   EXPECT_EQ(r.envelope.at("error").at("details").at("path"), (runtime().dir / "models").string());
 }
 
+// Speed 2, not 8: real time drops frames when T2 falls behind, and at 8 a loaded debug build
+// dropped 110 of 180 and left the last screen (출발) too few to settle, so it was never read.
 TEST_F(EndToEndTest, WaitChangeAnswersSatisfiedOrTimedOutAndExitsZero) {
-  ASSERT_EQ(start().exit_code, 0);
+  ASSERT_EQ(start("screens.avi", "2").exit_code, 0);
   const Printed shown = democue({"wait-change", "--text-appears", "출발", "--timeout-ms", "20000"});
   EXPECT_EQ(shown.exit_code, 0) << shown.envelope.dump();
-  EXPECT_TRUE(shown.envelope.at("data").at("satisfied").get<bool>());
+  ASSERT_TRUE(shown.envelope.at("data").at("satisfied").get<bool>()) << shown.envelope.dump();
   EXPECT_EQ(shown.envelope.at("data").at("matched").at("text"), "출발");
   const Printed absent =
       democue({"wait-change", "--text-appears", "없는 글자", "--timeout-ms", "10"});
