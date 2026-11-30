@@ -22,7 +22,8 @@ namespace democue::daemon {
 inline constexpr std::chrono::seconds kIdleExit{30};
 
 // The process's one session (D-23): Idle until start, Starting while the models load, Running,
-// and Stopped after stop or a failed start, which ends the process.
+// and Stopped after stop or a failed start, which ends the process. A stop while Starting cancels
+// the start.
 class Daemon {
  public:
   Daemon(Models models, proto::RuntimeDir runtime);

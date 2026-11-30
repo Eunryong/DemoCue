@@ -65,6 +65,7 @@ class DaemonTest : public testing::Test {
         runtime_in(dir_ / "run"));
   }
   Daemon& daemon() { return *daemon_; }
+  [[nodiscard]] const fs::path& dir() const { return dir_; }
 
   // The reply to `line`, checked against the schemas as the CLI would print it.
   json reply_to(const std::string& line) {
@@ -150,6 +151,30 @@ TEST_F(DaemonTest, AFailedStartEndsTheDaemon) {
   make_daemon();
   EXPECT_EQ(code(start("missing.avi")), "SOURCE_UNAVAILABLE");
   EXPECT_TRUE(daemon().finished());
+}
+
+// R-9: the agent's shell timeout kills a slow start and the agent runs stop. The stop cancels the
+// start and ends the daemon; the session it was loading is stopped once it has been built.
+TEST_F(DaemonTest, AStopWhileStartingCancelsTheSessionAndEndsTheDaemon) {
+  std::binary_semaphore loading{0};
+  std::binary_semaphore loaded{0};
+  make_daemon([&](const ModelFiles& files) {
+    loading.release();
+    loaded.acquire();
+    return fakes::load_fake_engines(files);
+  });
+  json started;
+  std::jthread starting([&] { started = start(); });
+  loading.acquire();
+  const json stopped = serve("stop");
+  EXPECT_EQ(code(stopped), "SESSION_NOT_STARTED");
+  EXPECT_TRUE(daemon().finished());
+  loaded.release();
+  starting.join();
+  EXPECT_EQ(code(started), "ENGINE_UNREACHABLE");
+  daemon().finish();
+  const std::string id = stopped.at("error").at("details").at("session_id");
+  EXPECT_TRUE(fs::exists(dir() / "sessions" / id / "summary.json"));
 }
 
 TEST_F(DaemonTest, AnIdleDaemonIsAbandonedAfterTheIdleExit) {

@@ -160,7 +160,7 @@ Daemon::Reply Daemon::started(std::variant<Started, proto::Error> result) {
   }
   auto& [session, data] = std::get<Started>(result);
   session_ = std::move(session);
-  if (finishing) {  // finish ran while the models loaded; its next call stops this session
+  if (finishing) {  // stop or finish came while the models loaded; finish stops this session
     return {meta_of(Command::kStart, nullptr), shutting_down()};
   }
   state_ = Running{.session = session_.get()};
@@ -191,6 +191,19 @@ Daemon::Reply Daemon::stop(const proto::Request& request) {
   Session* session = nullptr;
   {
     const std::scoped_lock lock(mutex_);
+    if (const auto* starting = std::get_if<Starting>(&state_);
+        starting != nullptr &&
+        request.session.value_or(starting->session_id) == starting->session_id) {
+      // Answered now: the start may take longer than this stop's CLI waits (daemon-cli-stage6.md).
+      proto::Error cancelled{
+          .code = ErrorCode::kSessionNotStarted,
+          .message = "session " + starting->session_id +
+                     " had not finished starting; it is cancelled and stops once built",
+          .details = {{"session_id", starting->session_id}},
+      };
+      state_ = Stopped{};
+      return {meta_of(Command::kStop, nullptr), std::move(cancelled)};
+    }
     auto found = running(request.session);
     if (auto* error = std::get_if<proto::Error>(&found)) {
       return {meta_of(Command::kStop, nullptr), std::move(*error)};
