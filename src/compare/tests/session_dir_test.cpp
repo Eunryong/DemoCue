@@ -371,5 +371,18 @@ TEST(ThresholdsTest, RejectsAWrongType) {
   EXPECT_THROW(thresholds_from(R"([0.6])"), std::runtime_error);
 }
 
+// A value out of range made a report that looked valid: T_conf 0 divides by zero, a negative
+// window inverts it, and a fraction above 1 can never pass.
+TEST(ThresholdsTest, RejectsAValueOutOfRange) {
+  EXPECT_THROW(thresholds_from(R"({"sync": 1.5})"), std::runtime_error);
+  EXPECT_THROW(thresholds_from(R"({"term_match": -0.1})"), std::runtime_error);
+  EXPECT_THROW(thresholds_from(R"({"ocr_confidence": 0})"), std::runtime_error);
+  EXPECT_THROW(thresholds_from(R"({"window_ms": -1})"), std::runtime_error);
+  EXPECT_THROW(thresholds_from(R"({"dtw_report_ms": 600001})"), std::runtime_error);
+  EXPECT_THROW(thresholds_from(R"({"dtw_lambda_per_s": -0.01})"), std::runtime_error);
+  EXPECT_NO_THROW(thresholds_from(R"({"sync": 0, "coverage": 1, "window_ms": 0})"));
+  EXPECT_NO_THROW(thresholds_from(R"({"ocr_confidence": 1, "dtw_report_ms": 600000})"));
+}
+
 }  // namespace
 }  // namespace democue::compare
