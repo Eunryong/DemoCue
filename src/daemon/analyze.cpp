@@ -30,6 +30,7 @@
 #include "democue/protocol/runtime.h"
 #include "democue/protocol/time.h"
 #include "democue/session_clock.h"
+#include "democue/shared/units.h"
 #include "session.h"
 
 namespace democue::daemon {
@@ -39,8 +40,6 @@ namespace {
 namespace fs = std::filesystem;
 using json = nlohmann::ordered_json;
 using proto::ErrorCode;
-
-constexpr double kMsPerSecond = 1000;
 
 const proto::CommandSpec& analyze_spec() {
   return proto::kCommands.at(static_cast<std::size_t>(proto::Command::kAnalyze));

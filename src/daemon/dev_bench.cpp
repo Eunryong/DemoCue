@@ -23,6 +23,7 @@
 #include "democue/compare/align.h"
 #include "democue/shared/log_names.h"
 #include "democue/shared/report_names.h"
+#include "democue/shared/units.h"
 #include "democue/shared/wire_name.h"
 #include "democue/sources.h"
 #include "democue/speech.h"
@@ -36,9 +37,6 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::int64_t kToleranceMs = 100;  // design.md 10.5: ±3 frames at 30 fps
-constexpr double kMsPerSecond = 1000;
-constexpr double kP50 = 50;
-constexpr double kP95 = 95;
 
 using Storage = cv::FileStorage;
 // NOLINTNEXTLINE(bugprone-signed-bitwise): OpenCV declares these mode flags in a plain int enum.

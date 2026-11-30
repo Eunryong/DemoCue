@@ -10,12 +10,11 @@
 
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
+#include "democue/shared/units.h"
 #include "sync.h"
 
 namespace democue::compare {
 namespace {
-
-constexpr double kMsPerSecond = 1000;
 
 std::int64_t centre(std::int64_t t0, std::int64_t t1) { return t0 + ((t1 - t0) / 2); }
 

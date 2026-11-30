@@ -14,6 +14,7 @@
 #include "democue/audio_ring.h"
 #include "democue/compare/normalize.h"
 #include "democue/shared/report_names.h"
+#include "democue/shared/units.h"
 #include "democue/shared/wire_name.h"
 #include "democue/speech.h"
 #include "democue/speech_segmenter.h"
@@ -26,11 +27,10 @@ namespace {
 // are shorter (stage 4 prototype, docs/decisions/asr-p3.md).
 constexpr std::int64_t kMinPauseMs = 150;
 constexpr std::int64_t kFrameMs = kVadFrameSamples / kSamplesPerMs;
-constexpr double kP50 = 0.5;
-constexpr double kP95 = 0.95;
 
-std::int64_t nearest_rank(const std::vector<std::int64_t>& sorted, double q) {
-  const auto rank = static_cast<std::size_t>(std::ceil(q * static_cast<double>(sorted.size())));
+std::int64_t nearest_rank(const std::vector<std::int64_t>& sorted, double p) {
+  const auto rank =
+      static_cast<std::size_t>(std::ceil(p / kPercent * static_cast<double>(sorted.size())));
   return sorted.at(std::max<std::size_t>(rank, 1) - 1);
 }
 

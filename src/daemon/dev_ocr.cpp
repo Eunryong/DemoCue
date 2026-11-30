@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "democue/ocr.h"
+#include "democue/shared/units.h"
 #include "ocr_eval.h"
 
 namespace democue::dev {
@@ -26,10 +27,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
-
-constexpr double kP50 = 50;
-constexpr double kP95 = 95;
-constexpr double kPercent = 100;
 
 struct Sample {
   std::string name;

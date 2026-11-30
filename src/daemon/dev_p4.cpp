@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "democue/protocol/runtime.h"
+#include "democue/shared/units.h"
 #include "ocr_eval.h"
 
 namespace democue::dev {
@@ -33,8 +34,6 @@ namespace {
 namespace fs = std::filesystem;
 using nlohmann::json;
 
-constexpr double kP50 = 50;
-constexpr double kP95 = 95;
 constexpr double kMax = 100;
 constexpr std::chrono::seconds kObservePeriod{1};  // P4: observe at 1 Hz (design.md 9.4)
 constexpr int kSecondsPerMinute = 60;

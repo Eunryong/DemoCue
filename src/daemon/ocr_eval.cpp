@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "democue/ocr.h"
+#include "democue/shared/units.h"
 
 namespace democue::dev {
 
@@ -279,7 +280,6 @@ ImageScore score_image(const std::vector<LabelLine>& labels,
 }
 
 double percentile(std::vector<double> values, double p) {
-  constexpr double kPercent = 100.0;
   assert(!values.empty() && p > 0 && p <= kPercent);
   std::ranges::sort(values);
   const auto rank =

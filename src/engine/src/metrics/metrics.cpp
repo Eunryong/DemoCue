@@ -7,14 +7,11 @@
 #include <cstdint>
 
 #include "democue/session_clock.h"
+#include "democue/shared/units.h"
 
 namespace democue {
 
 namespace {
-
-constexpr std::uint64_t kP50 = 50;
-constexpr std::uint64_t kP95 = 95;
-constexpr std::uint64_t kPercent = 100;
 
 std::int64_t upper_edge_ms(std::size_t bucket) {
   return std::min(static_cast<std::int64_t>(bucket) + 1, kLatencyRangeMs);
