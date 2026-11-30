@@ -39,8 +39,9 @@ using nlohmann::json;
 using std::chrono::steady_clock;
 
 constexpr std::chrono::seconds kNever{30};
-constexpr double kSpeed = 8;               // the inputs play in a fraction of a second
-constexpr double kSecondsPerScreen = 0.5;  // past the 300 ms stability time
+constexpr double kSpeed = 8;  // the inputs play in a fraction of a second
+// Long enough that each screen settles even when T2 drops frames under ctest -j 18.
+constexpr double kSecondsPerScreen = 2;
 
 json read_json(const fs::path& file) {
   std::ifstream in(file);
