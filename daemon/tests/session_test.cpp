@@ -77,7 +77,7 @@ class SessionTest : public testing::Test {
 
   std::variant<Started, proto::Error> start(const proto::StartArgs& start_args,
                                             const LoadEngines& load = fakes::load_fake_engines) {
-    auto log_dir = create_log_dir(start_args.out, proto::WallTime{});
+    auto log_dir = create_log_dir(start_args.out, proto::WallTime{}, "s");
     if (auto* error = std::get_if<proto::Error>(&log_dir)) {
       return *error;
     }
@@ -152,7 +152,8 @@ TEST_F(SessionTest, ATakenLogDirNameGetsASuffix) {
   std::vector<std::string> names;
   names.reserve(3);
   for (int i = 0; i < 3; ++i) {
-    names.push_back(std::get<fs::path>(create_log_dir(dir() / "out", now)).filename().string());
+    names.push_back(
+        std::get<fs::path>(create_log_dir(dir() / "out", now, "s")).filename().string());
   }
   EXPECT_EQ(names, (std::vector<std::string>{"s-20251130-090000", "s-20251130-090000-2",
                                              "s-20251130-090000-3"}));
@@ -160,7 +161,7 @@ TEST_F(SessionTest, ATakenLogDirNameGetsASuffix) {
 
 TEST_F(SessionTest, AnOutUnderAFileIsAnEngineError) {
   std::ofstream(dir() / "file") << "x";
-  const auto made = create_log_dir(dir() / "file" / "sessions", proto::WallTime{});
+  const auto made = create_log_dir(dir() / "file" / "sessions", proto::WallTime{}, "s");
   ASSERT_TRUE(std::holds_alternative<proto::Error>(made));
   EXPECT_EQ(std::get<proto::Error>(made).code, proto::ErrorCode::kEngineError);
 }

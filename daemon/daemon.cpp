@@ -131,7 +131,7 @@ Daemon::Reply Daemon::start(const proto::StartArgs& args, steady_clock::time_poi
     }
     const auto now =
         std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
-    auto made = create_log_dir(args.out, now);
+    auto made = create_log_dir(args.out, now, "s");
     if (auto* error = std::get_if<proto::Error>(&made)) {
       state_ = Stopped{};
       return {meta, std::move(*error)};

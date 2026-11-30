@@ -6,6 +6,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "check.h"
@@ -40,14 +41,21 @@ struct Session {
 };
 // NOLINTEND(misc-non-private-member-variables-in-classes)
 
-// <out>/s-YYYYMMDD-HHMMSS at `now` in UTC, or that name with -2, -3, ... when it is taken.
+// <out>/<prefix>-YYYYMMDD-HHMMSS at `now` in UTC, or that name with -2, -3, ... when it is taken.
+// The prefix is "s" for a session (design.md 8.2) and "a" for an analysis (8.9).
 std::variant<std::filesystem::path, proto::Error> create_log_dir(const std::filesystem::path& out,
-                                                                 proto::WallTime now);
+                                                                 proto::WallTime now,
+                                                                 std::string_view prefix);
 
 struct Models {
   ModelFiles files;
   LoadEngines load;
 };
+
+// The engine over `config` with the models loaded: MODEL_LOAD_FAILED, SOURCE_UNAVAILABLE or
+// ENGINE_ERROR when either fails.
+std::variant<std::unique_ptr<Engine>, proto::Error> open_engine(const EngineConfig& config,
+                                                                const Models& models);
 
 struct Started {
   std::unique_ptr<Session> session;

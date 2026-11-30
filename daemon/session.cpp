@@ -48,40 +48,17 @@ proto::Error error(ErrorCode code, std::string message, json details = json::obj
 }
 
 // design.md 8.2's id: "s-20261128-112700" for 2026-11-28T11:27:00Z.
-std::string session_id(proto::WallTime now) {
+std::string session_id(proto::WallTime now, std::string_view prefix) {
   const auto day = chrono::floor<chrono::days>(now);  // NOLINT(misc-include-cleaner): in <chrono>
   const chrono::year_month_day date{day};
   const chrono::hh_mm_ss time{chrono::floor<chrono::seconds>(now) - day};
-  return std::format("s-{:04}{:02}{:02}-{:02}{:02}{:02}", static_cast<int>(date.year()),
+  return std::format("{}-{:04}{:02}{:02}-{:02}{:02}{:02}", prefix, static_cast<int>(date.year()),
                      static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()),
                      time.hours().count(), time.minutes().count(), time.seconds().count());
 }
 
 std::string_view audio_kind(proto::AudioKind kind) {
   return kind == proto::AudioKind::kFile ? "file" : "from_video";
-}
-
-std::variant<std::unique_ptr<Engine>, proto::Error> build_engine(const proto::StartArgs& args,
-                                                                 const fs::path& log_dir,
-                                                                 Engines engines) {
-  try {
-    return std::make_unique<Engine>(
-        EngineConfig{
-            .video = args.video,
-            .audio = args.audio,
-            .audio_offset_ms = args.audio_offset_ms,
-            .speed = args.speed,
-            .log_dir = log_dir,
-            .intents = {},  // the script is not given to T5 (D-6 A); report reads script.txt
-        },
-        std::move(engines));
-  } catch (const EngineError& e) {
-    const bool source = e.kind() == EngineError::Kind::kSourceUnavailable;
-    return error(source ? ErrorCode::kSourceUnavailable : ErrorCode::kModelLoadFailed, e.what(),
-                 {{"video", args.video}, {"audio", args.audio ? json(*args.audio) : json()}});
-  } catch (const std::runtime_error& e) {
-    return error(ErrorCode::kEngineError, e.what(), {{"log_dir", log_dir}});
-  }
 }
 
 std::optional<proto::Error> write_session_json(const proto::StartArgs& args,
@@ -172,8 +149,9 @@ std::int64_t Session::now_ms() const { return live().now_ms(); }
 
 Live Session::live() const { return {.store = engine->store(), .clock = clock, .wall = wall}; }
 
-std::variant<fs::path, proto::Error> create_log_dir(const fs::path& out, proto::WallTime now) {
-  const std::string id = session_id(now);
+std::variant<fs::path, proto::Error> create_log_dir(const fs::path& out, proto::WallTime now,
+                                                    std::string_view prefix) {
+  const std::string id = session_id(now, prefix);
   std::error_code ec;
   fs::create_directories(out, ec);
   for (int n = 1; !ec; ++n) {
@@ -186,6 +164,25 @@ std::variant<fs::path, proto::Error> create_log_dir(const fs::path& out, proto::
                {{"path", out}});
 }
 
+std::variant<std::unique_ptr<Engine>, proto::Error> open_engine(const EngineConfig& config,
+                                                                const Models& models) {
+  Engines engines;
+  try {
+    engines = models.load(models.files);
+  } catch (const std::exception& e) {
+    return error(ErrorCode::kModelLoadFailed, e.what(), {{"path", models.files.dir}});
+  }
+  try {
+    return std::make_unique<Engine>(config, std::move(engines));
+  } catch (const EngineError& e) {
+    const bool source = e.kind() == EngineError::Kind::kSourceUnavailable;
+    return error(source ? ErrorCode::kSourceUnavailable : ErrorCode::kModelLoadFailed, e.what(),
+                 {{"video", config.video}, {"audio", config.audio ? json(*config.audio) : json()}});
+  } catch (const std::runtime_error& e) {
+    return error(ErrorCode::kEngineError, e.what(), {{"log_dir", config.log_dir}});
+  }
+}
+
 std::variant<Started, proto::Error> start_session(const proto::StartArgs& args,
                                                   const fs::path& log_dir, const Models& models,
                                                   const proto::RuntimeDir& runtime,
@@ -196,13 +193,16 @@ std::variant<Started, proto::Error> start_session(const proto::StartArgs& args,
                  {{"flag", "--script-file"}, {"path", *args.script_file}});
   }
   const auto loading = steady_clock::now();
-  Engines engines;
-  try {
-    engines = models.load(models.files);
-  } catch (const std::exception& e) {
-    return error(ErrorCode::kModelLoadFailed, e.what(), {{"path", models.files.dir}});
-  }
-  auto built = build_engine(args, log_dir, std::move(engines));
+  auto built = open_engine(
+      {
+          .video = args.video,
+          .audio = args.audio,
+          .audio_offset_ms = args.audio_offset_ms,
+          .speed = args.speed,
+          .log_dir = log_dir,
+          .intents = {},  // the script is not given to T5 (D-6 A); report reads script.txt
+      },
+      models);
   if (auto* failed = std::get_if<proto::Error>(&built)) {
     return std::move(*failed);
   }
