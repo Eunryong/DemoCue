@@ -171,4 +171,12 @@ TEST_F(RuntimeTest, AMalformedRegistryLineIsAnError) {
   EXPECT_EQ(std::get<proto::Error>(found).code, proto::ErrorCode::kEngineError);
 }
 
+// The running test binary's sibling of its own name is itself.
+TEST(SiblingExecutableTest, IsInTheRunningExecutablesDirectory) {
+  const fs::path self = proto::sibling_executable("democue_protocol_tests");
+  EXPECT_TRUE(self.is_absolute());
+  EXPECT_TRUE(fs::is_regular_file(self)) << self;
+  EXPECT_EQ(proto::sibling_executable("democued").parent_path(), self.parent_path());
+}
+
 }  // namespace

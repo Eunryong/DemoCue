@@ -1,5 +1,4 @@
 #include <crt_externs.h>
-#include <mach-o/dyld.h>
 #include <spawn.h>
 #include <sys/fcntl.h>
 #include <sys/socket.h>
@@ -13,7 +12,6 @@
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -143,21 +141,11 @@ proto::Error engine_error(const std::string& message, const fs::path& path) {
   };
 }
 
-// democued sits beside the running democue (one bin/ directory for every executable).
-fs::path sibling_daemon() {
-  std::uint32_t size = 0;
-  _NSGetExecutablePath(nullptr, &size);
-  std::string path(size, '\0');
-  _NSGetExecutablePath(path.data(), &size);
-  std::error_code ec;
-  return fs::weakly_canonical(path.c_str(), ec).parent_path() / "democued";
-}
-
 // democued serve --listen-fd 3 --lock-fd 4 in its own session, with the socket and the lock
 // as those fds, no stdin or stdout, and stderr appended to democued.log (candidate 1 Q1).
 std::optional<proto::Error> spawn_daemon(const proto::RuntimeDir& runtime, int listening,
                                          int lock) {
-  const fs::path daemon = sibling_daemon();
+  const fs::path daemon = proto::sibling_executable("democued");
   posix_spawn_file_actions_t actions{};
   posix_spawn_file_actions_init(&actions);
   posix_spawn_file_actions_adddup2(&actions, listening, kDaemonListenFd);

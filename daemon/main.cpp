@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -23,6 +24,7 @@
 #include "dev_bench.h"
 #include "dev_eval.h"
 #include "dev_ocr.h"
+#include "dev_p4.h"
 #include "dev_run.h"
 #include "models.h"
 #include "server.h"
@@ -36,6 +38,9 @@ constexpr int kExitArgumentError = 2;
 // An hour each way: past the longest session the design measures (P4, 30 minutes), while the
 // leading silence a positive offset adds (16 kHz float) stays under 250 MB.
 constexpr std::int64_t kMaxOffsetMs = 3'600'000;
+
+// design.md 9.4 P4: a 30-minute session.
+constexpr int kP4Minutes = 30;
 
 using Flags = std::map<std::string_view, std::string_view>;
 
@@ -226,6 +231,26 @@ bool run_report(const Flags& flags) {
   return true;
 }
 
+bool run_p4(const Flags& flags) {
+  int minutes = kP4Minutes;
+  if (const auto text = get(flags, "--minutes")) {
+    const char* last = std::to_address(text->end());
+    const auto [end, error] = std::from_chars(std::to_address(text->begin()), last, minutes);
+    if (error != std::errc() || end != last || minutes <= 0) {
+      return false;
+    }
+  }
+  democue::dev::run_dev_p4({
+      .video = flags.at("--video"),
+      .audio_kind = std::string(get(flags, "--audio-kind").value_or("from_video")),
+      .audio = path_of(flags, "--audio"),
+      .minutes = minutes,
+      .out = flags.at("--out"),
+      .democue = path_of(flags, "--democue"),
+  });
+  return true;
+}
+
 bool run_eval(const Flags& flags) {
   democue::dev::run_dev_eval(flags.at("--runs"));
   return true;
@@ -255,8 +280,15 @@ constexpr std::array<std::string_view, 3> kAnalyzeOptional{
 constexpr std::array<std::string_view, 1> kReportRequired{"--log-dir"};
 constexpr std::array<std::string_view, 1> kReportOptional{"--thresholds"};
 constexpr std::array<std::string_view, 1> kIncludeOk{"--include-ok"};
+constexpr std::array<std::string_view, 2> kP4Required{"--video", "--out"};
+constexpr std::array<std::string_view, 4> kP4Optional{
+    "--audio-kind",
+    "--audio",
+    "--minutes",
+    "--democue",
+};
 
-constexpr std::array<DevCommand, 6> kCommands{{
+constexpr std::array<DevCommand, 7> kCommands{{
     {
         .name = "ocr",
         .usage = "democued dev ocr --images <dir> --labels <dir> --det <onnx> --rec <onnx> "
@@ -311,6 +343,15 @@ constexpr std::array<DevCommand, 6> kCommands{{
         .optional = kReportOptional,
         .switches = kIncludeOk,
         .run = run_report,
+    },
+    {
+        .name = "p4",
+        .usage = "democued dev p4 --video <media> [--audio-kind from_video|file [--audio <media>]] "
+                 "[--minutes <n>] --out <dir> [--democue <path>]",
+        .required = kP4Required,
+        .optional = kP4Optional,
+        .switches = {},
+        .run = run_p4,
     },
 }};  // NOLINT(readability-trailing-comma): the outer braces are std::array's own aggregate
 

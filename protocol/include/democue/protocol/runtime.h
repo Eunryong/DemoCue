@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "democue/protocol/errors.h"
@@ -23,6 +24,10 @@ struct RuntimeDir {
 // $XDG_RUNTIME_DIR/democue if set, else $TMPDIR/democue; created 0700 and verified owner-only.
 // ENGINE_ERROR when it is not, or when the socket path does not fit a sockaddr_un.
 std::variant<RuntimeDir, Error> runtime_dir();
+
+// The executable `name` in the running executable's directory: democue and democued are built
+// into one directory (CMAKE_RUNTIME_OUTPUT_DIRECTORY), so each finds the other there.
+std::filesystem::path sibling_executable(std::string_view name);
 
 // The pid the running daemon wrote into the lock file; nullopt when there is none.
 std::optional<std::int64_t> lock_pid(const RuntimeDir& runtime);
