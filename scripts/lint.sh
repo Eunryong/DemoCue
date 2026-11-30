@@ -9,4 +9,4 @@ cd "$root"
 git ls-files -z '*.cpp' '*.h' | xargs -0 "$llvm/clang-format" --dry-run --Werror
 
 "$llvm/run-clang-tidy" -quiet -p build/debug -clang-tidy-binary "$llvm/clang-tidy" \
-  "^$root/(engine|compare|cli|daemon)/"
+  "^$root/(engine|compare|cli|daemon|protocol)/"
