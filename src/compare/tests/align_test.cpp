@@ -240,6 +240,19 @@ TEST(AlignScriptTest, AsrSpellingSlipsMatchAtTWordButNotWhenStrict) {
   }
 }
 
+// Opposites one jamo apart reach T_word ("급가속이" / "급감속이" 0.91) but say the opposite.
+TEST(AlignScriptTest, OppositeWordsAreSubstitutedEvenAboveTWord) {
+  const std::vector<std::pair<std::string_view, std::string_view>> opposites{
+      {"급가속이", "급감속이"},
+      {"화면이켜져요", "화면이꺼져요"},
+  };
+  for (const auto& [script, heard] : opposites) {
+    EXPECT_EQ(differences(align(script, heard)),
+              (std::vector<std::string>{label("substituted", script, heard)}))
+        << heard;
+  }
+}
+
 TEST(AlignScriptTest, CountsWerAndCoverage) {
   const ScriptAlignment a =
       align("가까운 쉼터를 찾아서 잠깐 쉬어 가자고", "쉼터를 찾아서 쉬어 가자고 오늘");
