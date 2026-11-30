@@ -79,7 +79,7 @@ class FakeAsr {
 // Every line of one SessionLog file so far.
 std::vector<cv::FileStorage> logged(SessionLog& log, const test::TempDir& dir,
                                     const char* file = "utterances.jsonl") {
-  log.write_metrics(SessionTime{0}, 0, 0);
+  log.write_events();
   std::vector<cv::FileStorage> out;
   for (const std::string& line : test::read_lines(dir.path() / file)) {
     out.push_back(test::parse(line));

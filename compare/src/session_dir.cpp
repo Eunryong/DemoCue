@@ -2,14 +2,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <limits>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <ranges>
@@ -72,32 +70,17 @@ void for_each_json_line(const fs::path& file, OnLine on_line) {
   }
 }
 
-// The axis-aligned box around a logged quad, [[x, y] x 4].
-Box bounding_box(const json& quad) {
+// A logged quad, [[x, y] x 4].
+std::array<std::array<float, 2>, 4> quad(const json& corners) {
   constexpr std::size_t kCorners = 4;
-  if (quad.size() != kCorners) {
+  if (corners.size() != kCorners) {
     throw std::invalid_argument("a box needs 4 corners");
   }
-  float min_x = std::numeric_limits<float>::max();
-  float min_y = min_x;
-  float max_x = std::numeric_limits<float>::lowest();
-  float max_y = max_x;
-  for (const json& corner : quad) {
-    const auto x = corner.at(0).get<float>();
-    const auto y = corner.at(1).get<float>();
-    min_x = std::min(min_x, x);
-    min_y = std::min(min_y, y);
-    max_x = std::max(max_x, x);
-    max_y = std::max(max_y, y);
+  std::array<std::array<float, 2>, 4> out{};
+  for (std::size_t i = 0; i < kCorners; ++i) {
+    out.at(i) = {corners.at(i).at(0).get<float>(), corners.at(i).at(1).get<float>()};
   }
-  const auto x = static_cast<int>(std::floor(min_x));
-  const auto y = static_cast<int>(std::floor(min_y));
-  return {
-      .x = x,
-      .y = y,
-      .w = static_cast<int>(std::ceil(max_x)) - x,
-      .h = static_cast<int>(std::ceil(max_y)) - y,
-  };
+  return out;
 }
 
 OcrResult ocr_result(const json& line) {
@@ -107,7 +90,7 @@ OcrResult ocr_result(const json& line) {
     ocr.blocks.push_back({
         .text = block.at("text").get<std::string>(),
         .confidence = block.at("confidence").get<float>(),
-        .box = bounding_box(block.at("box")),
+        .box = bounding_box(quad(block.at("box"))),
     });
   }
   return ocr;

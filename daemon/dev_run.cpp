@@ -131,8 +131,8 @@ void write_metrics(SessionLog& log, const std::optional<VideoPath>& video, Sessi
                     video ? video->ocr_queue_depth() : 0);
 }
 
-// T6: the only thread that writes log files. Stopping wakes it at once, so the summary's duration
-// ends with the input rather than at the next tick.
+// T6: writes metrics.jsonl. Stopping wakes it at once, so the summary's duration ends with the
+// input rather than at the next tick.
 void run_metrics(const std::stop_token& stop, SessionLog& log,
                  const std::optional<VideoPath>& video, const SessionClock& clock) {
   // Only for tick's wait; it guards no data.
@@ -146,6 +146,17 @@ void run_metrics(const std::stop_token& stop, SessionLog& log,
       return;
     }
     write_metrics(log, video, clock.now());
+  }
+}
+
+// T7: writes each event as soon as it is queued, until the log is closed.
+void run_journal(SessionLog& log) {
+  for (;;) {
+    const bool open = log.wait_events();
+    log.write_events();
+    if (!open) {
+      return;
+    }
   }
 }
 
@@ -191,21 +202,24 @@ void run_dev_run(const DevRunArgs& args) {
   }
   SteadySessionClock clock;
   std::exception_ptr log_error;
+  std::exception_ptr journal_error;
   std::exception_ptr ocr_error;
   {
     const std::jthread metrics_thread([&](const std::stop_token& stop) {
       keep_error(log_error, [&] { run_metrics(stop, log, video, clock); });
     });
+    const std::jthread journal([&] { keep_error(journal_error, [&] { run_journal(log); }); });
     play(video, audio, log, metrics, clock, ocr_error);
+    log.close();
   }
-  for (const std::exception_ptr& error : {log_error, ocr_error}) {
+  for (const std::exception_ptr& error : {log_error, journal_error, ocr_error}) {
     if (error) {
       std::rethrow_exception(error);
     }
   }
   const SessionTime end = clock.now();
   write_metrics(log, video, end);
-  log.write_summary(end);
+  log.write_summary(log.summary(end));
   std::cout << "frames_processed\t" << metrics.frames_processed.load() << "\nframes_dropped\t"
             << metrics.frames_dropped_queue_full.load() << "\nocr_dropped\t"
             << metrics.ocr_dropped_queue_full.load() + metrics.ocr_dropped_superseded.load()

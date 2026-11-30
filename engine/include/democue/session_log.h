@@ -1,10 +1,12 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <span>
 #include <variant>
 #include <vector>
 
@@ -21,15 +23,49 @@ namespace democue {
 // Log queue size (design.md 9.2).
 inline constexpr std::size_t kSessionLogCapacity = 4096;
 
+// Everything the pipeline threads queue, as one ordered stream that the journal writer (T7) writes
+// to the event files.
+using JournalEvent = std::variant<SceneStart, SceneStable, OcrReady, OcrDropped, Utterance,
+                                  compare::IntentAlignment>;
+
+// summary.json: whole-session totals and latency (design.md 8.3 `stop`, 9.5).
+struct SessionSummary {
+  struct Counts {
+    std::uint64_t frames_in = 0;
+    std::uint64_t frames_processed = 0;
+    std::uint64_t frames_dropped = 0;
+    std::uint64_t log_dropped = 0;
+    std::uint64_t ocr_dropped_queue_full = 0;
+    std::uint64_t ocr_dropped_superseded = 0;
+    std::uint64_t audio_dropped_samples = 0;
+    std::uint64_t utterances_final = 0;
+    std::uint64_t utterances_partial = 0;
+    std::uint64_t asr_partial_skipped = 0;
+    std::uint64_t asr_audio_skipped_ms = 0;
+  };
+  struct Latency {
+    LatencyStats vision;
+    LatencyStats decode_late;
+    LatencyStats audio_late;
+  };
+  std::int64_t duration_ms = 0;
+  std::int64_t media_end_ms = 0;  // the later of the last frame time and the last audio block end
+  Counts counts;
+  Latency latency_ms;
+};
+
 // The session log directory (design.md 9.5): metrics.jsonl once a second, scenes.jsonl per scene
 // event and OCR event, utterances.jsonl per partial or final utterance and summary.json at the
-// end. T2, T3 and T5 only queue records; the metrics thread writes everything, so disk I/O stays
-// off the processing threads (design.md 4.1 T6, T7).
+// end. T2, T3 and T5 only queue records. The journal writer (T7) writes the events as soon as they
+// are queued and the metrics thread (T6) writes metrics.jsonl, so disk I/O stays off the
+// processing threads (design.md 4.1).
 class SessionLog {
  public:
   // Creates `dir` and opens the log files. Throws std::runtime_error if they cannot be written.
   // `policy` is the session's backpressure, as for the queues (design.md 9.7).
   SessionLog(const std::filesystem::path& dir, PipelineMetrics& metrics, Backpressure policy);
+
+  // Every record that queues an event wakes T7.
 
   // Queues an event for scenes.jsonl. Under kDropOldest, events from T2 (scene events, and drops
   // recorded by OcrRequestQueue on T2) never wait: when the writer holds the lock, the event is
@@ -46,23 +82,32 @@ class SessionLog {
   // Queues a comparison 1 result for alignments.jsonl, on the utterance queue (T5 writes both).
   void record(const compare::IntentAlignment& alignment);
 
-  // Writes the queued events and one metrics.jsonl line for the time since the previous line.
-  // Throws std::runtime_error on a write failure.
+  // T7. Waits until an event was queued after the previous call returned, or the log was closed.
+  // Returns false once closed: the next write_events is the last batch.
+  bool wait_events();
+
+  // T7. Writes every queued event to its file, flushes the files and returns the events in queue
+  // order, valid until the next call. Throws std::runtime_error on a write failure.
+  std::span<const JournalEvent> write_events();
+
+  // Called once every producer has stopped; wakes T7 for its last batch.
+  void close();
+
+  // T6. Writes one metrics.jsonl line for the time since the previous line. Throws
+  // std::runtime_error on a write failure.
   void write_metrics(SessionTime now, std::size_t frame_queue_depth, std::size_t ocr_queue_depth);
 
-  // Writes summary.json: totals and whole-session latency, the fields of the design.md 8.3 `stop`
-  // response that stages 2 to 4 have, and media_end_ms, the later of the last frame time and the
-  // end of the last audio block. Throws std::runtime_error on a write failure.
-  void write_summary(SessionTime now) const;
+  // Totals and whole-session latency at `now`, once T7 has written its last batch.
+  [[nodiscard]] SessionSummary summary(SessionTime now) const;
+
+  // Writes summary.json. Throws std::runtime_error on a write failure.
+  void write_summary(const SessionSummary& summary) const;
 
  private:
-  using Event = std::variant<SceneStart, SceneStable, OcrReady, OcrDropped>;
-  using AsrRecord = std::variant<Utterance, compare::IntentAlignment>;
-
-  void queue(Event event, bool may_wait);
-  void write_events();
-  void queue_asr(AsrRecord record);
-  void write_asr_records();
+  void queue(JournalEvent event, bool may_wait);
+  void queue_asr(JournalEvent record);
+  void wake_writer();
+  void write(const JournalEvent& event);
 
   std::filesystem::path dir_;
   PipelineMetrics& metrics_;
@@ -73,15 +118,22 @@ class SessionLog {
   std::ofstream alignments_file_;
   // Guards pending_.
   std::mutex pending_mutex_;
-  std::vector<Event> pending_;  // capacity reserved, so record never allocates
-  std::vector<Event> writing_;
+  std::vector<JournalEvent> pending_;  // capacity reserved, so record never allocates
   // Guards pending_asr_.
   std::mutex asr_mutex_;
-  std::vector<AsrRecord> pending_asr_;
-  std::vector<AsrRecord> writing_asr_;
-  std::uint64_t finals_written_ = 0;  // touched only by the writing thread
+  std::vector<JournalEvent> pending_asr_;
+  // Bumped after each queued event and on close; T7 waits on it, so producers never take a lock to
+  // wake it and a wake-up cannot be lost.
+  std::atomic<std::uint32_t> generation_{0};
+  // Set once every producer has stopped.
+  std::atomic<bool> closed_{false};
+  // Touched only by T7.
+  std::uint32_t seen_ = 0;
+  std::vector<JournalEvent> writing_;
+  std::vector<JournalEvent> writing_asr_;
+  std::uint64_t finals_written_ = 0;
   std::uint64_t partials_written_ = 0;
-  // Values at the previous metrics line; touched only by the writing thread.
+  // Values at the previous metrics line; touched only by T6.
   SessionTime last_time_{0};
   std::uint64_t last_in_ = 0;
   std::uint64_t last_processed_ = 0;

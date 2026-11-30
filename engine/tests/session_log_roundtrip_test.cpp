@@ -78,8 +78,8 @@ TEST(SessionLogRoundTripTest, ReaderGetsBackWhatTheLogWrote) {
   metrics.asr_partial_skipped = kPartialsSkipped;
   metrics.last_frame_ms = kLastFrameMs;
   metrics.audio_end_ms = kAudioEndMs;
-  log.write_metrics(kEnd, 0, 0);
-  log.write_summary(kEnd);
+  log.write_events();
+  log.write_summary(log.summary(kEnd));
 
   const compare::SessionDir read = compare::read_session_dir(dir.path());
   EXPECT_EQ(read.wall_time_ms, 4500);

@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 #include "democue/frame_queue.h"
@@ -59,7 +60,7 @@ TEST(SessionLogTest, WritesSceneEventsInOrderAsJsonLines) {
   log.record(SceneStart{.scene_id = 0, .t_ms = 0, .transition = Transition::kStart});
   log.record(stable);
   log.record(gradual);
-  log.write_metrics(kSecond, 0, 0);
+  log.write_events();
 
   const auto lines = read_lines(dir.path() / "scenes.jsonl");
   ASSERT_EQ(lines.size(), 3U);
@@ -129,7 +130,7 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
   SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(ready);
   log.record(OcrDropped{.scene_id = 4, .reason = OcrDropReason::kSuperseded});
-  log.write_metrics(kSecond, 0, 0);
+  log.write_events();
 
   const auto lines = read_lines(dir.path() / "scenes.jsonl");
   ASSERT_EQ(lines.size(), 2U);
@@ -159,7 +160,7 @@ TEST(SessionLogTest, LeavesOutTheLatencyWhenTheSceneStartIsUnknown) {
   OcrReady ready;
   ready.latency_ms = std::nullopt;
   log.record(ready);
-  log.write_metrics(kSecond, 0, 0);
+  log.write_events();
   const auto lines = read_lines(dir.path() / "scenes.jsonl");
   ASSERT_EQ(lines.size(), 1U);
   const cv::FileStorage result = parse(lines.at(0));
@@ -179,7 +180,7 @@ TEST(SessionLogTest, SummaryCoversTheWholeSession) {
   add_frames(metrics, kFirstFrames, kFirstTime);
   log.write_metrics(kSecond, 0, 0);
   add_frames(metrics, kLaterFrames, kLaterTime);
-  log.write_summary(kEnd);
+  log.write_summary(log.summary(kEnd));
 
   const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
   EXPECT_EQ(static_cast<int>(summary["duration_ms"]), 1400);
@@ -197,7 +198,7 @@ TEST(SessionLogTest, SummaryMediaEndIsTheLaterOfVideoAndAudio) {
     const SessionLog log(dir.path(), metrics, Backpressure::kBlock);
     metrics.last_frame_ms = audio_longer ? kEarly : kLate;
     metrics.audio_end_ms = audio_longer ? kLate : kEarly;
-    log.write_summary(kSecond);
+    log.write_summary(log.summary(kSecond));
     const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
     EXPECT_EQ(static_cast<int>(summary["media_end_ms"]), kLate);
   }
@@ -213,7 +214,7 @@ TEST(SessionLogTest, AudioPlaybackLatenessAndDropsAreLogged) {
   metrics.audio_late.record(kLate);
   metrics.audio_dropped_samples += kDroppedSamples;
   log.write_metrics(kSecond, 0, 0);
-  log.write_summary(kEnd);
+  log.write_summary(log.summary(kEnd));
 
   const cv::FileStorage line = parse(read_lines(dir.path() / "metrics.jsonl").at(0));
   EXPECT_EQ(static_cast<int>(line["latency"]["audio_late"]["max"]), 6);
@@ -232,11 +233,11 @@ TEST(SessionLogTest, FullEventQueueDropsAndCountsInsteadOfWaiting) {
     log.record(SceneStart{.scene_id = static_cast<std::int64_t>(i)});
   }
   EXPECT_EQ(metrics.log_dropped.load(), kOverflow);
-  log.write_metrics(kSecond, 0, 0);
+  log.write_events();
   EXPECT_EQ(read_lines(dir.path() / "scenes.jsonl").size(), kSessionLogCapacity);
 }
 
-// The writer takes the event lock once per write_metrics. Offline (kBlock), T2 waits for it
+// The writer takes the event lock once per write_events. Offline (kBlock), T2 waits for it
 // instead of dropping, so a writer running flat out loses no scene event.
 TEST(SessionLogTest, BlockingLogKeepsEverySceneEventWhileTheWriterRuns) {
   constexpr int kRounds = 20;
@@ -248,7 +249,7 @@ TEST(SessionLogTest, BlockingLogKeepsEverySceneEventWhileTheWriterRuns) {
   std::atomic<bool> done{false};
   std::jthread writer([&] {
     while (!done.load()) {
-      log.write_metrics(kSecond, 0, 0);
+      log.write_events();
       writes.fetch_add(1);
     }
   });
@@ -265,6 +266,62 @@ TEST(SessionLogTest, BlockingLogKeepsEverySceneEventWhileTheWriterRuns) {
   writer.join();
   EXPECT_EQ(metrics.log_dropped.load(), 0U);
   EXPECT_EQ(read_lines(dir.path() / "scenes.jsonl").size(), kRounds * kBatch);
+}
+
+// Real time (kDropOldest): T2 never waits for the writer's lock. A record that finds it held is
+// dropped and counted, so every event is either written or counted. The rounds stay below the
+// queue capacity, so every drop here is a lock T2 did not wait for.
+TEST(SessionLogTest, RealTimeSceneEventsDropAndCountWhileTheWriterHoldsTheLock) {
+  constexpr int kMaxRounds = 1000;
+  constexpr std::size_t kBatch = kSessionLogCapacity / 2;
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
+  std::atomic<int> writes{0};
+  std::atomic<bool> done{false};
+  std::jthread writer([&] {
+    while (!done.load()) {
+      log.write_events();
+      writes.fetch_add(1);
+    }
+  });
+  std::size_t recorded = 0;
+  for (int round = 0; round < kMaxRounds && metrics.log_dropped.load() == 0; ++round) {
+    for (std::size_t i = 0; i < kBatch; ++i) {
+      log.record(SceneStart{.scene_id = static_cast<std::int64_t>(recorded++)});
+    }
+    const int seen = writes.load();
+    while (writes.load() < seen + 2) {
+    }
+  }
+  done.store(true);
+  writer.join();
+  EXPECT_GT(metrics.log_dropped.load(), 0U);
+  EXPECT_EQ(read_lines(dir.path() / "scenes.jsonl").size() + metrics.log_dropped.load(), recorded);
+}
+
+// The journal writer's loop (T7): every event queued before close is written, with no wake-up
+// lost between a record on one thread and the wait on the other.
+TEST(SessionLogTest, JournalWriterWritesEveryEventQueuedBeforeClose) {
+  constexpr int kEvents = 2000;
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kBlock);
+  std::jthread journal([&] {
+    for (bool open = true; open;) {
+      open = log.wait_events();
+      log.write_events();
+    }
+  });
+  for (int i = 0; i < kEvents; ++i) {
+    log.record(SceneStart{.scene_id = i});
+    log.record(Utterance{});
+  }
+  log.close();
+  journal.join();
+  EXPECT_EQ(read_lines(dir.path() / "scenes.jsonl").size(), static_cast<std::size_t>(kEvents));
+  EXPECT_EQ(read_lines(dir.path() / "utterances.jsonl").size(), static_cast<std::size_t>(kEvents));
+  EXPECT_EQ(metrics.log_dropped.load(), 0U);
 }
 
 TEST(SessionLogTest, BlockingLogStillDropsWhenTheQueueIsFull) {
@@ -314,7 +371,7 @@ TEST(SessionLogTest, WritesUtterancesAsJsonLines) {
   SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(partial);
   log.record(final_utterance());
-  log.write_metrics(kSecond, 0, 0);
+  log.write_events();
 
   const auto lines = read_lines(dir.path() / "utterances.jsonl");
   ASSERT_EQ(lines.size(), 2U);
@@ -342,7 +399,7 @@ TEST(SessionLogTest, UnknownLatencyIsNull) {
   PipelineMetrics metrics;
   SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(offline);
-  log.write_metrics(kSecond, 0, 0);
+  log.write_events();
   const cv::FileStorage line = parse(read_lines(dir.path() / "utterances.jsonl").at(0));
   EXPECT_TRUE(line["asr_latency_ms"].isNone());
   EXPECT_EQ(static_cast<int>(line["decode_ms"]), 251);
@@ -355,7 +412,7 @@ TEST(SessionLogTest, ControlCharactersAndBackslashesAreEscaped) {
   PipelineMetrics metrics;
   SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
   log.record(odd);
-  log.write_metrics(kSecond, 0, 0);
+  log.write_events();
   const auto lines = read_lines(dir.path() / "utterances.jsonl");
   ASSERT_EQ(lines.size(), 1U);
   EXPECT_EQ(static_cast<std::string>(parse(lines.at(0))["text"]), "a\\b\nc\td");
@@ -368,8 +425,8 @@ TEST(SessionLogTest, SummaryCountsFinalAndPartialUtterances) {
   log.record(Utterance{});
   log.record(final_utterance());
   log.record(final_utterance());
-  log.write_metrics(kSecond, 0, 0);
-  log.write_summary(kSecond);
+  log.write_events();
+  log.write_summary(log.summary(kSecond));
   const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
   EXPECT_EQ(static_cast<int>(summary["counts"]["utterances_final"]), 2);
   EXPECT_EQ(static_cast<int>(summary["counts"]["utterances_partial"]), 1);
@@ -395,13 +452,32 @@ TEST(SessionLogTest, AsrSkipsAreLogged) {
   metrics.asr_partial_skipped += kPartials;
   metrics.asr_audio_skipped_ms += kSkippedMs;
   log.write_metrics(kSecond, 0, 0);
-  log.write_summary(kSecond);
+  log.write_summary(log.summary(kSecond));
   const cv::FileStorage line = parse(read_lines(dir.path() / "metrics.jsonl").at(0));
   EXPECT_EQ(static_cast<int>(line["dropped"]["asr_partial_skipped"]), 2);
   EXPECT_EQ(static_cast<int>(line["dropped"]["asr_audio_skipped_ms"]), 24500);
   const cv::FileStorage summary = parse(read_file(dir.path() / "summary.json"));
   EXPECT_EQ(static_cast<int>(summary["counts"]["asr_partial_skipped"]), 2);
   EXPECT_EQ(static_cast<int>(summary["counts"]["asr_audio_skipped_ms"]), 24500);
+}
+
+TEST(SessionLogTest, WriteEventsReturnsTheBatchInQueueOrder) {
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
+  log.record(SceneStart{.scene_id = 0});
+  log.record(final_utterance());
+  log.record(OcrDropped{.scene_id = 0});
+  ASSERT_TRUE(log.wait_events());
+  const auto written = log.write_events();
+  const std::vector<JournalEvent> batch(written.begin(), written.end());
+  ASSERT_EQ(batch.size(), 3U);
+  EXPECT_TRUE(std::holds_alternative<SceneStart>(batch.at(0)));
+  EXPECT_TRUE(std::holds_alternative<OcrDropped>(batch.at(1)));  // the scene queue comes first
+  EXPECT_TRUE(std::holds_alternative<Utterance>(batch.at(2)));
+  log.close();
+  EXPECT_FALSE(log.wait_events());
+  EXPECT_TRUE(log.write_events().empty());
 }
 
 TEST(SessionLogTest, ThrowsWhenTheDirectoryCannotBeCreated) {

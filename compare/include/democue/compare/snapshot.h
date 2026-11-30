@@ -1,6 +1,10 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <variant>
 #include <vector>
@@ -16,6 +20,28 @@ struct Box {
   int w = 0;
   int h = 0;
 };
+
+// The axis-aligned box around an OCR quad, corners as [x, y] in any order, widened to whole pixels.
+inline Box bounding_box(const std::array<std::array<float, 2>, 4>& quad) {
+  float min_x = std::numeric_limits<float>::max();
+  float min_y = min_x;
+  float max_x = std::numeric_limits<float>::lowest();
+  float max_y = max_x;
+  for (const auto& [x, y] : quad) {
+    min_x = std::min(min_x, x);
+    min_y = std::min(min_y, y);
+    max_x = std::max(max_x, x);
+    max_y = std::max(max_y, y);
+  }
+  const auto x = static_cast<int>(std::floor(min_x));
+  const auto y = static_cast<int>(std::floor(min_y));
+  return {
+      .x = x,
+      .y = y,
+      .w = static_cast<int>(std::ceil(max_x)) - x,
+      .h = static_cast<int>(std::ceil(max_y)) - y,
+  };
+}
 
 // One OCR block as recognized. Its role (UI text or subtitle) is decided in compare.
 struct ScreenBlock {
