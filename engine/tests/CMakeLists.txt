@@ -15,6 +15,7 @@ add_executable(democue_engine_tests
   session_log_test.cpp
   session_log_roundtrip_test.cpp
   state_store_test.cpp
+  engine_test.cpp
   ocr_worker_test.cpp
   speech_segmenter_test.cpp)
 target_link_libraries(democue_engine_tests PRIVATE democue_engine democue_report democue_test_support GTest::gtest_main)
