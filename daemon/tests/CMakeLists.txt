@@ -17,7 +17,7 @@ target_include_directories(democued_fakes PUBLIC . PRIVATE ${PROJECT_SOURCE_DIR}
 target_link_libraries(democued_fakes PUBLIC democued_server PRIVATE opencv_videoio)
 target_compile_options(democued_fakes PRIVATE ${DEMOCUE_WARNINGS})
 
-add_executable(democued_server_tests session_test.cpp)
+add_executable(democued_server_tests daemon_test.cpp session_test.cpp)
 target_link_libraries(democued_server_tests PRIVATE
   democued_fakes democue_test_schema GTest::gtest_main)
 target_compile_definitions(democued_server_tests PRIVATE

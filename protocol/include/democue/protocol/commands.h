@@ -87,6 +87,10 @@ std::string usage(const CommandSpec& spec);
 // "session":...}.
 std::string request_line(const RawRequest& raw);
 
+// The inverse of request_line, for the daemon: the command, session and flags of `line`, a switch
+// as "true". INVALID_ARGUMENT when the line is not such a request; parse_request checks the rest.
+std::variant<RawRequest, Error> read_request_line(std::string_view line);
+
 // How long the CLI waits for the reply to `raw` (a validated request); nullopt: without limit.
 std::optional<std::chrono::milliseconds> reply_timeout(const RawRequest& raw);
 

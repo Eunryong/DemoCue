@@ -93,6 +93,36 @@ TEST(CommandsTest, RequestLineCarriesFlagsAsTypedAndSwitchesAsTrue) {
   EXPECT_EQ(nlohmann::json::parse(proto::request_line(raw_of("stop"))).at("session"), nullptr);
 }
 
+TEST(CommandsTest, ARequestLineReadsBackAsTheRequestItCarries) {
+  const auto raw =
+      proto::read_argv(argv_of("observe --at s:1000 --include-subtitles --session s-1"));
+  ASSERT_TRUE(std::holds_alternative<proto::RawRequest>(raw));
+  const auto& sent = std::get<proto::RawRequest>(raw);
+  const auto read = proto::read_request_line(proto::request_line(sent));
+  ASSERT_TRUE(std::holds_alternative<proto::RawRequest>(read));
+  const auto& got = std::get<proto::RawRequest>(read);
+  EXPECT_EQ(got.command, sent.command);
+  EXPECT_EQ(got.session, sent.session);
+  EXPECT_EQ(got.flags, sent.flags);
+}
+
+// The socket is a boundary: a line that is not a request is INVALID_ARGUMENT, never a throw.
+TEST(CommandsTest, AMalformedRequestLineIsInvalidArgument) {
+  for (const std::string_view line : {
+           R"(not json)",
+           R"([1])",
+           R"({"args":{}})",
+           R"({"cmd":"record","args":{}})",
+           R"({"cmd":"observe","args":[]})",
+           R"({"cmd":"observe","args":{"at":5}})",
+           R"({"cmd":"observe","args":{},"session":7})",
+       }) {
+    const auto read = proto::read_request_line(line);
+    ASSERT_TRUE(std::holds_alternative<proto::Error>(read)) << line;
+    EXPECT_EQ(std::get<proto::Error>(read).code, proto::ErrorCode::kInvalidArgument) << line;
+  }
+}
+
 TEST(CommandsTest, UsageShowsRequiredGroupsAndOptions) {
   EXPECT_EQ(proto::usage(proto::kCommands.at(static_cast<std::size_t>(proto::Command::kCheck))),
             "democue check (--text <text> | --text-file <path>) --start <time> [--end <time>] "

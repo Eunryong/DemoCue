@@ -1,0 +1,209 @@
+#include "daemon.h"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <opencv2/core.hpp>
+#include <optional>
+#include <semaphore>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "democue/engine.h"
+#include "democue/ocr.h"
+#include "democue/protocol/runtime.h"
+#include "democue/state_store.h"
+#include "democue_test/schema.h"
+#include "democue_test/temp_path.h"
+#include "fake_engines.h"
+#include "models.h"
+#include "session.h"
+
+namespace democue::daemon {
+namespace {
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+using std::chrono::steady_clock;
+
+constexpr std::chrono::seconds kNever{30};
+
+proto::RuntimeDir runtime_in(const fs::path& dir) {
+  return {
+      .dir = dir,
+      .socket = dir / "democued.sock",
+      .lock = dir / "democued.lock",
+      .registry = dir / "sessions.jsonl",
+      .daemon_log = dir / "democued.log",
+  };
+}
+
+class DaemonTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    fs::create_directories(dir_ / "run");
+    constexpr double kSecondsPerScreen = 0.5;
+    fakes::write_screens_video(dir_ / "screens.avi", kSecondsPerScreen);
+    fakes::write_tone_bursts(dir_ / "narration.wav");
+  }
+  void TearDown() override {
+    daemon_.reset();  // finishes the session before its files go
+    fs::remove_all(dir_);
+  }
+
+  void make_daemon(LoadEngines load = fakes::load_fake_engines) {
+    daemon_ = std::make_unique<Daemon>(
+        Models{.files = model_files(dir_ / "models"), .load = std::move(load)},
+        runtime_in(dir_ / "run"));
+  }
+  Daemon& daemon() { return *daemon_; }
+
+  // The reply to `line`, checked against the schemas as the CLI would print it.
+  json reply_to(const std::string& line) {
+    const std::string printed = daemon_->serve_line(line) + '\n';
+    EXPECT_TRUE(democue::test::valid_envelope(printed));
+    return json::parse(printed);
+  }
+  json serve(std::string_view cmd, const json& args = json::object(),
+             const std::optional<std::string>& session = std::nullopt) {
+    return reply_to(
+        json{{"cmd", cmd}, {"args", args}, {"session", session ? json(*session) : json()}}.dump());
+  }
+  json start(std::string_view video = "screens.avi") {
+    return serve("start", {
+                              {"video-kind", "file"},
+                              {"video", (dir_ / video).string()},
+                              {"speed", "8"},
+                              {"audio-kind", "file"},
+                              {"audio", (dir_ / "narration.wav").string()},
+                              {"out", (dir_ / "sessions").string()},
+                          });
+  }
+
+ private:
+  fs::path dir_ = democue::test::unique_temp_path("daemon");
+  std::unique_ptr<Daemon> daemon_;
+};
+
+std::string code(const json& reply) { return reply.at("error").at("code"); }
+
+TEST_F(DaemonTest, ALineThatIsNotARequestIsInvalidArgument) {
+  make_daemon();
+  const json garbage = reply_to("not a request");
+  EXPECT_EQ(code(garbage), "INVALID_ARGUMENT");
+  EXPECT_EQ(garbage.at("meta").at("command"), nullptr);
+  const json bad_flag = serve("observe", {{"max-blocks", "0"}});
+  EXPECT_EQ(code(bad_flag), "INVALID_ARGUMENT");
+  EXPECT_EQ(bad_flag.at("meta").at("command"), "observe");
+  EXPECT_FALSE(daemon().finished());
+}
+
+TEST_F(DaemonTest, BeforeStartEveryCommandIsSessionNotStarted) {
+  make_daemon();
+  for (const std::string_view cmd : {"stop", "observe", "wait-speech-end"}) {
+    const json args = cmd == "wait-speech-end" ? json{{"timeout-ms", "10"}} : json::object();
+    EXPECT_EQ(code(serve(cmd, args)), "SESSION_NOT_STARTED") << cmd;
+  }
+}
+
+TEST_F(DaemonTest, OneStartRunsTheSessionUntilStop) {
+  make_daemon();
+  const json started = start();
+  ASSERT_TRUE(started.at("ok").get<bool>()) << started.dump();
+  const std::string id = started.at("data").at("session_id");
+  EXPECT_EQ(started.at("meta").at("session_id"), id);
+
+  const json again = start();
+  EXPECT_EQ(code(again), "SESSION_ALREADY_RUNNING");
+  EXPECT_EQ(again.at("error").at("details").at("session_id"), id);
+  const json other = serve("observe", json::object(), "s-other");
+  EXPECT_EQ(code(other), "SESSION_NOT_STARTED");
+  EXPECT_EQ(other.at("error").at("details").at("running_session_id"), id);
+  EXPECT_FALSE(daemon().finished());
+
+  const json stopped = serve("stop", json::object(), id);
+  EXPECT_TRUE(stopped.at("ok").get<bool>()) << stopped.dump();
+  EXPECT_EQ(stopped.at("meta").at("session_id"), id);
+  EXPECT_TRUE(daemon().finished());
+  EXPECT_EQ(code(serve("observe")), "SESSION_NOT_STARTED");
+}
+
+TEST_F(DaemonTest, AFailedStartEndsTheDaemon) {
+  make_daemon();
+  EXPECT_EQ(code(start("missing.avi")), "SOURCE_UNAVAILABLE");
+  EXPECT_TRUE(daemon().finished());
+}
+
+TEST_F(DaemonTest, AnIdleDaemonIsAbandonedAfterTheIdleExit) {
+  make_daemon();
+  const auto now = steady_clock::now();
+  EXPECT_FALSE(daemon().abandoned(now));
+  EXPECT_TRUE(daemon().abandoned(now + kIdleExit));
+}
+
+TEST_F(DaemonTest, ASessionWhoseInputsEndedIsForgottenAfterTheRetentionWithoutRequests) {
+  make_daemon();
+  ASSERT_TRUE(start().at("ok").get<bool>());
+  const auto later = [] { return steady_clock::now() + kRetention; };
+  EXPECT_FALSE(daemon().abandoned(steady_clock::now()));
+  const auto deadline = steady_clock::now() + kNever;
+  while (!daemon().abandoned(later()) && steady_clock::now() < deadline) {
+    std::this_thread::yield();  // until the inputs, 1.5 s of media at speed 8, have ended
+  }
+  EXPECT_TRUE(daemon().abandoned(later()));
+  EXPECT_FALSE(daemon().abandoned(steady_clock::now()));
+}
+
+// Throws on its first recognition, once the test lets it.
+class FailingOcr final : public OcrEngine {
+ public:
+  explicit FailingOcr(std::binary_semaphore& gate) : gate_(gate) {}
+  std::vector<Quad> detect(const cv::Mat& /*bgr*/) override {
+    constexpr float kSide = 9;
+    return {
+        Quad{
+            cv::Point2f{0, 0},
+            cv::Point2f{kSide, 0},
+            cv::Point2f{kSide, kSide},
+            cv::Point2f{0, kSide},
+        },
+    };
+  }
+  std::vector<OcrBlock> recognize(const cv::Mat& /*bgr*/,
+                                  const std::vector<Quad>& /*boxes*/) override {
+    gate_.acquire();
+    throw std::runtime_error("ocr failed");
+  }
+
+ private:
+  std::binary_semaphore& gate_;
+};
+
+TEST_F(DaemonTest, AWorkerErrorIsAnEngineErrorForQueriesAndStopStillEnds) {
+  std::binary_semaphore gate{0};
+  make_daemon([&gate](const ModelFiles& /*files*/) {
+    return Engines{.ocr = std::make_unique<FailingOcr>(gate), .transcribe = std::nullopt};
+  });
+  ASSERT_TRUE(start().at("ok").get<bool>());
+  gate.release();
+  json reply = serve("observe");
+  const auto deadline = steady_clock::now() + kNever;
+  while (reply.at("error").at("message") != "ocr failed" && steady_clock::now() < deadline) {
+    std::this_thread::yield();
+    reply = serve("observe");
+  }
+  EXPECT_EQ(code(reply), "ENGINE_ERROR");
+  EXPECT_EQ(reply.at("error").at("message"), "ocr failed");
+  EXPECT_EQ(code(serve("stop")), "ENGINE_ERROR");
+  EXPECT_TRUE(daemon().finished());
+}
+
+}  // namespace
+}  // namespace democue::daemon

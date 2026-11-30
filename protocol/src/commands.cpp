@@ -265,6 +265,35 @@ std::string request_line(const RawRequest& raw) {
   return line.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
+std::variant<RawRequest, Error> read_request_line(std::string_view line) {
+  const json request = json::parse(line, nullptr, false);
+  const auto bad = [](const std::string& message) {
+    return Error{.code = ErrorCode::kInvalidArgument, .message = "request line: " + message};
+  };
+  if (!request.is_object() || !request.contains("cmd") || !request.at("cmd").is_string() ||
+      (request.contains("args") && !request.at("args").is_object())) {
+    return bad(R"(not {"cmd":<command>,"args":{...},"session":<id>|null})");
+  }
+  const auto* spec = std::ranges::find(kCommands, request.at("cmd").get<sv>(), &CommandSpec::name);
+  if (spec == kCommands.end()) {
+    return bad("unknown command " + request.at("cmd").get<std::string>());
+  }
+  RawRequest raw{.command = spec->command, .session = std::nullopt, .flags = {}};
+  if (const json session = request.value("session", json()); session.is_string()) {
+    raw.session = session.get<std::string>();
+  } else if (!session.is_null()) {
+    return bad("session is not a string or null");
+  }
+  const json args = request.value("args", json::object());
+  for (const auto& [name, value] : args.items()) {
+    if (!value.is_string() && value != true) {
+      return bad("--" + name + " is not a string or true");
+    }
+    raw.flags.emplace(name, value.is_string() ? value.get<std::string>() : "true");
+  }
+  return raw;
+}
+
 std::optional<std::chrono::milliseconds> reply_timeout(const RawRequest& raw) {
   const CommandSpec& spec = kCommands.at(static_cast<std::size_t>(raw.command));
   if (!spec.reply_ms) {
