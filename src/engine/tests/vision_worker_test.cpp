@@ -61,6 +61,13 @@ class Player {
     }
   }
 
+  // The input ends after the frames played so far.
+  void finish() {
+    if (const std::optional<SceneStable> e = worker_.finish(frame_)) {
+      events_.emplace_back(*e);
+    }
+  }
+
   cv::Mat take_keyframe() {
     cv::Mat image;
     worker_.take_keyframe(image);
@@ -201,6 +208,46 @@ TEST(VisionWorkerTest, SceneThatChangesBeforeSettlingIsNeverStable) {
   ASSERT_EQ(p.starts().size(), 3U);
   ASSERT_EQ(p.stables().size(), 1U);
   EXPECT_EQ(p.stables().at(0).scene_id, 2);
+}
+
+// A file that ends 200 ms into a still screen (stable_ms is 300) still gets that screen OCR'd,
+// with the sharpest quiet frame as before.
+TEST(VisionWorkerTest, InputEndingWhileSettlingMakesTheSceneStable) {
+  constexpr int kShortStill = 7;
+  Player p;
+  p.play(texture(1), kStill);
+  p.play(texture(2), kShortStill);
+  ASSERT_EQ(p.stables().size(), 1U);
+  p.finish();
+  ASSERT_EQ(p.stables().size(), 2U);
+  EXPECT_EQ(p.stables().at(1).scene_id, 1);
+  EXPECT_EQ(p.stables().at(1).t_ms, (kStill + kShortStill - 1) * kFrameMs);
+  const cv::Mat keyframe = p.take_keyframe();
+  EXPECT_EQ(cv::norm(keyframe, texture(2), cv::NORM_INF), 0);
+}
+
+// Ending on the cut frame itself: the scene never went quiet, so the last frame is the keyframe.
+TEST(VisionWorkerTest, InputEndingOnTheCutFrameOcrsThatFrame) {
+  Player p;
+  p.play(texture(1), kStill);
+  p.play(texture(2));
+  ASSERT_EQ(p.starts().size(), 2U);
+  p.finish();
+  ASSERT_EQ(p.stables().size(), 2U);
+  EXPECT_EQ(p.stables().at(1).scene_id, 1);
+  EXPECT_EQ(p.stables().at(1).keyframe.t_ms, kStill * kFrameMs);
+  const cv::Mat keyframe = p.take_keyframe();
+  EXPECT_EQ(cv::norm(keyframe, texture(2), cv::NORM_INF), 0);
+}
+
+TEST(VisionWorkerTest, InputEndingOnAStableSceneAddsNothing) {
+  Player p;
+  p.play(texture(1), kStill);
+  p.finish();
+  EXPECT_EQ(p.stables().size(), 1U);
+  Player empty;
+  empty.finish();
+  EXPECT_TRUE(empty.stables().empty());
 }
 
 }  // namespace

@@ -63,6 +63,11 @@ void run_vision(FrameQueue& frames, OcrRequester& ocr, SessionLog& log, Pipeline
     metrics.frames_processed.fetch_add(1, std::memory_order_relaxed);
     metrics.vision.record(clock.now() - start);
   }
+  // A failed pop leaves `frame` as the last frame processed.
+  if (const std::optional<SceneStable> last = worker.finish(frame)) {
+    log.record(*last);
+    ocr.on_scene_event(*last, worker);
+  }
 }
 
 }  // namespace

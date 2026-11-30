@@ -51,13 +51,14 @@ constexpr double kGrayStep = 80;  // every pixel changes by more than change_pix
 
 double scene_gray(int scene) { return (scene + 1) * kGrayStep; }
 
-// Three still gray screens, each a cut from the one before, as an MJPEG clip.
-fs::path write_video(const fs::path& path) {
+// Three still gray screens, each a cut from the one before, as an MJPEG clip. The last one lasts
+// `last_frames`.
+fs::path write_video(const fs::path& path, int last_frames = kFramesPerScene) {
   cv::VideoWriter writer(path.string(), cv::CAP_OPENCV_MJPEG,
                          cv::VideoWriter::fourcc('M', 'J', 'P', 'G'), kFps,
                          cv::Size(kWidth, kHeight));
   for (int scene = 0; scene < kScenes; ++scene) {
-    for (int i = 0; i < kFramesPerScene; ++i) {
+    for (int i = 0; i < (scene + 1 == kScenes ? last_frames : kFramesPerScene); ++i) {
       writer.write(cv::Mat(kHeight, kWidth, CV_8UC3, cv::Scalar::all(scene_gray(scene))));
     }
   }
@@ -212,6 +213,18 @@ TEST_F(EngineTest, ScenesOcrAndSpeechReachTheStore) {
   EXPECT_FALSE(s.speech.speaking);
   EXPECT_TRUE(s.closed);
   EXPECT_FALSE(s.engine_error.has_value());
+}
+
+// The file ends 100 ms into the last screen, before it could be stable; it is OCR'd all the same.
+TEST_F(EngineTest, TheLastScreenIsReadEvenWhenTheInputEndsBeforeItIsStable) {
+  constexpr int kShortLast = 3;
+  config_.video = write_video(dir_.path() / "short_end.avi", kShortLast);
+  Engine engine(config_, {.ocr = std::make_unique<FakeOcr>(), .transcribe = std::nullopt});
+  engine.start(clock_);
+  engine.wait_input_end();
+  engine.stop(milliseconds{0});
+  EXPECT_EQ(ocr_texts(state_of(engine)),
+            (std::vector<std::string>{"screen 1", "screen 2", "screen 3"}));
 }
 
 TEST_F(EngineTest, StopAfterTheInputEndsWritesTheSummary) {
