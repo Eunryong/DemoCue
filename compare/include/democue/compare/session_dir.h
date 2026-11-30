@@ -67,10 +67,4 @@ void remove_analyze_inputs(const std::filesystem::path& dir);
 // std::runtime_error naming the file for an unknown key, a wrong type or malformed JSON.
 Thresholds read_thresholds(const std::filesystem::path& file);
 
-// report.json for `report` of `session` (design.md 8.8, with 8.9 input and processing when the
-// session has analyze inputs): the problem items only, or every check too when `include_ok`.
-// `thresholds` are the ones `report` was computed with; they are echoed for tuning.
-std::string report_json(const SessionDir& session, const Report& report,
-                        const Thresholds& thresholds, bool include_ok);
-
 }  // namespace democue::compare

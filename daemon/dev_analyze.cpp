@@ -1,14 +1,19 @@
 #include "dev_analyze.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string>
 
 #include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
+#include "democue/compare/wire.h"
+#include "democue/protocol/request.h"
 #include "dev_run.h"
 
 namespace democue::dev {
@@ -45,8 +50,21 @@ void write_report(const std::filesystem::path& dir, const compare::Thresholds& t
                   bool include_ok) {
   const compare::SessionDir session = compare::read_session_dir(dir);
   const compare::Report report = compare::analyze_session(session, thresholds);
-  // Built before the file is opened, so a failure leaves an earlier report.json as it was.
-  const std::string text = compare::report_json(session, report, thresholds, include_ok);
+  const proto::ReportArgs every_item{
+      .query =
+          {
+              .types = {},
+              .min_severity = 0,
+              .include_ok = include_ok,
+              .limit = std::numeric_limits<std::int64_t>::max(),
+          },
+      .cursor = std::nullopt,
+  };
+  // Built before the file is opened, so a failure leaves an earlier report.json as it was. Only
+  // a cursor can make the reply an error, and there is none.
+  const std::string text = std::get<nlohmann::ordered_json>(
+                               compare::report_reply(session, report, thresholds, every_item))
+                               .dump();
   const std::filesystem::path file = dir / "report.json";
   std::ofstream out(file);
   out << text << '\n';

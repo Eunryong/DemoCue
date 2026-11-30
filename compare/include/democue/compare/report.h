@@ -191,7 +191,14 @@ struct ConsistencyFinding {
   double confidence = 0;  // min OCR confidence of the evidence (x 0.5 when truncated)
 };
 
-enum class ItemType : std::uint8_t { kSpeechFidelity, kContentSync, kInternalConsistency };
+// design.md 6.8 order. analyze() gives no kPipelineGap: the report adds one per scene whose OCR the
+// snapshot shows dropped.
+enum class ItemType : std::uint8_t {
+  kSpeechFidelity,
+  kContentSync,
+  kInternalConsistency,
+  kPipelineGap,
+};
 
 // design.md 6.8, problems only: a unit with cause != none gives one item whose type follows the
 // cause (tts: speech_fidelity, else content_sync); a finding gives one internal_consistency item.
@@ -200,7 +207,8 @@ struct ReportItem {
   ItemType type = ItemType::kContentSync;
   Cause cause = Cause::kNone;  // findings: kContent, an app-state problem (7.6 table)
   double severity = 0;         // 6.8 "점수 미달 폭"
-  std::size_t index = 0;       // into checks, or into findings for kInternalConsistency
+  // Into checks, findings for kInternalConsistency, or the snapshot's scenes for kPipelineGap.
+  std::size_t index = 0;
 };
 
 struct Report {

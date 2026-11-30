@@ -7,7 +7,10 @@
 #include <span>
 
 #include "democue/compare/report.h"
+#include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
+#include "democue/protocol/envelope.h"
+#include "democue/protocol/request.h"
 #include "democue/protocol/time.h"
 
 namespace democue::compare {
@@ -31,5 +34,14 @@ nlohmann::ordered_json check_data(const NarrationCheck& check, const Snapshot& s
                                   std::span<const ConsistencyFinding> findings,
                                   const Thresholds& thresholds,
                                   const std::optional<proto::WallClock>& wall);
+
+// design.md 8.8 data for `report` of `session` (with 8.9 input and processing when the session has
+// analyze inputs), or INVALID_ARGUMENT for a cursor no report gave. Items are analyze()'s problems
+// plus a pipeline_gap per scene whose OCR was dropped, with include_ok every check without a
+// problem too, filtered by type and severity, in time order, and paged by limit and the cursor
+// "o:<offset>". partial: the session has no summary.json yet. summary counts every problem, not
+// the page. `thresholds` are the ones `report` was computed with; they are echoed for tuning.
+proto::Reply report_reply(const SessionDir& session, const Report& report,
+                          const Thresholds& thresholds, const proto::ReportArgs& args);
 
 }  // namespace democue::compare

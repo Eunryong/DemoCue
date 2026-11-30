@@ -1,16 +1,19 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 #include <vector>
 
@@ -20,6 +23,10 @@
 #include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
 #include "democue/compare/wire.h"
+#include "democue/protocol/commands.h"
+#include "democue/protocol/envelope.h"
+#include "democue/protocol/errors.h"
+#include "democue/protocol/request.h"
 #include "thresholds_json.h"  // IWYU pragma: keep (Thresholds to_json)
 
 namespace democue::compare {
@@ -29,6 +36,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ItemType, {
                                            {ItemType::kSpeechFidelity, "speech_fidelity"},
                                            {ItemType::kContentSync, "content_sync"},
                                            {ItemType::kInternalConsistency, "internal_consistency"},
+                                           {ItemType::kPipelineGap, "pipeline_gap"},
                                        })
 
 namespace {
@@ -77,24 +85,45 @@ json screen_top_text(const Snapshot& snapshot, std::optional<std::int64_t> scene
                         : json::array();
 }
 
-json check_item(const SessionDir& session, const Report& report, const ReportItem& item,
-                const Thresholds& thresholds) {
-  const NarrationCheck& check = report.checks.at(item.index);
-  const auto* sync = std::get_if<SyncScore>(&check.screen);
-  const std::optional<std::int64_t> scene_id = sync != nullptr ? sync->scene_id : std::nullopt;
+// What a report item says beyond its time, type, cause and severity (design.md 8.8).
+struct ItemBody {
+  json intended_text = nullptr;
+  json heard_text = nullptr;
+  std::optional<std::int64_t> scene_id;
+  json dtw_offset_ms = nullptr;
+  json evidence;
+};
+
+json item_json(const SessionDir& session, const ReportItem& item, const Thresholds& thresholds,
+               const ItemBody& body) {
   return {
       {"t", timestamp(item.t_ms, session.wall)},
       {"type", item.type},
       {"cause", item.cause},
       {"severity_score", item.severity},
-      {"intended_text", check.speech ? json(check.speech->intended) : json(nullptr)},
-      {"heard_text", check.heard ? json(check.heard->text) : json(nullptr)},
-      {"scene_id", or_null(scene_id)},
-      {"screen_top_text", screen_top_text(session.snapshot, scene_id, thresholds)},
-      {"dtw_offset_ms", or_null(check.dtw_offset_ms)},
+      {"intended_text", body.intended_text},
+      {"heard_text", body.heard_text},
+      {"scene_id", or_null(body.scene_id)},
+      {"screen_top_text", screen_top_text(session.snapshot, body.scene_id, thresholds)},
+      {"dtw_offset_ms", body.dtw_offset_ms},
       {"code_evidence", json::array()},
-      {"evidence", check_data(check, session.snapshot, report.findings, thresholds, session.wall)},
+      {"evidence", body.evidence},
   };
+}
+
+json check_item(const SessionDir& session, const Report& report, const ReportItem& item,
+                const Thresholds& thresholds) {
+  const NarrationCheck& check = report.checks.at(item.index);
+  const auto* sync = std::get_if<SyncScore>(&check.screen);
+  return item_json(session, item, thresholds,
+                   {
+                       .intended_text = check.speech ? json(check.speech->intended) : json(nullptr),
+                       .heard_text = check.heard ? json(check.heard->text) : json(nullptr),
+                       .scene_id = sync != nullptr ? sync->scene_id : std::nullopt,
+                       .dtw_offset_ms = or_null(check.dtw_offset_ms),
+                       .evidence = check_data(check, session.snapshot, report.findings, thresholds,
+                                              session.wall),
+                   });
 }
 
 struct Claims {
@@ -155,25 +184,67 @@ namespace {
 
 json finding_item(const SessionDir& session, const Report& report, const ReportItem& item,
                   const Thresholds& thresholds) {
-  const std::int64_t scene_id = report.findings.at(item.index).scene_id;
-  return {
-      {"t", timestamp(item.t_ms, session.wall)},
-      {"type", item.type},
-      {"cause", item.cause},
-      {"severity_score", item.severity},
-      {"intended_text", nullptr},
-      {"heard_text", nullptr},
-      {"scene_id", scene_id},
-      {"screen_top_text", screen_top_text(session.snapshot, scene_id, thresholds)},
-      {"dtw_offset_ms", nullptr},
-      {"code_evidence", json::array()},
-      {"evidence", finding_json(report.findings, item.index)},
-  };
+  return item_json(session, item, thresholds,
+                   {
+                       .scene_id = report.findings.at(item.index).scene_id,
+                       .evidence = finding_json(report.findings, item.index),
+                   });
+}
+
+// A scene whose OCR was dropped under real-time backpressure: "no mismatch" there means "not
+// checked" (6.8 pipeline_gap). The log does not say why it was dropped, so the cause is unknown.
+json gap_item(const SessionDir& session, const ReportItem& item, const Thresholds& thresholds) {
+  const Scene& scene = session.snapshot.scenes.at(item.index);
+  return item_json(session, item, thresholds,
+                   {
+                       .scene_id = scene.scene_id,
+                       .evidence =
+                           {
+                               {"gap", "ocr_dropped"},
+                               {"scene_id", scene.scene_id},
+                               {"t_start_ms", scene.t_start_ms},
+                               {"t_end_ms", scene.t_end_ms},
+                           },
+                   });
+}
+
+json listed_item(const SessionDir& session, const Report& report, const ReportItem& item,
+                 const Thresholds& thresholds) {
+  switch (item.type) {
+    case ItemType::kInternalConsistency:
+      return finding_item(session, report, item, thresholds);
+    case ItemType::kPipelineGap:
+      return gap_item(session, item, thresholds);
+    case ItemType::kSpeechFidelity:
+    case ItemType::kContentSync:
+      break;
+  }
+  return check_item(session, report, item, thresholds);
+}
+
+// analyze()'s problem items and a pipeline_gap per scene whose OCR was dropped, in time order.
+std::vector<ReportItem> problem_items(const SessionDir& session, const Report& report) {
+  std::vector<ReportItem> items = report.items;
+  const auto& scenes = session.snapshot.scenes;
+  for (std::size_t i = 0; i < scenes.size(); ++i) {
+    const auto* lost = std::get_if<NoOcr>(&scenes.at(i).ocr);
+    if (lost != nullptr && *lost == NoOcr::kDropped) {
+      items.push_back({
+          .t_ms = scenes.at(i).t_start_ms,
+          .type = ItemType::kPipelineGap,
+          .cause = Cause::kUnknown,
+          .severity = 1,
+          .index = i,
+      });
+    }
+  }
+  std::ranges::stable_sort(items, {}, &ReportItem::t_ms);
+  return items;
 }
 
 // The problem items, and with include_ok every check without a problem, in time order.
-std::vector<ReportItem> listed_items(const Report& report, bool include_ok) {
-  std::vector<ReportItem> items = report.items;
+std::vector<ReportItem> listed_items(std::vector<ReportItem> items, const Report& report,
+                                     bool include_ok) {
   if (include_ok) {
     for (std::size_t i = 0; i < report.checks.size(); ++i) {
       if (report.checks.at(i).cause == Cause::kNone) {
@@ -191,10 +262,42 @@ std::vector<ReportItem> listed_items(const Report& report, bool include_ok) {
   return items;
 }
 
-json summary_json(const SessionDir& session, const Report& report) {
+// Indexed by proto::ItemType; both list design.md 8.8's types in the same order.
+constexpr std::array<ItemType, 4> kItemTypes{
+    ItemType::kSpeechFidelity,
+    ItemType::kContentSync,
+    ItemType::kInternalConsistency,
+    ItemType::kPipelineGap,
+};
+
+bool selected(const ReportItem& item, const proto::ReportQuery& query) {
+  const bool typed = query.types.empty() || std::ranges::any_of(query.types, [&](auto type) {
+                       return kItemTypes.at(static_cast<std::size_t>(type)) == item.type;
+                     });
+  return typed && item.severity >= query.min_severity;
+}
+
+// The offset a "o:<offset>" cursor names (design.md 8.8 next_cursor); nullopt if it names none.
+std::optional<std::size_t> cursor_offset(const std::optional<std::string>& cursor) {
+  constexpr std::string_view kPrefix = "o:";
+  if (!cursor) {
+    return 0;
+  }
+  if (!cursor->starts_with(kPrefix)) {
+    return std::nullopt;
+  }
+  const std::string_view digits = std::string_view(*cursor).substr(kPrefix.size());
+  std::size_t offset = 0;
+  const auto* end = std::to_address(digits.end());
+  const auto [last, error] = std::from_chars(std::to_address(digits.begin()), end, offset);
+  return error == std::errc{} && last == end ? std::optional(offset) : std::nullopt;
+}
+
+json summary_json(const SessionDir& session, const Report& report,
+                  std::span<const ReportItem> problems) {
   std::map<std::string, int> by_type;
   std::map<std::string, int> by_cause;
-  for (const ReportItem& item : report.items) {
+  for (const ReportItem& item : problems) {
     ++by_type.try_emplace(wire(item.type), 0).first->second;
     ++by_cause.try_emplace(wire(item.cause), 0).first->second;
   }
@@ -253,8 +356,27 @@ json input_json(const SessionDir& session, const AnalyzeInput& input) {
 
 }  // namespace
 
-std::string report_json(const SessionDir& session, const Report& report,
-                        const Thresholds& thresholds, bool include_ok) {
+proto::Reply report_reply(const SessionDir& session, const Report& report,
+                          const Thresholds& thresholds, const proto::ReportArgs& args) {
+  const std::optional<std::size_t> offset = cursor_offset(args.cursor);
+  if (!offset) {
+    const auto& spec = proto::kCommands.at(static_cast<std::size_t>(proto::Command::kReport));
+    return proto::Error{
+        .code = proto::ErrorCode::kInvalidArgument,
+        .message = "--cursor: not a next_cursor of an earlier report",
+        .details = {{"flag", "--cursor"}, {"usage", proto::usage(spec)}},
+    };
+  }
+  const std::vector<ReportItem> problems = problem_items(session, report);
+  std::vector<ReportItem> items = listed_items(problems, report, args.query.include_ok);
+  std::erase_if(items, [&](const ReportItem& item) { return !selected(item, args.query); });
+  const std::size_t first = std::min(*offset, items.size());
+  const std::size_t last =
+      first + std::min(items.size() - first, static_cast<std::size_t>(args.query.limit));
+  json page = json::array();
+  for (const ReportItem& item : std::span(items).subspan(first, last - first)) {
+    page.push_back(listed_item(session, report, item, thresholds));
+  }
   json out = {{"session_id", session.session_id}, {"partial", !session.summary}};
   // analyze.json is written after the run, so an analysis always has its summary.json.
   if (session.input && session.summary) {
@@ -263,19 +385,13 @@ std::string report_json(const SessionDir& session, const Report& report,
         {"processing", processing_json(session, *session.summary)},
     });
   }
-  json items = json::array();
-  for (const ReportItem& item : listed_items(report, include_ok)) {
-    items.push_back(item.type == ItemType::kInternalConsistency
-                        ? finding_item(session, report, item, thresholds)
-                        : check_item(session, report, item, thresholds));
-  }
   out.update(json{
-      {"summary", summary_json(session, report)},
+      {"summary", summary_json(session, report, problems)},
       {"thresholds", thresholds},
-      {"items", items},
-      {"next_cursor", nullptr},
+      {"items", page},
+      {"next_cursor", last < items.size() ? json(std::format("o:{}", last)) : json(nullptr)},
   });
-  return out.dump();
+  return out;
 }
 
 }  // namespace democue::compare

@@ -5,11 +5,16 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "democue/compare/align.h"
 #include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
 #include "democue/compare/snapshot.h"
+#include "democue/compare/wire.h"
+#include "democue/protocol/envelope.h"
+#include "democue/protocol/errors.h"
+#include "democue/protocol/request.h"
 #include "democue/protocol/time.h"
 #include "democue/speech.h"
 
@@ -220,9 +225,24 @@ Report report() {
   return r;
 }
 
-json written(bool include_ok) {
-  return json::parse(report_json(session(), report(), kThresholds, include_ok));
+proto::ReportArgs every_item(bool include_ok) {
+  constexpr std::int64_t kMaxLimit = 1000;  // design.md 8.8 --limit
+  return {
+      .query = {.types = {}, .min_severity = 0, .include_ok = include_ok, .limit = kMaxLimit},
+      .cursor = std::nullopt,
+  };
 }
+
+// report_reply's data, as plain JSON for comparisons.
+json data(const SessionDir& s, const Report& r, const proto::ReportArgs& args,
+          const Thresholds& thresholds = kThresholds) {
+  const proto::Reply reply = report_reply(s, r, thresholds, args);
+  return json::parse(std::get<nlohmann::ordered_json>(reply).dump());
+}
+
+json data(const SessionDir& s, const Report& r) { return data(s, r, every_item(false)); }
+
+json written(bool include_ok) { return data(session(), report(), every_item(include_ok)); }
 
 TEST(ReportJsonTest, ContentSyncItemCarriesTermsShiftProbeAndUiTextOnly) {
   const json item = written(false).at("items").at(1);
@@ -270,7 +290,7 @@ TEST(ReportJsonTest, ContentSyncItemCarriesTermsShiftProbeAndUiTextOnly) {
 }
 
 TEST(ReportJsonTest, SpeechFidelityItemListsTheDiffs) {
-  const json item = written(false).at("items").at(2);
+  const json item = written(false).at("items").at(3);
   EXPECT_EQ(item.at("type"), "speech_fidelity");
   EXPECT_EQ(item.at("cause"), "tts");
   EXPECT_TRUE(item.at("scene_id").is_null());
@@ -315,10 +335,10 @@ TEST(ReportJsonTest, CountMismatchFindingNamesItsClaimsAndBlocks) {
 
 TEST(ReportJsonTest, IncludeOkAddsTheOkChecksInTimeOrder) {
   const json problems = written(false).at("items");
-  ASSERT_EQ(problems.size(), 3U);
+  ASSERT_EQ(problems.size(), 4U);
   const json all = written(true).at("items");
-  ASSERT_EQ(all.size(), 4U);
-  const json& ok = all.at(3);
+  ASSERT_EQ(all.size(), 5U);
+  const json& ok = all.at(4);
   EXPECT_EQ(ok.at("t").at("t_ms"), 7000);
   EXPECT_EQ(ok.at("type"), "content_sync");
   EXPECT_EQ(ok.at("cause"), "none");
@@ -339,8 +359,8 @@ TEST(ReportJsonTest, SummaryCountsProblemsAndCoverage) {
   EXPECT_EQ(summary.at("checks_total"), 3);
   EXPECT_EQ(summary.at("checks_not_comparable"), 2);
   EXPECT_EQ(summary.at("issues_by_type"), json::parse(R"({"content_sync":1,
-      "internal_consistency":1,"speech_fidelity":1})"));
-  EXPECT_EQ(summary.at("issues_by_cause"), json::parse(R"({"content":2,"tts":1})"));
+      "internal_consistency":1,"pipeline_gap":1,"speech_fidelity":1})"));
+  EXPECT_EQ(summary.at("issues_by_cause"), json::parse(R"({"content":2,"tts":1,"unknown":1})"));
   EXPECT_DOUBLE_EQ(summary.at("coverage").at("ocr_scene_ratio").get<double>(), 0.5);
   EXPECT_EQ(summary.at("coverage").at("asr_gap_ms"), 0);
   EXPECT_EQ(summary.at("coverage").at("ocr_skipped_scenes"), 0);
@@ -355,9 +375,79 @@ TEST(ReportJsonTest, AnalyzeRunsCarryInputAndProcessing) {
 
   SessionDir live = session();
   live.input.reset();
-  const json report_only = json::parse(report_json(live, report(), kThresholds, false));
+  const json report_only = data(live, report());
   EXPECT_FALSE(report_only.contains("input"));
   EXPECT_FALSE(report_only.contains("processing"));
+}
+
+// Scene 4 lost its OCR: the report says that stretch was not checked (6.8).
+TEST(ReportJsonTest, DroppedOcrSceneIsAPipelineGap) {
+  const json item = written(false).at("items").at(2);
+  EXPECT_EQ(item.at("t").at("t_ms"), 5000);
+  EXPECT_EQ(item.at("type"), "pipeline_gap");
+  EXPECT_EQ(item.at("cause"), "unknown");
+  EXPECT_DOUBLE_EQ(item.at("severity_score").get<double>(), 1);
+  EXPECT_EQ(item.at("scene_id"), 4);
+  EXPECT_EQ(item.at("screen_top_text"), json::array());
+  EXPECT_EQ(item.at("evidence"), json::parse(R"({"gap":"ocr_dropped","scene_id":4,
+      "t_start_ms":5000,"t_end_ms":9000})"));
+}
+
+json filtered(const std::vector<proto::ItemType>& types, double min_severity, bool include_ok) {
+  proto::ReportArgs args = every_item(include_ok);
+  args.query.types = types;
+  args.query.min_severity = min_severity;
+  return data(session(), report(), args);
+}
+
+std::vector<std::string> types_of(const json& out) {
+  std::vector<std::string> types;
+  for (const json& item : out.at("items")) {
+    types.push_back(item.at("type"));
+  }
+  return types;
+}
+
+TEST(ReportJsonTest, FiltersByTypeAndSeverityButSummarizesEverything) {
+  constexpr double kSevere = 0.6;
+  const json speech = filtered({proto::ItemType::kSpeechFidelity}, 0, false);
+  EXPECT_EQ(types_of(speech), std::vector<std::string>{"speech_fidelity"});
+  EXPECT_EQ(speech.at("summary"), written(false).at("summary"));
+  // Severities: finding 1, content 0.75, gap 1, speech 0.5.
+  EXPECT_EQ(types_of(filtered({}, kSevere, false)),
+            (std::vector<std::string>{"internal_consistency", "content_sync", "pipeline_gap"}));
+  EXPECT_EQ(
+      types_of(filtered({proto::ItemType::kPipelineGap, proto::ItemType::kContentSync}, 0, true)),
+      (std::vector<std::string>{"content_sync", "pipeline_gap", "content_sync"}));
+}
+
+TEST(ReportJsonTest, PagesWithTheCursorUntilTheEnd) {
+  proto::ReportArgs args = every_item(true);
+  args.query.limit = 2;
+  const json first = data(session(), report(), args);
+  EXPECT_EQ(types_of(first), (std::vector<std::string>{"internal_consistency", "content_sync"}));
+  EXPECT_EQ(first.at("next_cursor"), "o:2");
+  args.cursor = first.at("next_cursor").get<std::string>();
+  const json second = data(session(), report(), args);
+  EXPECT_EQ(types_of(second), (std::vector<std::string>{"pipeline_gap", "speech_fidelity"}));
+  args.cursor = second.at("next_cursor").get<std::string>();
+  const json last = data(session(), report(), args);
+  EXPECT_EQ(types_of(last), std::vector<std::string>{"content_sync"});
+  EXPECT_TRUE(last.at("next_cursor").is_null());
+  args.cursor = "o:9";
+  EXPECT_EQ(data(session(), report(), args).at("items"), json::array());
+}
+
+TEST(ReportJsonTest, CursorNoReportGaveIsAnArgumentError) {
+  for (const char* cursor : {"x", "o:", "o:-1", "o:2x", "2"}) {
+    proto::ReportArgs args = every_item(false);
+    args.cursor = cursor;
+    const proto::Reply reply = report_reply(session(), report(), kThresholds, args);
+    ASSERT_TRUE(std::holds_alternative<proto::Error>(reply)) << cursor;
+    const auto& error = std::get<proto::Error>(reply);
+    EXPECT_EQ(error.code, proto::ErrorCode::kInvalidArgument) << cursor;
+    EXPECT_EQ(error.details.at("flag"), "--cursor");
+  }
 }
 
 // session.json gives the session's wall clock; at speed 2 a media ms is half a wall ms.
@@ -374,7 +464,7 @@ TEST(ReportJsonTest, ItemTimesCarryWallTimeFromTheSessionClock) {
   SpeechCheck heard = r.checks.at(0).speech.value_or(SpeechCheck{});
   heard.alignment.actual_start_ms = kHeardMs;
   r.checks.at(0).speech = heard;
-  const json items = json::parse(report_json(live, r, kThresholds, false)).at("items");
+  const json items = data(live, r).at("items");
   EXPECT_EQ(items.at(0).at("t"), json::parse(R"({"t_ms":1000,"wall":"2026-11-28T11:27:00.500Z"})"));
   const json& speech = items.at(1).at("evidence").at("speech");
   EXPECT_EQ(speech.at("actual_start").at("wall"), "2026-11-28T11:27:00.750Z");
@@ -392,8 +482,8 @@ TEST(ReportJsonTest, IntentEvidenceCarriesDelayAndOverlap) {
   SpeechCheck intent = r.checks.at(1).speech.value_or(SpeechCheck{});
   intent.unit = timing;
   r.checks.at(1).speech = intent;
-  const json items = json::parse(report_json(session(), r, kThresholds, false)).at("items");
-  const json& speech = items.at(2).at("evidence").at("speech");
+  const json items = data(session(), r).at("items");
+  const json& speech = items.at(3).at("evidence").at("speech");
   EXPECT_EQ(speech.at("delay_ms"), 350);
   EXPECT_EQ(speech.at("overlap"), json::parse(R"({"with_utterance_id":4,"overlap_ms":120})"));
 }
@@ -405,7 +495,7 @@ TEST(ReportJsonTest, LiveSessionIsPartialWithoutProcessingOrAsrGap) {
   SessionDir live = session();
   live.summary.reset();
   live.ocr_skipped_scenes = kSkipped;
-  const json out = json::parse(report_json(live, report(), kThresholds, false));
+  const json out = data(live, report());
   EXPECT_EQ(out.at("partial"), true);
   EXPECT_FALSE(out.contains("processing"));
   EXPECT_FALSE(out.contains("input"));
@@ -417,7 +507,7 @@ TEST(ReportJsonTest, EchoesEveryThresholdByItsCppName) {
   constexpr double kTunedSync = 0.6;
   Thresholds tuned = kThresholds;
   tuned.sync = kTunedSync;
-  const json echoed = json::parse(report_json(session(), report(), tuned, false)).at("thresholds");
+  const json echoed = data(session(), report(), every_item(false), tuned).at("thresholds");
   EXPECT_EQ(echoed.size(), 9U);
   EXPECT_DOUBLE_EQ(echoed.at("sync").get<double>(), kTunedSync);
   EXPECT_EQ(echoed.at("window_ms"), kThresholds.window_ms);
@@ -449,9 +539,7 @@ TEST(ReportJsonTest, SentenceHeardBeforeTheFirstSceneNamesNoScene) {
   heard.t_end_ms = t;
   s.snapshot.finals = {heard};
   s.script = {};
-  const json items = json::parse(report_json(s, analyze(s.snapshot, HeardSentences{}, kThresholds),
-                                             kThresholds, false))
-                         .at("items");
+  const json items = data(s, analyze(s.snapshot, HeardSentences{}, kThresholds)).at("items");
   ASSERT_EQ(items.size(), 1U);
   EXPECT_TRUE(items.at(0).at("scene_id").is_null());
   EXPECT_EQ(items.at(0).at("screen_top_text"), json::array());
