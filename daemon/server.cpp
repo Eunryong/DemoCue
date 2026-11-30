@@ -138,7 +138,8 @@ void answer(const proto::UniqueFd& connection, Daemon& daemon, const proto::Runt
 }
 
 struct Connection {
-  std::atomic<bool> done{false};  // set by the thread as it ends, read by the accept loop
+  // Set by the thread as it ends, read by the accept loop.
+  std::atomic<bool> done{false};
   std::jthread thread;
 };
 

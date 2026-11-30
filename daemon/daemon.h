@@ -20,6 +20,9 @@ namespace democue::daemon {
 
 // No start this long after the CLI spawned the daemon: the CLI died before sending it.
 inline constexpr std::chrono::seconds kIdleExit{30};
+// No request this long after the inputs ended: the agent forgot the session. A provisional value of
+// its own (daemon-cli-stage6.md); it equals the memory retention only by chance.
+inline constexpr std::chrono::seconds kForgottenAfter{600};
 
 // The process's one session (D-23): Idle until start, Starting while the models load, Running,
 // and Stopped after stop or a failed start, which ends the process. A stop while Starting cancels
@@ -44,7 +47,7 @@ class Daemon {
   [[nodiscard]] bool finished() const;
 
   // Idle kIdleExit after construction, or a forgotten session: its inputs have ended and no
-  // request came for kRetention (daemon-cli-stage6.md, provisional).
+  // request came for kForgottenAfter.
   [[nodiscard]] bool abandoned(std::chrono::steady_clock::time_point now) const;
 
   // The process's last step: stops a session still running, completes a drain stop cut short

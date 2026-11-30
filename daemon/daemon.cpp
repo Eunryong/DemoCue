@@ -265,7 +265,7 @@ bool Daemon::abandoned(steady_clock::time_point now) const {
     return now - spawned_ >= kIdleExit;
   }
   const auto* running = std::get_if<Running>(&state_);
-  return running != nullptr && running->input_ended && now - last_request_ >= kRetention;
+  return running != nullptr && running->input_ended && now - last_request_ >= kForgottenAfter;
 }
 
 void Daemon::finish() {

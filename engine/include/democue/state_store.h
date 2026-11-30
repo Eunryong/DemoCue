@@ -72,7 +72,8 @@ struct StoreState {
 };
 
 // The StateStore (design.md 5.7) and its change signal (5.8, 4.5: condition variable and sequence
-// number). T7 is the only writer; request threads read and wait.
+// number). T7 applies the events, the engine closes it at the end or on a worker error, and request
+// threads read and wait.
 class StateStore {
  public:
   // `retention` other than kRetention is for tests.

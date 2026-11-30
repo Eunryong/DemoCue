@@ -19,7 +19,6 @@
 #include "democue/engine.h"
 #include "democue/ocr.h"
 #include "democue/protocol/runtime.h"
-#include "democue/state_store.h"
 #include "democue_test/schema.h"
 #include "democue_test/temp_path.h"
 #include "fake_engines.h"
@@ -187,7 +186,7 @@ TEST_F(DaemonTest, AnIdleDaemonIsAbandonedAfterTheIdleExit) {
 TEST_F(DaemonTest, ASessionWhoseInputsEndedIsForgottenAfterTheRetentionWithoutRequests) {
   make_daemon();
   ASSERT_TRUE(start().at("ok").get<bool>());
-  const auto later = [] { return steady_clock::now() + kRetention; };
+  const auto later = [] { return steady_clock::now() + kForgottenAfter; };
   EXPECT_FALSE(daemon().abandoned(steady_clock::now()));
   const auto deadline = steady_clock::now() + kNever;
   while (!daemon().abandoned(later()) && steady_clock::now() < deadline) {
