@@ -1,0 +1,84 @@
+#include "democue/protocol/commands.h"
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "argv.h"
+#include "democue/protocol/errors.h"
+#include "democue_test/schema.h"
+
+namespace {
+
+namespace proto = democue::proto;
+using democue::test::argv_of;
+
+TEST(CommandsTest, ArgvSplitsIntoCommandFlagsAndSession) {
+  const auto raw =
+      proto::read_argv(argv_of("wait-change --timeout-ms 800 --stable --session s-1 --for-ms 200"));
+  ASSERT_TRUE(std::holds_alternative<proto::RawRequest>(raw));
+  const auto& request = std::get<proto::RawRequest>(raw);
+  EXPECT_EQ(request.command, proto::Command::kWaitChange);
+  EXPECT_EQ(request.session, "s-1");
+  EXPECT_EQ(request.flags, (decltype(request.flags){
+                               {"timeout-ms", "800"}, {"stable", "true"}, {"for-ms", "200"}}));
+}
+
+// Values are taken as typed, even one that looks like a flag.
+TEST(CommandsTest, AValueMayStartWithDashes) {
+  const auto raw = proto::read_argv(argv_of("check --text --start --start s:0"));
+  ASSERT_TRUE(std::holds_alternative<proto::RawRequest>(raw));
+  EXPECT_EQ(std::get<proto::RawRequest>(raw).flags.at("text"), "--start");
+}
+
+TEST(CommandsTest, SyntaxErrorsNameTheFlagAndTheUsage) {
+  // {the flag the error names, the command line}
+  const std::vector<std::pair<std::string_view, std::string_view>> cases{
+      {"", ""},
+      {"", "record"},
+      {"--at", "observe --at"},
+      {"--at", "observe --at s:1 --at s:2"},
+      {"--session", "observe --session s-1 --session s-2"},
+      {"s:1", "observe s:1"},
+      {"--frames", "observe --frames 3"},
+      {"--cursor", "analyze --video a.mp4 --cursor o:1"},
+  };
+  for (const auto& [flag, line] : cases) {
+    const auto raw = proto::read_argv(argv_of(line));
+    ASSERT_TRUE(std::holds_alternative<proto::Error>(raw)) << line;
+    const auto& error = std::get<proto::Error>(raw);
+    EXPECT_EQ(error.code, proto::ErrorCode::kInvalidArgument);
+    EXPECT_EQ(error.details.value("flag", ""), flag) << line;
+    EXPECT_TRUE(error.details.at("usage").get<std::string>().starts_with("democue ")) << line;
+  }
+}
+
+TEST(CommandsTest, UsageShowsRequiredGroupsAndOptions) {
+  EXPECT_EQ(proto::usage(proto::kCommands.at(static_cast<std::size_t>(proto::Command::kCheck))),
+            "democue check (--text <text> | --text-file <path>) --start <time> [--end <time>] "
+            "[--hint <auto|screen|none>] [--wait-final-ms <int>] [--session <text>]");
+}
+
+// The schema's meta.command enum is a hand-synced copy of the table.
+TEST(CommandsTest, SchemaCommandNamesEqualTheTable) {
+  auto names = democue::test::load_schema("envelope.json")
+                   .at("$defs")
+                   .at("Meta")
+                   .at("properties")
+                   .at("command")
+                   .at("enum");
+  std::vector<std::string> table;
+  table.reserve(proto::kCommands.size());
+  for (const proto::CommandSpec& spec : proto::kCommands) {
+    table.emplace_back(spec.name);
+  }
+  names.erase(names.end() - 1);  // null: argv named no command
+  EXPECT_EQ(names.get<std::vector<std::string>>(), table);
+}
+
+}  // namespace
