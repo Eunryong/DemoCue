@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <opencv2/core.hpp>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
@@ -127,6 +129,38 @@ TEST(SessionLogRoundTripTest, ReaderGetsBackWhatTheLogWrote) {
   EXPECT_EQ(u.words.at(0).t_start_ms, 6400);
   EXPECT_EQ(u.words.at(0).t_end_ms, 6800);
   EXPECT_FLOAT_EQ(u.words.at(0).prob, 0.5F);
+}
+
+TEST(SessionLogRoundTripTest, WritesAnIntentLinePerRecord) {
+  const compare::TimedIntent open{
+      .intent_id = 1,
+      .text = "도착 \"후\"",
+      .t_start_ms = 1000,
+      .t_end_ms = std::nullopt,
+      .hint = compare::Hint::kAuto,
+  };
+  const compare::TimedIntent ended{
+      .intent_id = 1,
+      .text = "도착 \"후\"",
+      .t_start_ms = 1000,
+      .t_end_ms = 4000,
+      .hint = compare::Hint::kScreen,
+  };
+  const test::TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
+  log.record(open);
+  log.record(ended);
+  log.write_events();
+
+  EXPECT_EQ(test::read_lines(dir.path() / "intents.jsonl"),
+            (std::vector<std::string>{
+                R"({"event":"intent","intent_id":1,"text":"도착 \"후\"","t_start_ms":1000,)"
+                R"("t_end_ms":null,"hint":"auto"})",
+                R"({"event":"intent","intent_id":1,"text":"도착 \"후\"","t_start_ms":1000,)"
+                R"("t_end_ms":4000,"hint":"screen"})",
+            }));
+  EXPECT_EQ(test::read_lines(dir.path() / "utterances.jsonl"), std::vector<std::string>{});
 }
 
 TEST(SessionLogRoundTripTest, TheReportReadsTheLastLineOfEachIntent) {

@@ -16,7 +16,6 @@
 #include <variant>
 #include <vector>
 
-#include "democue/compare/report.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
@@ -391,38 +390,6 @@ TEST(SessionLogTest, WritesUtterancesAsJsonLines) {
   EXPECT_EQ(static_cast<int>(second["degraded"]), 0);
   EXPECT_EQ(static_cast<int>(second["asr_latency_ms"]), 812);
   EXPECT_EQ(static_cast<int>(second["decode_ms"]), 251);
-}
-
-TEST(SessionLogTest, WritesAnIntentLinePerRecord) {
-  const compare::TimedIntent open{
-      .intent_id = 1,
-      .text = "도착 \"후\"",
-      .t_start_ms = 1000,
-      .t_end_ms = std::nullopt,
-      .hint = compare::Hint::kAuto,
-  };
-  const compare::TimedIntent ended{
-      .intent_id = 1,
-      .text = "도착 \"후\"",
-      .t_start_ms = 1000,
-      .t_end_ms = 4000,
-      .hint = compare::Hint::kScreen,
-  };
-  const TempDir dir;
-  PipelineMetrics metrics;
-  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
-  log.record(open);
-  log.record(ended);
-  log.write_events();
-
-  EXPECT_EQ(read_lines(dir.path() / "intents.jsonl"),
-            (std::vector<std::string>{
-                R"({"event":"intent","intent_id":1,"text":"도착 \"후\"","t_start_ms":1000,)"
-                R"("t_end_ms":null,"hint":"auto"})",
-                R"({"event":"intent","intent_id":1,"text":"도착 \"후\"","t_start_ms":1000,)"
-                R"("t_end_ms":4000,"hint":"screen"})",
-            }));
-  EXPECT_EQ(read_lines(dir.path() / "utterances.jsonl"), std::vector<std::string>{});
 }
 
 TEST(SessionLogTest, UnknownLatencyIsNull) {
