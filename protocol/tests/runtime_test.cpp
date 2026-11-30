@@ -127,6 +127,15 @@ std::optional<std::string> found_id(const proto::RuntimeDir& runtime,
                                                   : std::nullopt;
 }
 
+TEST_F(RuntimeTest, LockPidIsWhatTheDaemonWrote) {
+  const proto::RuntimeDir runtime = open();
+  EXPECT_EQ(proto::lock_pid(runtime), std::nullopt);
+  std::ofstream(runtime.lock) << "";
+  EXPECT_EQ(proto::lock_pid(runtime), std::nullopt);
+  std::ofstream(runtime.lock) << kPid << '\n';
+  EXPECT_EQ(proto::lock_pid(runtime), kPid);
+}
+
 TEST_F(RuntimeTest, NoRegistryMeansNoSession) {
   EXPECT_EQ(found_id(open(), std::nullopt), std::nullopt);
 }

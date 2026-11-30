@@ -74,6 +74,12 @@ TEST(EnvelopeTest, FinishSetsElapsedSinceProcessStart) {
   EXPECT_GE(line.at("meta").at("elapsed_ms").get<int>(), 250);
 }
 
+TEST(EnvelopeTest, FinishAddsElapsedWhenALineLacksIt) {
+  json envelope = proto::envelope(observe_meta(), json::object());
+  envelope.at("meta").erase("elapsed_ms");
+  EXPECT_TRUE(valid_envelope(printed(envelope)));
+}
+
 TEST(EnvelopeTest, SchemaRejectsEnvelopesThatContradictOk) {
   json both = proto::envelope(observe_meta(), json::object());
   both.at("error") = proto::envelope(observe_meta(), engine_error()).at("error");

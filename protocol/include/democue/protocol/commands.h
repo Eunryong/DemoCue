@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -81,6 +82,13 @@ std::variant<RawRequest, Error> read_argv(std::span<const std::string_view> argv
 
 // "democue <command> <flags...>" as the table defines it.
 std::string usage(const CommandSpec& spec);
+
+// The design.md 9.6 request line: {"cmd":...,"args":{flag: value as typed, switch: true},
+// "session":...}.
+std::string request_line(const RawRequest& raw);
+
+// How long the CLI waits for the reply to `raw` (a validated request); nullopt: without limit.
+std::optional<std::chrono::milliseconds> reply_timeout(const RawRequest& raw);
 
 // A <bbox> value (design.md 8.1): x, y, w, h in source frame pixels.
 struct BBox {

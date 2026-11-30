@@ -2,7 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
+#include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -56,6 +59,38 @@ TEST(CommandsTest, SyntaxErrorsNameTheFlagAndTheUsage) {
     EXPECT_EQ(error.details.value("flag", ""), flag) << line;
     EXPECT_TRUE(error.details.at("usage").get<std::string>().starts_with("democue ")) << line;
   }
+}
+
+proto::RawRequest raw_of(std::string_view line) {
+  auto raw = proto::read_argv(argv_of(line));
+  EXPECT_TRUE(std::holds_alternative<proto::RawRequest>(raw)) << line;
+  return std::get<proto::RawRequest>(std::move(raw));
+}
+
+// design.md 8.6 and R-9: the CLI outwaits the daemon's own deadline by a margin, never forever,
+// except for report and analyze, which run as long as the work takes.
+TEST(CommandsTest, ReplyTimeoutCoversTheCommandsOwnWait) {
+  using std::chrono::milliseconds;
+  EXPECT_EQ(proto::reply_timeout(raw_of("observe")), milliseconds{5000});
+  EXPECT_EQ(proto::reply_timeout(raw_of("wait-change --timeout-ms 800 --stable")),
+            milliseconds{5800});
+  EXPECT_EQ(proto::reply_timeout(raw_of("check --text a --start s:0 --wait-final-ms 2000")),
+            milliseconds{7000});
+  EXPECT_EQ(proto::reply_timeout(raw_of("stop")), milliseconds{15000});
+  EXPECT_EQ(proto::reply_timeout(raw_of("start --video-kind file")), milliseconds{120000});
+  EXPECT_EQ(proto::reply_timeout(raw_of("report")), std::nullopt);
+  EXPECT_EQ(proto::reply_timeout(raw_of("analyze")), std::nullopt);
+}
+
+TEST(CommandsTest, RequestLineCarriesFlagsAsTypedAndSwitchesAsTrue) {
+  const auto line = nlohmann::json::parse(
+      proto::request_line(raw_of("observe --at s:183000 --include-subtitles --session s-1")));
+  EXPECT_EQ(line, (nlohmann::json{
+                      {"cmd", "observe"},
+                      {"args", {{"at", "s:183000"}, {"include-subtitles", true}}},
+                      {"session", "s-1"},
+                  }));
+  EXPECT_EQ(nlohmann::json::parse(proto::request_line(raw_of("stop"))).at("session"), nullptr);
 }
 
 TEST(CommandsTest, UsageShowsRequiredGroupsAndOptions) {

@@ -24,6 +24,9 @@ struct RuntimeDir {
 // ENGINE_ERROR when it is not, or when the socket path does not fit a sockaddr_un.
 std::variant<RuntimeDir, Error> runtime_dir();
 
+// The pid the running daemon wrote into the lock file; nullopt when there is none.
+std::optional<std::int64_t> lock_pid(const RuntimeDir& runtime);
+
 // One line of sessions.jsonl: a session the daemon started, so `report --session` finds its log
 // directory after the daemon has exited.
 struct SessionRecord {

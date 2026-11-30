@@ -44,9 +44,14 @@ Error runtime_error(const std::string& message, const fs::path& path) {
   };
 }
 
-fs::path runtime_base() {
+std::optional<fs::path> runtime_base() {
   const char* xdg = std::getenv("XDG_RUNTIME_DIR");  // NOLINT(concurrency-mt-unsafe): no setenv
-  return xdg != nullptr && *xdg != '\0' ? fs::path(xdg) : fs::temp_directory_path();
+  if (xdg != nullptr && *xdg != '\0') {
+    return fs::path(xdg);
+  }
+  std::error_code ec;
+  fs::path tmp = fs::temp_directory_path(ec);
+  return ec ? std::nullopt : std::optional(std::move(tmp));
 }
 
 // A directory another user owns or can enter would let them drive the session (design.md 9.6).
@@ -87,7 +92,11 @@ std::variant<SessionRecord, Error> parse_record(const std::string& line, const f
 }  // namespace
 
 std::variant<RuntimeDir, Error> runtime_dir() {
-  const fs::path dir = runtime_base() / "democue";
+  const auto base = runtime_base();
+  if (!base) {
+    return runtime_error("no temp directory; set XDG_RUNTIME_DIR or TMPDIR", "");
+  }
+  const fs::path dir = *base / "democue";
   RuntimeDir runtime{
       .dir = dir,
       .socket = dir / "democued.sock",
@@ -106,6 +115,14 @@ std::variant<RuntimeDir, Error> runtime_dir() {
     return *std::move(error);
   }
   return runtime;
+}
+
+std::optional<std::int64_t> lock_pid(const RuntimeDir& runtime) {
+  std::int64_t pid = 0;
+  if (std::ifstream in(runtime.lock); in >> pid && pid > 0) {
+    return pid;
+  }
+  return std::nullopt;
 }
 
 std::optional<Error> append_session(const RuntimeDir& runtime, const SessionRecord& record) {

@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
@@ -245,6 +248,39 @@ const Flag* find_flag(const CommandSpec& spec, std::string_view name) {
   }
   const auto it = std::ranges::find(spec.flags, name, &Flag::name);
   return it == spec.flags.end() ? nullptr : &*it;
+}
+
+std::string request_line(const RawRequest& raw) {
+  const CommandSpec& spec = kCommands.at(static_cast<std::size_t>(raw.command));
+  json args = json::object();
+  for (const auto& [name, value] : raw.flags) {
+    const Flag* flag = find_flag(spec, name);
+    args.emplace(name, flag != nullptr && flag->kind == kSwitch ? json(true) : json(value));
+  }
+  const json line{
+      {"cmd", spec.name},
+      {"args", std::move(args)},
+      {"session", raw.session ? json(*raw.session) : json(nullptr)},
+  };
+  return line.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+std::optional<std::chrono::milliseconds> reply_timeout(const RawRequest& raw) {
+  const CommandSpec& spec = kCommands.at(static_cast<std::size_t>(raw.command));
+  if (!spec.reply_ms) {
+    return std::nullopt;
+  }
+  std::int64_t extra = 0;
+  if (!spec.reply_flag.empty()) {
+    const auto given = raw.flags.find(spec.reply_flag);
+    const std::optional<sv> value = given != raw.flags.end()
+                                        ? std::optional<sv>(given->second)
+                                        : find_flag(spec, spec.reply_flag)->fallback;
+    if (value) {
+      std::from_chars(std::to_address(value->begin()), std::to_address(value->end()), extra);
+    }
+  }
+  return std::chrono::milliseconds{*spec.reply_ms + extra};
 }
 
 std::string usage(const CommandSpec& spec) {

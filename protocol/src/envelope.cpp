@@ -50,8 +50,9 @@ json envelope(const Meta& meta, const Reply& reply) {
 
 std::string finish(json envelope, std::chrono::steady_clock::time_point started) {
   const auto elapsed = std::chrono::steady_clock::now() - started;
-  envelope.at("meta").at("elapsed_ms") =
-      std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+  // update, not at(): a daemon's line is printed even if it left elapsed_ms out.
+  envelope.at("meta").update(
+      {{"elapsed_ms", std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()}});
   // Replace, not throw: argv may carry bytes that are not UTF-8, and the agent still gets JSON.
   return envelope.dump(-1, ' ', false, json::error_handler_t::replace);
 }
