@@ -257,11 +257,6 @@ ContentSync score_unit(const UnitTerms& unit, const Heard& heard, const MatchTab
     return *reason;
   }
   const Scored scored = score_at(unit, 0, table, screens, thresholds);
-  // The unread scene may show what was said: a failed match there is neither content nor timing
-  // (design.md 7.6 "판정 근거 부족" -> unknown). A match on the read scenes still passes.
-  if (scored.score < thresholds.sync && unread_in_window(screens, t0_ms, t1_ms, thresholds)) {
-    return NotComparable::kNoOcr;
-  }
   SyncScore out{
       .score = scored.score,
       .ok = scored.score >= thresholds.sync,
@@ -269,6 +264,11 @@ ContentSync score_unit(const UnitTerms& unit, const Heard& heard, const MatchTab
       .terms = evidence(unit, scored, screens),
       .shift = std::nullopt,
   };
+  // The unread scene may show what was said: a failed match there is neither content nor timing
+  // (design.md 7.6 "판정 근거 부족" -> unknown). A match on the read scenes still passes.
+  if (!out.ok && unread_in_window(screens, t0_ms, t1_ms, thresholds)) {
+    return UnreadShortfall{.read = std::move(out)};
+  }
   if (!out.ok) {
     out.shift = probe(unit, table, screens, thresholds);
   }

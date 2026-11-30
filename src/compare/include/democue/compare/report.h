@@ -130,11 +130,25 @@ enum class NotComparable : std::uint8_t {
   kNoContentTerms,  // 7.5 #2
   kNoScreenText,    // 7.5 #3: every scene in the window was OCRed and shows no UI text
   // A scene in the window was never OCRed (dropped or unstable) and the read ones show no UI text
-  // or fail T_sync: cannot check (7.6).
+  // or fail T_sync (UnreadShortfall): cannot check (7.6).
   kNoOcr,
 };
 
-using ContentSync = std::variant<NotComparable, SyncScore>;
+// Comparison 2 fell short of T_sync while a scene in the window was never OCRed: not comparable
+// (no_ocr, cause unknown), and the score on the read scenes stays as the evidence. No shift probe.
+struct UnreadShortfall {
+  SyncScore read;
+};
+
+using ContentSync = std::variant<NotComparable, SyncScore, UnreadShortfall>;
+
+// The scored evidence of a unit, comparable or not; null when comparison 2 never ran.
+inline const SyncScore* scored(const ContentSync& screen) {
+  if (const auto* unread = std::get_if<UnreadShortfall>(&screen)) {
+    return &unread->read;
+  }
+  return std::get_if<SyncScore>(&screen);
+}
 
 struct Heard {
   std::string text;

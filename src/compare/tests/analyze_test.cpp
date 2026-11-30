@@ -222,17 +222,22 @@ TEST(AnalyzeTest, UnstableSceneMeansTheUnitCannotBeChecked) {
 
 // Scene 1 was never read: the narration may describe it, so a failed match is unchecked, not
 // content (design.md 7.6 "판정 근거 부족").
+// The verdict is unknown, but the score and terms on the read scene stay as its evidence.
 TEST(AnalyzeTest, FailedMatchBesideAnUnreadSceneCannotBeChecked) {
   const Snapshot snapshot{
       .scenes =
           {
-              ready(0, 0, 5000, {"정차 중", "가는 길"}),
+              ready(0, 0, 5000, {"도착 예정", "가는 길"}),
               {.scene_id = 1, .t_start_ms = 5000, .t_end_ms = 10000, .ocr = NoOcr::kDropped},
           },
-      .finals = {final_at(5200, kArrival)},
+      .finals = {final_at(4800, kArrival)},
   };
   const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
-  EXPECT_EQ(std::get<NotComparable>(report.checks.at(0).screen), NotComparable::kNoOcr);
+  const auto& unread = std::get<UnreadShortfall>(report.checks.at(0).screen);
+  EXPECT_GT(unread.read.score, 0);
+  EXPECT_LT(unread.read.score, kThresholds.sync);
+  EXPECT_EQ(unread.read.scene_id, 0);
+  EXPECT_EQ(unmatched(unread.read), (std::vector<std::string>{"점수", "남기"}));
   EXPECT_EQ(report.checks.at(0).cause, Cause::kUnknown);
 }
 

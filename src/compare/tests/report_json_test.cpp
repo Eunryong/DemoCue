@@ -74,8 +74,8 @@ TEST(ReportJsonTest, SpeechFidelityItemListsTheDiffs) {
   const json item = written(false).at("items").at(3);
   EXPECT_EQ(item.at("type"), "speech_fidelity");
   EXPECT_EQ(item.at("cause"), "tts");
-  EXPECT_TRUE(item.at("scene_id").is_null());
-  EXPECT_EQ(item.at("screen_top_text"), json::array());
+  EXPECT_EQ(item.at("scene_id"), 3);  // the read scene its screen evidence comes from
+  EXPECT_EQ(item.at("screen_top_text").at(0), "도착 5분");
   EXPECT_TRUE(item.at("dtw_offset_ms").is_null());
   const json& speech = item.at("evidence").at("speech");
   EXPECT_DOUBLE_EQ(speech.at("coverage").get<double>(), 0.5);
@@ -87,9 +87,13 @@ TEST(ReportJsonTest, SpeechFidelityItemListsTheDiffs) {
   const json& screen = item.at("evidence").at("screen");
   EXPECT_EQ(screen.at("comparable"), false);
   EXPECT_EQ(screen.at("not_comparable_reason"), "no_ocr");
-  EXPECT_TRUE(screen.at("score").is_null());
+  // Unknown, yet the read scene's score and terms stay as evidence.
+  EXPECT_DOUBLE_EQ(screen.at("score").get<double>(), 0.4);
   EXPECT_TRUE(screen.at("sync_ok").is_null());
-  EXPECT_TRUE(screen.at("best_scene_id").is_null());
+  EXPECT_EQ(screen.at("best_scene_id"), 3);
+  EXPECT_EQ(screen.at("matched_terms"), json::parse(R"([{"term":"배터리","block_id":"3:1",
+                                                         "ocr_text":"배터리 80%","similarity":0.9}])"));
+  EXPECT_EQ(screen.at("unmatched_terms"), json({"80%"}));
   EXPECT_TRUE(screen.at("shift_probe").is_null());
   // Heard 5200 to 6000: scene 3 ends inside the window, scene 4 lost its OCR.
   ASSERT_EQ(screen.at("scenes").size(), 2U);

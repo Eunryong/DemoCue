@@ -133,6 +133,27 @@ inline Report report() {
           },
       .shift = ShiftProbe{.best_shift_ms = -3000, .score_at_best = 0.9},
   };
+  const SyncScore misread{
+      .score = 0.4,
+      .ok = false,
+      .scene_id = 3,
+      .terms =
+          {
+              {
+                  .term = "배터리",
+                  .t_ms = 5200,
+                  .match =
+                      MatchedBlock{
+                          .scene_id = 3,
+                          .block = 1,
+                          .ocr_text = "배터리 80%",
+                          .similarity = 0.9,
+                      },
+              },
+              {.term = "80%", .t_ms = 5600, .match = std::nullopt},
+          },
+      .shift = std::nullopt,
+  };
   const Report r{
       .checks =
           {
@@ -166,7 +187,7 @@ inline Report report() {
                       },
                   .heard =
                       Heard{.text = "배터리는 팔십입니다 음", .t_start_ms = 5200, .t_end_ms = 6000},
-                  .screen = NotComparable::kNoOcr,
+                  .screen = UnreadShortfall{.read = misread},
                   .dtw_offset_ms = std::nullopt,
                   .cause = Cause::kTts,
               },

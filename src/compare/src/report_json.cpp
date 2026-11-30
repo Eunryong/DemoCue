@@ -105,7 +105,7 @@ json item_json(const SessionDir& session, const ReportItem& item, const Threshol
 json check_item(const SessionDir& session, const Report& report, const ReportItem& item,
                 const Thresholds& thresholds) {
   const NarrationCheck& check = report.checks.at(item.index);
-  const auto* sync = std::get_if<SyncScore>(&check.screen);
+  const SyncScore* sync = scored(check.screen);
   return item_json(session, item, thresholds,
                    {
                        .intended_text = check.speech ? json(check.speech->intended) : json(nullptr),
@@ -294,10 +294,9 @@ json summary_json(const SessionDir& session, const Report& report,
       {"checks_total", report.checks.size()},
       {
           "checks_not_comparable",
-          std::ranges::count_if(report.checks,
-                                [](const NarrationCheck& c) {
-                                  return std::holds_alternative<NotComparable>(c.screen);
-                                }),
+          std::ranges::count_if(
+              report.checks,
+              [](const NarrationCheck& c) { return !std::holds_alternative<SyncScore>(c.screen); }),
       },
       {"issues_by_type", by_type},
       {"issues_by_cause", by_cause},
