@@ -28,8 +28,8 @@ void run_dev_run(const DevRunArgs& args) {
   // for `dev report` to pair with them.
   compare::remove_analyze_inputs(args.log_dir);
   Engines engines;
-  if (!model || has_video(args.input)) {
-    engines.ocr = std::make_unique<OnnxRuntimeOcrEngine>(args.models);
+  if (args.models && (!model || has_video(args.input))) {
+    engines.ocr = std::make_unique<OnnxRuntimeOcrEngine>(*args.models);
   }
   if (model) {
     engines.transcribe = [&model](std::span<const float> pcm, std::int64_t origin_ms) {
