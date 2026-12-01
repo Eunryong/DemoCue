@@ -27,6 +27,7 @@
 #include "dev_analyze.h"
 #include "dev_bench.h"
 #include "dev_eval.h"
+#include "dev_nouns.h"
 #include "dev_ocr.h"
 #include "dev_p4.h"
 #include "dev_run.h"
@@ -260,6 +261,11 @@ bool run_report(const Flags& flags) {
   return true;
 }
 
+bool run_nouns(const Flags& flags) {
+  democue::dev::run_dev_nouns(flags.at("--log-dir"), flags.at("--kiwi"));
+  return true;
+}
+
 bool run_p4(const Flags& flags) {
   int minutes = kP4Minutes;
   if (const auto text = get(flags, "--minutes")) {
@@ -307,6 +313,7 @@ constexpr std::array<std::string_view, 3> kAnalyzeOptional{
 constexpr std::array<std::string_view, 1> kReportRequired{"--log-dir"};
 constexpr std::array<std::string_view, 1> kReportOptional{"--thresholds"};
 constexpr std::array<std::string_view, 1> kIncludeOk{"--include-ok"};
+constexpr std::array<std::string_view, 2> kNounsRequired{"--log-dir", "--kiwi"};
 constexpr std::array<std::string_view, 2> kP4Required{"--video", "--out"};
 constexpr std::array<std::string_view, 4> kP4Optional{
     "--audio-kind",
@@ -315,7 +322,7 @@ constexpr std::array<std::string_view, 4> kP4Optional{
     "--democue",
 };
 
-constexpr std::array<DevCommand, 7> kCommands{{
+constexpr std::array<DevCommand, 8> kCommands{{
     {
         .name = "ocr",
         .usage = "democued dev ocr --images <dir> --labels <dir> --det <onnx> --rec <onnx> "
@@ -371,6 +378,15 @@ constexpr std::array<DevCommand, 7> kCommands{{
         .optional = kReportOptional,
         .switches = kIncludeOk,
         .run = run_report,
+    },
+    {
+        .name = "nouns",
+        .usage = "democued dev nouns --log-dir <dir> --kiwi <dir> (re-tags utterances.jsonl in "
+                 "place)",
+        .required = kNounsRequired,
+        .optional = {},
+        .switches = {},
+        .run = run_nouns,
     },
     {
         .name = "p4",
