@@ -15,6 +15,8 @@ inline constexpr std::string_view kOcrDetFile = "ch_PP-OCRv4_det_mobile.onnx";
 inline constexpr std::string_view kOcrRecFile = "korean_PP-OCRv5_rec_mobile.onnx";
 inline constexpr std::string_view kOcrDictFile = "ppocrv5_korean_dict.txt";
 inline constexpr std::string_view kAsrFile = "ggml-large-v3-turbo-q5_0.bin";
+// Kiwi's model directory (D-7), unpacked from its release archive.
+inline constexpr std::string_view kKiwiDir = "kiwi";
 
 struct ModelFiles {
   std::filesystem::path dir;
@@ -22,6 +24,7 @@ struct ModelFiles {
   std::filesystem::path rec;
   std::filesystem::path dict;
   std::filesystem::path whisper;
+  std::filesystem::path kiwi;
 };
 
 ModelFiles model_files(const std::filesystem::path& dir);
@@ -36,7 +39,7 @@ std::filesystem::path default_model_dir(const char* env, const std::filesystem::
 // daemon. Throws when a model cannot be loaded.
 using LoadEngines = std::function<Engines(const ModelFiles&)>;
 
-// The real OCR and ASR engines from `files`.
+// The real OCR and ASR engines and Kiwi from `files`.
 Engines load_models(const ModelFiles& files);
 
 }  // namespace democue::daemon

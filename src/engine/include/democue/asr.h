@@ -12,6 +12,7 @@
 
 #include "democue/audio_ring.h"
 #include "democue/metrics.h"
+#include "democue/nouns.h"
 #include "democue/session_clock.h"
 #include "democue/session_log.h"
 #include "democue/speech.h"
@@ -65,6 +66,7 @@ struct AsrOptions {
   // logs no latency (design.md 9.7).
   std::optional<double> speed;
   std::vector<NarrationIntent> intents;  // the script, compared with each final (design.md 5.6)
+  std::optional<TagNouns> tag_nouns;     // fills each final's Word::nouns (D-7)
 };
 
 // T5 (design.md 4.1, 5.5, 5.6): reads the ring in 10 ms frames, runs the SpeechSegmenter and the
@@ -101,6 +103,7 @@ class AsrWorker {
   Transcribe transcribe_;
   std::optional<double> speed_;
   std::vector<NarrationIntent> intents_;
+  std::optional<TagNouns> tag_nouns_;
   std::vector<Utterance>
       finals_;  // with intents only: every final so far, for intents that span several
   SpeechSegmenter segmenter_;

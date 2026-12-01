@@ -172,7 +172,11 @@ class BrokenOcrServerTest : public ServerTest {
  protected:
   BrokenOcrServerTest()
       : ServerTest([](const ModelFiles& /*files*/) {
-          return Engines{.ocr = std::make_unique<BrokenOcr>(), .transcribe = std::nullopt};
+          return Engines{
+              .ocr = std::make_unique<BrokenOcr>(),
+              .transcribe = std::nullopt,
+              .tag_nouns = std::nullopt,
+          };
         }) {}
 };
 
@@ -216,7 +220,11 @@ class GatedOcrServerTest : public ServerTest {
  protected:
   GatedOcrServerTest()
       : ServerTest([this](const ModelFiles& /*files*/) {
-          return Engines{.ocr = std::make_unique<GatedOcr>(open_), .transcribe = std::nullopt};
+          return Engines{
+              .ocr = std::make_unique<GatedOcr>(open_),
+              .transcribe = std::nullopt,
+              .tag_nouns = std::nullopt,
+          };
         }) {}
   void TearDown() override {
     open_ocr();  // the engine cannot stop while its OCR waits

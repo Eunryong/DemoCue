@@ -246,6 +246,7 @@ bool run_analyze(const Flags& flags) {
           .rec = flags.at("--rec"),
           .dict = flags.at("--dict"),
           .whisper = flags.at("--model"),
+          .kiwi = flags.at("--kiwi"),
       });
   return true;
 }
@@ -295,8 +296,8 @@ constexpr std::array<std::string_view, 8> kRunOptional{
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 3> kBenchOptional{"--labels", "--script", "--audio"};
 constexpr std::array<std::string_view, 1> kEvalRequired{"--runs"};
-constexpr std::array<std::string_view, 6> kAnalyzeRequired{
-    "--video", "--out", "--det", "--rec", "--dict", "--model",
+constexpr std::array<std::string_view, 7> kAnalyzeRequired{
+    "--video", "--out", "--det", "--rec", "--dict", "--model", "--kiwi",
 };
 constexpr std::array<std::string_view, 3> kAnalyzeOptional{
     "--tts-audio",
@@ -357,7 +358,7 @@ constexpr std::array<DevCommand, 7> kCommands{{
         .usage =
             "democued dev analyze --video <media> [--tts-audio <media> [--tts-offset-ms <ms>]] "
             "[--script-file <txt>] --out <dir> --det <onnx> --rec <onnx> --dict <txt> "
-            "--model <ggml.bin> [--include-ok]",
+            "--model <ggml.bin> --kiwi <dir> [--include-ok]",
         .required = kAnalyzeRequired,
         .optional = kAnalyzeOptional,
         .switches = kIncludeOk,

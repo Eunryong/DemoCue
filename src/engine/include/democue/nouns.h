@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 
@@ -27,5 +28,9 @@ class KiwiTagger {
   };
   std::unique_ptr<kiwi_s, Close> kiwi_;
 };
+
+// Fills Word::nouns of a final's words: KiwiTagger in democued, a fake or nothing in tests (the
+// model is the mock boundary, CONTRIBUTING.md 5).
+using TagNouns = std::function<void(std::span<Word>)>;
 
 }  // namespace democue

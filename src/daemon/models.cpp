@@ -9,7 +9,9 @@
 
 #include "democue/asr.h"
 #include "democue/engine.h"
+#include "democue/nouns.h"
 #include "democue/ocr.h"
+#include "democue/speech.h"
 
 namespace democue::daemon {
 
@@ -20,6 +22,7 @@ ModelFiles model_files(const std::filesystem::path& dir) {
       .rec = dir / kOcrRecFile,
       .dict = dir / kOcrDictFile,
       .whisper = dir / kAsrFile,
+      .kiwi = dir / kKiwiDir,
   };
 }
 
@@ -37,14 +40,15 @@ std::filesystem::path default_model_dir(const char* env, const std::filesystem::
 }
 
 Engines load_models(const ModelFiles& files) {
-  for (const auto* file : {&files.det, &files.rec, &files.dict, &files.whisper}) {
+  for (const auto* file : {&files.det, &files.rec, &files.dict, &files.whisper, &files.kiwi}) {
     if (!std::filesystem::exists(*file)) {
       throw std::runtime_error("missing model file " + file->string() +
                                "; run scripts/fetch_models.sh");
     }
   }
-  // Shared because std::function copies its callable; the copies all decode with one model.
+  // Shared because std::function copies its callable; the copies all use one model.
   const auto whisper = std::make_shared<WhisperModel>(files.whisper);
+  const auto kiwi = std::make_shared<const KiwiTagger>(files.kiwi);
   return {
       .ocr = std::make_unique<OnnxRuntimeOcrEngine>(OcrModelPaths{
           .detector = files.det,
@@ -54,6 +58,7 @@ Engines load_models(const ModelFiles& files) {
       .transcribe = [whisper](
                         std::span<const float> pcm,
                         std::int64_t origin_ms) { return whisper->transcribe(pcm, origin_ms); },
+      .tag_nouns = [kiwi](std::span<Word> words) { kiwi->tag(words); },
   };
 }
 

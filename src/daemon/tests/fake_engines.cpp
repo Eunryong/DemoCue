@@ -10,6 +10,7 @@
 #include <numbers>
 #include <opencv2/core.hpp>
 #include <opencv2/videoio.hpp>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -104,6 +105,7 @@ Engines fake_engines() {
                 },
             };
           },
+      .tag_nouns = std::nullopt,
   };
 }
 

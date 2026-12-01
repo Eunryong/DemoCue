@@ -16,6 +16,7 @@
 
 #include "democue/asr.h"
 #include "democue/metrics.h"
+#include "democue/nouns.h"
 #include "democue/ocr.h"
 #include "democue/session_clock.h"
 #include "democue/session_log.h"
@@ -29,6 +30,7 @@ namespace democue {
 struct Engines {
   std::unique_ptr<OcrEngine> ocr;        // the video path: T1, T2, T3
   std::optional<Transcribe> transcribe;  // the audio path: T4, T5
+  std::optional<TagNouns> tag_nouns;     // finals' Word::nouns; left out, finals carry none
 };
 
 // One file session (design.md 5.10).

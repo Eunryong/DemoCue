@@ -222,7 +222,11 @@ class FailingOcr final : public OcrEngine {
 TEST_F(DaemonTest, AWorkerErrorIsAnEngineErrorForQueriesAndStopStillEnds) {
   std::binary_semaphore gate{0};
   make_daemon([&gate](const ModelFiles& /*files*/) {
-    return Engines{.ocr = std::make_unique<FailingOcr>(gate), .transcribe = std::nullopt};
+    return Engines{
+        .ocr = std::make_unique<FailingOcr>(gate),
+        .transcribe = std::nullopt,
+        .tag_nouns = std::nullopt,
+    };
   });
   ASSERT_TRUE(start().at("ok").get<bool>());
   gate.release();
