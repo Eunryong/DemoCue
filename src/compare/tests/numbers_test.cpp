@@ -19,6 +19,20 @@ TEST(NumberReadingTest, WonAmountsMeetAtOneValue) {
   EXPECT_EQ(normalize_text("만 원"), "10000원");
 }
 
+// Whisper writes "이만 오천 원" as "2.5만 원"; a decimal before a unit scales to a whole value.
+TEST(NumberReadingTest, DecimalBeforeAUnitMeetsItsSpokenForm) {
+  EXPECT_EQ(normalize_text("2.5만 원"), "25000원");
+  EXPECT_EQ(normalize_text("2.5만원"), "25000원");
+  EXPECT_EQ(normalize_text("1.2천 명"), "1200명");
+  EXPECT_EQ(normalize_text("이만 오천 원"), normalize_text("2.5만 원"));
+}
+
+// Without a unit after it the decimal stays: "2.5초" is not "25초".
+TEST(NumberReadingTest, DecimalWithoutAUnitStays) {
+  EXPECT_EQ(normalize_text("2.5초"), "2.5초");
+  EXPECT_EQ(normalize_text("1.5배"), "1.5배");
+}
+
 TEST(NumberReadingTest, NativeNumeralWithCounterBecomesDigits) {
   EXPECT_EQ(normalize_text("한 시간"), "1시간");
   EXPECT_EQ(normalize_text("1시간"), "1시간");

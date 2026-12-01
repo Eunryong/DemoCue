@@ -206,6 +206,9 @@ Cause classify(const std::optional<SpeechCheck>& speech, const ContentSync& scre
   if (speech && !speech->ok) {
     return Cause::kTts;
   }
+  if (std::holds_alternative<UnreadShortfall>(screen)) {
+    return Cause::kUnknown;
+  }
   if (const auto* reason = std::get_if<NotComparable>(&screen)) {
     return *reason == NotComparable::kNoOcr ? Cause::kUnknown : Cause::kNone;
   }

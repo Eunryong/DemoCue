@@ -125,8 +125,21 @@ class PlaceValue {
     }
     return add_digits(value);
   }
+  // "2.5" before a unit: the digits without the point, scaled down by the unit that follows.
+  bool add_decimal(std::u32string_view whole, std::u32string_view fraction) {
+    std::u32string digits(whole);
+    digits += fraction;
+    for (std::size_t k = 0; k < fraction.size(); ++k) {
+      scale_ *= kDecimal;
+    }
+    return add_digit_run(digits);
+  }
   bool add_small_unit(std::uint64_t unit) {
-    section_ += digits_.value_or(1) * unit;
+    const std::optional<std::uint64_t> scaled = scaled_by(digits_.value_or(1), unit);
+    if (!scaled) {
+      return false;
+    }
+    section_ += *scaled;
     digits_.reset();
     saw_unit_ = true;
     last_big_ = 0;
@@ -134,11 +147,11 @@ class PlaceValue {
   }
   bool add_big_unit(std::uint64_t unit) {
     const std::uint64_t sum = section_ + digits_.value_or(0);
-    const std::uint64_t multiplier = sum == 0 ? 1 : sum;
-    if (multiplier > kMaxValue / unit) {
+    const std::optional<std::uint64_t> scaled = scaled_by(sum == 0 ? 1 : sum, unit);
+    if (!scaled) {
       return false;
     }
-    total_ += multiplier * unit;
+    total_ += *scaled;
     section_ = 0;
     digits_.reset();
     saw_unit_ = true;
@@ -151,13 +164,39 @@ class PlaceValue {
   [[nodiscard]] std::uint64_t last_big_unit() const { return last_big_; }
 
  private:
+  // value x unit, undoing a decimal's scale; none when that overflows or leaves a fraction.
+  std::optional<std::uint64_t> scaled_by(std::uint64_t value, std::uint64_t unit) {
+    if (value > kMaxValue / unit || (value * unit) % scale_ != 0) {
+      return std::nullopt;
+    }
+    const std::uint64_t out = value * unit / scale_;
+    scale_ = 1;
+    return out;
+  }
+
   std::uint64_t total_ = 0;
   std::uint64_t section_ = 0;
   std::optional<std::uint64_t> digits_;
   bool saw_digit_ = false;
   bool saw_unit_ = false;
   std::uint64_t last_big_ = 0;
+  std::uint64_t scale_ = 1;  // 10^(digits after a decimal point) until a unit scales them
 };
+
+bool is_unit(char32_t c) {
+  return kSmallUnits.find(c) != std::u32string_view::npos ||
+         kBigUnits.find(c) != std::u32string_view::npos;
+}
+
+// Where the digits of a decimal starting at `point` end, when a unit follows them ("2.5만"); else
+// `point`, so "2.5초" stays a decimal.
+std::size_t decimal_before_unit(std::u32string_view s, std::size_t point) {
+  if (point + 1 >= s.size() || s.at(point) != U'.' || !is_digit(s.at(point + 1))) {
+    return point;
+  }
+  const std::size_t end = std::min(s.find_first_not_of(kArabicDigits, point + 1), s.size());
+  return end < s.size() && is_unit(s.at(end)) ? end : point;
+}
 
 // Arabic numerals take only units after them, never Sino digit syllables: "3이" is 3 + particle.
 std::optional<Numeral> parse_place_value(std::u32string_view s) {
@@ -172,10 +211,14 @@ std::optional<Numeral> parse_place_value(std::u32string_view s) {
     const std::size_t big = kBigUnits.find(c);
     if (arabic && !unit_expected && is_digit(c)) {
       const std::size_t run = std::min(s.find_first_not_of(kArabicDigits, pos), s.size());
-      if (!pv.add_digit_run(s.substr(pos, run - pos))) {
+      const std::size_t fraction = decimal_before_unit(s, run);
+      const bool ok = fraction == run ? pv.add_digit_run(s.substr(pos, run - pos))
+                                      : pv.add_decimal(s.substr(pos, run - pos),
+                                                       s.substr(run + 1, fraction - run - 1));
+      if (!ok) {
         return std::nullopt;
       }
-      pos = run;
+      pos = fraction;
       unit_expected = true;
       continue;
     }

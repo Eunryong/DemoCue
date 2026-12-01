@@ -14,6 +14,7 @@
 #include "democue/compare/normalize.h"
 #include "democue/shared/report_names.h"
 #include "democue/speech.h"
+#include "heard.h"
 
 namespace democue::compare {
 namespace {
@@ -239,6 +240,19 @@ TEST(AlignScriptTest, AsrSpellingSlipsMatchAtTWordButNotWhenStrict) {
   }
 }
 
+// Opposites one jamo apart reach T_word ("급가속이" / "급감속이" 0.91) but say the opposite.
+TEST(AlignScriptTest, OppositeWordsAreSubstitutedEvenAboveTWord) {
+  const std::vector<std::pair<std::string_view, std::string_view>> opposites{
+      {"급가속이", "급감속이"},
+      {"화면이켜져요", "화면이꺼져요"},
+  };
+  for (const auto& [script, heard] : opposites) {
+    EXPECT_EQ(differences(align(script, heard)),
+              (std::vector<std::string>{label("substituted", script, heard)}))
+        << heard;
+  }
+}
+
 TEST(AlignScriptTest, CountsWerAndCoverage) {
   const ScriptAlignment a =
       align("가까운 쉼터를 찾아서 잠깐 쉬어 가자고", "쉼터를 찾아서 쉬어 가자고 오늘");
@@ -347,6 +361,18 @@ TEST(IntentAlignmentTest, TwoUnpunctuatedSentencesInOneFinalEachMatch) {
       align_intent(intent(1'200, 2'800, "추천 경로가 바로 나옵니다."), finals);
   EXPECT_TRUE(differences(first.alignment).empty());
   EXPECT_TRUE(differences(second.alignment).empty());
+}
+
+// "주요", "필요" and "중요" end in 요 but are nouns: the sentence goes on after them.
+TEST(HeardSentencesTest, NounsEndingInYoDoNotEndASentence) {
+  const std::vector<Utterance> finals{
+      utterance(0, "주요 기능을 소개합니다 필요 없는 중요 알림은 꺼요"),
+  };
+  std::vector<std::size_t> lengths;
+  for (const std::vector<Word>& sentence : heard_sentences(finals)) {
+    lengths.push_back(sentence.size());
+  }
+  EXPECT_EQ(lengths, (std::vector<std::size_t>{3, 5}));
 }
 
 // A 25 s forced final (design.md 5.5) holds many sentences; a real slip in one of them is still the

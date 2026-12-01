@@ -39,10 +39,18 @@ struct Heard {
 // Whisper ends most sentences with . ? or !, but drops them in long finals (demo2's 25 s forced
 // finals). Narration is polite or formal speech, whose sentences end in one of these endings.
 constexpr std::array<std::string_view, 3> kSentenceEndings{"니다", "요", "까"};
+// Sino-Korean nouns that end in 요 and stand as their own word ("주요 기능", "필요 없는"); with a
+// particle or 하다 after them ("필요해요") the word ends elsewhere or really ends the sentence.
+constexpr std::array<std::string_view, 6> kNounsEndingInYo{
+    "주요", "필요", "중요", "불필요", "개요", "수요",
+};
 
 bool ends_sentence(std::string_view word) {
   if (!word.empty() && std::string_view(".?!").find(word.back()) != std::string_view::npos) {
     return true;
+  }
+  if (std::ranges::find(kNounsEndingInYo, word) != kNounsEndingInYo.end()) {
+    return false;
   }
   return std::ranges::any_of(kSentenceEndings,
                              [&](std::string_view ending) { return word.ends_with(ending); });
@@ -257,6 +265,25 @@ std::string join_heard(const Heard& heard, std::span<const std::uint32_t> words)
   return out;
 }
 
+// Opposites a jamo or two apart, so their similarity reaches T_word ("급가속" / "급감속" 0.91,
+// "켜져요" / "꺼져요"), though the narration then says the opposite of the script.
+constexpr std::array<std::pair<std::u32string_view, std::u32string_view>, 2> kOpposites{{
+    {U"가속", U"감속"},
+    {U"켜", U"꺼"},
+}};  // NOLINT(readability-trailing-comma): the outer braces are std::array's aggregate member
+
+bool says_the_opposite(std::u32string_view a, std::u32string_view b) {
+  return std::ranges::any_of(kOpposites, [&](const auto& pair) {
+    const auto has = [](std::u32string_view s, std::u32string_view part) {
+      return s.find(part) != std::u32string_view::npos;
+    };
+    const bool a_first = has(a, pair.first) && !has(a, pair.second);
+    const bool a_second = has(a, pair.second) && !has(a, pair.first);
+    return (a_first && has(b, pair.second) && !has(b, pair.first)) ||
+           (a_second && has(b, pair.first) && !has(b, pair.second));
+  });
+}
+
 // Digits must agree exactly: "12킬로미터예요" vs "21킬로미터예요" has jamo similarity 0.87.
 WordDiff script_row(const std::string& intended, std::u32string_view intended_chars,
                     const Span& span, const Heard& heard, double word_match_sim) {
@@ -270,7 +297,9 @@ WordDiff script_row(const std::string& intended, std::u32string_view intended_ch
     };
   }
   const double sim = jamo_similarity(intended_chars, span.chars);
-  const bool match = sim >= word_match_sim && digit_runs(intended_chars) == digit_runs(span.chars);
+  const bool match = sim >= word_match_sim &&
+                     digit_runs(intended_chars) == digit_runs(span.chars) &&
+                     !says_the_opposite(intended_chars, span.chars);
   return {
       .kind = match ? DiffKind::kMatch : DiffKind::kSubstituted,
       .intended = intended,

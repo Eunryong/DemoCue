@@ -144,7 +144,8 @@ json screen_json(const NarrationCheck& check, const Snapshot& snapshot,
       scenes.push_back(scene_json(scene, thresholds));
     }
   }
-  const auto* sync = std::get_if<SyncScore>(&check.screen);
+  const SyncScore* sync = scored(check.screen);
+  const bool comparable = std::holds_alternative<SyncScore>(check.screen);
   json unmatched = json::array();
   const json matched = sync != nullptr ? terms_json(*sync, unmatched) : json::array();
   json shift = nullptr;
@@ -155,9 +156,13 @@ json screen_json(const NarrationCheck& check, const Snapshot& snapshot,
     };
   }
   const auto* reason = std::get_if<NotComparable>(&check.screen);
+  json reason_json = reason != nullptr ? json(*reason) : json(nullptr);
+  if (std::holds_alternative<UnreadShortfall>(check.screen)) {
+    reason_json = NotComparable::kNoOcr;
+  }
   return {
-      {"comparable", sync != nullptr},
-      {"not_comparable_reason", reason != nullptr ? json(*reason) : json(nullptr)},
+      {"comparable", comparable},
+      {"not_comparable_reason", reason_json},
       {
           "window",
           window ? json{{"t0_ms", window->t0_ms}, {"t1_ms", window->t1_ms}, {"deixis", "none"}}
@@ -169,7 +174,7 @@ json screen_json(const NarrationCheck& check, const Snapshot& snapshot,
       {"matched_terms", matched},
       {"unmatched_terms", unmatched},
       {"shift_probe", shift},
-      {"sync_ok", sync != nullptr ? json(sync->ok) : json(nullptr)},
+      {"sync_ok", comparable ? json(sync->ok) : json(nullptr)},
   };
 }
 
