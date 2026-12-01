@@ -20,6 +20,7 @@ find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc imgcodecs videoio)
 find_package(onnxruntime CONFIG REQUIRED)
 find_package(FFMPEG REQUIRED)
 find_package(whisper CONFIG REQUIRED)
+find_package(kiwi CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 
 # Shared by every module's tests/ so each test gets its own temp path.

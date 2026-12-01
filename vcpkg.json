@@ -13,6 +13,7 @@
     },
     "gtest",
     "json-schema-validator",
+    "kiwi",
     "nlohmann-json",
     "onnxruntime",
     {
