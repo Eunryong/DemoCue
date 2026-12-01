@@ -48,13 +48,14 @@ constexpr const char* kScenes =
     R"("blocks":[{"text":"배터리 상태","confidence":0.95,"box":[[20,20],[220,20],[220,50],[20,50]]}]})"
     "\n";
 
+// Words carry the nouns Kiwi tags in them (democue_test/kiwi_nouns.h).
 constexpr const char* kUtterances =
     R"({"event":"utterance","utterance_id":0,"status":"final","t_start_ms":1000,"t_end_ms":3000,)"
     R"("text":"점수 기록은 남기지 않습니다","words":[)"
-    R"({"text":"점수","t_start_ms":1000,"t_end_ms":1400,"prob":0.9},)"
-    R"({"text":"기록은","t_start_ms":1500,"t_end_ms":1900,"prob":0.9},)"
-    R"({"text":"남기지","t_start_ms":2000,"t_end_ms":2400,"prob":0.9},)"
-    R"({"text":"않습니다","t_start_ms":2500,"t_end_ms":3000,"prob":0.9}],)"
+    R"({"text":"점수","t_start_ms":1000,"t_end_ms":1400,"prob":0.9,"nouns":["점수"]},)"
+    R"({"text":"기록은","t_start_ms":1500,"t_end_ms":1900,"prob":0.9,"nouns":["기록"]},)"
+    R"({"text":"남기지","t_start_ms":2000,"t_end_ms":2400,"prob":0.9,"nouns":[]},)"
+    R"({"text":"않습니다","t_start_ms":2500,"t_end_ms":3000,"prob":0.9,"nouns":[]}],)"
     R"("avg_prob":0.9,"degraded":false})"
     "\n"
     R"({"event":"utterance","utterance_id":2,"status":"final","t_start_ms":8000,"t_end_ms":9000,)"
@@ -64,8 +65,9 @@ constexpr const char* kUtterances =
     "\n"
     R"({"event":"utterance","utterance_id":1,"status":"final","t_start_ms":13000,)"
     R"("t_end_ms":14200,"text":"배터리는 부족합니다","words":[)"
-    R"({"text":"배터리는","t_start_ms":13000,"t_end_ms":13500,"prob":0.9},)"
-    R"({"text":"부족합니다","t_start_ms":13600,"t_end_ms":14200,"prob":0.9}],)"
+    R"({"text":"배터리는","t_start_ms":13000,"t_end_ms":13500,"prob":0.9,"nouns":["배터리"]},)"
+    R"({"text":"부족합니다","t_start_ms":13600,"t_end_ms":14200,"prob":0.9,)"
+    R"("nouns":["부족"]}],)"
     R"("avg_prob":0.9,"degraded":false})"
     "\n";
 

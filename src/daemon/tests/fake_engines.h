@@ -20,7 +20,8 @@ struct FakeScreen {
 };
 extern const std::array<FakeScreen, 3> kFakeScreens;
 
-// The fake OCR and a fake transcriber that hears one fixed word in each voiced segment.
+// The fake OCR, a fake transcriber that hears one fixed word in each voiced segment, and a
+// tagger that tags it as Kiwi does.
 Engines fake_engines();
 
 // Loads fake_engines(), or throws as a broken model would when the model directory holds a file

@@ -13,6 +13,7 @@
 #include "democue/compare/snapshot.h"
 #include "democue/protocol/time.h"
 #include "democue/speech.h"
+#include "democue_test/kiwi_nouns.h"
 #include "report_fixture.h"
 
 namespace democue::compare {
@@ -233,8 +234,13 @@ TEST(ReportJsonTest, SentenceHeardBeforeTheFirstSceneNamesNoScene) {
   heard.final = FinalInfo{};
   std::int64_t t = kHeardMs;
   for (const char* word : {"점수", "기록은", "남기지", "않습니다"}) {
-    heard.words.push_back(
-        {.text = word, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1, .nouns = {}});
+    heard.words.push_back({
+        .text = word,
+        .t_start_ms = t,
+        .t_end_ms = t + kWordMs,
+        .prob = 1,
+        .nouns = democue::test::kiwi_nouns(word),
+    });
     t += kWordMs;
   }
   heard.t_end_ms = t;

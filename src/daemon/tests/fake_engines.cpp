@@ -10,7 +10,6 @@
 #include <numbers>
 #include <opencv2/core.hpp>
 #include <opencv2/videoio.hpp>
-#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -19,6 +18,7 @@
 #include "democue/engine.h"
 #include "democue/ocr.h"
 #include "democue/speech.h"
+#include "democue_test/kiwi_nouns.h"
 #include "models.h"
 #include "wav_file.h"
 
@@ -105,7 +105,12 @@ Engines fake_engines() {
                 },
             };
           },
-      .tag_nouns = std::nullopt,
+      .tag_nouns =
+          [](std::span<Word> words) {
+            for (Word& w : words) {
+              w.nouns = democue::test::kiwi_nouns(w.text);
+            }
+          },
   };
 }
 

@@ -11,6 +11,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "democue/speech.h"
+#include "democue_test/kiwi_nouns.h"
 #include "terms.h"
 
 namespace democue::compare {
@@ -42,7 +43,13 @@ SyncScore score(const std::vector<Scene>& scenes, std::int64_t start, const std:
   std::vector<Word> words;
   std::int64_t t = start;
   for (const std::string& w : split_words(text)) {
-    words.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1, .nouns = {}});
+    words.push_back({
+        .text = w,
+        .t_start_ms = t,
+        .t_end_ms = t + kWordMs,
+        .prob = 1,
+        .nouns = democue::test::kiwi_nouns(w),
+    });
     t += kWordMs;
   }
   UnitTerms unit{.terms = content_terms(words), .rows = {}};
@@ -67,7 +74,7 @@ TEST(SyncTest, NothingOnTheScreenMatchesTheArrivalNarration) {
             "도착 후에는 점수만 남기지 않습니다");
   EXPECT_EQ(sync.score, 0.0);
   EXPECT_FALSE(sync.ok);
-  ASSERT_EQ(sync.terms.size(), 3U);
+  ASSERT_EQ(sync.terms.size(), 2U);  // 도착, 점수: Kiwi tags 남기 a verb, and 후 is one syllable
   for (const TermEvidence& term : sync.terms) {
     EXPECT_FALSE(term.match.has_value()) << term.term;
   }

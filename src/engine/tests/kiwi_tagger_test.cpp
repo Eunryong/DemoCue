@@ -2,10 +2,13 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "democue/compare/normalize.h"
 #include "democue/nouns.h"
 #include "democue/speech.h"
+#include "democue_test/kiwi_nouns.h"
 
 namespace democue {
 namespace {
@@ -64,6 +67,20 @@ TEST(KiwiTaggerTest, TaggingAgainReplacesTheNouns) {
   };
   tagger().tag(words);
   EXPECT_EQ(words.at(0).nouns, std::vector<std::string>{"배터리"});
+}
+
+// Tests without the model hear words through democue_test/kiwi_nouns.h; it must say what Kiwi says.
+TEST(KiwiTaggerTest, TheTestsNounTableIsWhatKiwiTags) {
+  for (const std::string_view sentence : test::kHeardSentences) {
+    std::vector<Word> words;
+    for (const std::string& text : compare::split_words(sentence)) {
+      words.push_back({.text = text, .t_start_ms = 0, .t_end_ms = 0, .prob = 1, .nouns = {}});
+    }
+    tagger().tag(words);
+    for (const Word& w : words) {
+      EXPECT_EQ(w.nouns, test::kiwi_nouns(w.text)) << w.text << " in " << sentence;
+    }
+  }
 }
 
 TEST(KiwiTaggerTest, NoWordsIsNothingToTag) {
