@@ -100,6 +100,7 @@ Engines fake_engines() {
                     .t_start_ms = origin_ms,
                     .t_end_ms = origin_ms + kWordMs,
                     .prob = kProb,
+                    .nouns = {},
                 },
             };
           },

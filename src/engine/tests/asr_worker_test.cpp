@@ -66,7 +66,13 @@ class FakeAsr {
       calls_.push_back({.samples = pcm.size(), .origin_ms = origin_ms});
       clock_.advance(kDecodeTime);
       return std::vector<Word>{
-          {.text = "말", .t_start_ms = origin_ms, .t_end_ms = origin_ms + kWordMs, .prob = kProb},
+          {
+              .text = "말",
+              .t_start_ms = origin_ms,
+              .t_end_ms = origin_ms + kWordMs,
+              .prob = kProb,
+              .nouns = {},
+          },
       };
     };
   }

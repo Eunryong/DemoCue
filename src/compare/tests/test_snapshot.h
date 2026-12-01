@@ -46,7 +46,8 @@ inline Utterance final_at(std::int64_t t0, std::string_view text, std::int64_t i
   u.text = text;
   std::int64_t t = t0;
   for (const std::string& w : split_words(text)) {
-    u.words.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1});
+    u.words.push_back(
+        {.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1, .nouns = {}});
     t += kWordMs;
   }
   u.t_end_ms = t;

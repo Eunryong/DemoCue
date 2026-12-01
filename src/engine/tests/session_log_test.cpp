@@ -235,8 +235,14 @@ Utterance final_utterance() {
       .text = "출발 \"전에는\"",
       .words =
           {
-              {.text = "출발", .t_start_ms = 6400, .t_end_ms = 6800, .prob = 0.5F},
-              {.text = "\"전에는\"", .t_start_ms = 6900, .t_end_ms = 7500, .prob = 0.25F},
+              {.text = "출발", .t_start_ms = 6400, .t_end_ms = 6800, .prob = 0.5F, .nouns = {}},
+              {
+                  .text = "\"전에는\"",
+                  .t_start_ms = 6900,
+                  .t_end_ms = 7500,
+                  .prob = 0.25F,
+                  .nouns = {},
+              },
           },
       .avg_prob = 0.375F,
       .degraded = false,

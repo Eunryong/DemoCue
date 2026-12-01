@@ -140,7 +140,13 @@ Transcribe fake_transcribe() {
     constexpr std::int64_t kWordMs = 100;
     constexpr float kProb = 0.9F;
     return std::vector<Word>{
-        {.text = "말", .t_start_ms = origin_ms, .t_end_ms = origin_ms + kWordMs, .prob = kProb},
+        {
+            .text = "말",
+            .t_start_ms = origin_ms,
+            .t_end_ms = origin_ms + kWordMs,
+            .prob = kProb,
+            .nouns = {},
+        },
     };
   };
 }

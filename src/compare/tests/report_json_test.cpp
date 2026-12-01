@@ -233,7 +233,8 @@ TEST(ReportJsonTest, SentenceHeardBeforeTheFirstSceneNamesNoScene) {
   heard.final = FinalInfo{};
   std::int64_t t = kHeardMs;
   for (const char* word : {"점수", "기록은", "남기지", "않습니다"}) {
-    heard.words.push_back({.text = word, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1});
+    heard.words.push_back(
+        {.text = word, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1, .nouns = {}});
     t += kWordMs;
   }
   heard.t_end_ms = t;

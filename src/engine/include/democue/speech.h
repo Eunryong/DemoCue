@@ -12,6 +12,9 @@ struct Word {
   std::int64_t t_start_ms = 0;
   std::int64_t t_end_ms = 0;
   float prob = 0;
+  // The content nouns in `text` by Kiwi's tags (D-7), in order; a run of noun morphemes is one
+  // entry. Set on finals only.
+  std::vector<std::string> nouns;
 };
 
 struct FinalInfo {  // present only on finals (status is derived, design 6.4)

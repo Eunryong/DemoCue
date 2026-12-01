@@ -19,7 +19,7 @@ std::vector<Word> words(std::string_view text) {
   std::vector<Word> out;
   std::int64_t t = 0;
   for (const std::string& w : split_words(text)) {
-    out.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1});
+    out.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1, .nouns = {}});
     t += kWordMs;
   }
   return out;

@@ -176,6 +176,8 @@ Utterance final_utterance(const json& line) {
         .t_start_ms = w.at("t_start_ms").get<std::int64_t>(),
         .t_end_ms = w.at("t_end_ms").get<std::int64_t>(),
         .prob = w.at("prob").get<float>(),
+        // Logs written before Kiwi tagging (D-7) have none, so their words give no terms.
+        .nouns = w.value("nouns", std::vector<std::string>()),
     });
   }
   return u;

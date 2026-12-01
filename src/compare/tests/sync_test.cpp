@@ -42,7 +42,7 @@ SyncScore score(const std::vector<Scene>& scenes, std::int64_t start, const std:
   std::vector<Word> words;
   std::int64_t t = start;
   for (const std::string& w : split_words(text)) {
-    words.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1});
+    words.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1, .nouns = {}});
     t += kWordMs;
   }
   UnitTerms unit{.terms = content_terms(words), .rows = {}};
