@@ -50,11 +50,19 @@ struct ScreenBlock {
   Box box;
 };
 
+// How much the keyframe shows one picture class (docs/decisions/picture-encoder.md).
+struct PictureScore {
+  std::string cls;  // a name in the engine's kPictureClasses
+  float score = 0;  // the best patch's similarity to the class prompts
+  Box box;          // that patch
+};
+
 // The OCR of a stable scene's keyframe.
 struct OcrResult {
   int image_w = 0;  // keyframe size the boxes refer to; the subtitle rule needs it
   int image_h = 0;
-  std::vector<ScreenBlock> blocks;  // detection order; the index is the block id (6.2)
+  std::vector<ScreenBlock> blocks;     // detection order; the index is the block id (6.2)
+  std::vector<PictureScore> pictures;  // empty in logs written before picture scoring
 };
 
 enum class NoOcr : std::uint8_t {

@@ -118,9 +118,20 @@ json scene_json(const Scene& scene, const Thresholds& thresholds) {
   };
 }
 
-json terms_json(const SyncScore& sync, json& unmatched) {
+json terms_json(const SyncScore& sync, json& unmatched, json& pictures) {
   json matched = json::array();
   for (const TermEvidence& term : sync.terms) {
+    if (term.picture) {
+      const Box& b = term.picture->picture.box;
+      pictures.push_back(json{
+          {"term", term.term},
+          {"scene_id", term.picture->scene_id},
+          {"class", term.picture->picture.cls},
+          {"score", term.picture->picture.score},
+          {"box", {b.x, b.y, b.w, b.h}},
+      });
+      continue;
+    }
     if (!term.match) {
       unmatched.push_back(term.term);
       continue;
@@ -147,7 +158,8 @@ json screen_json(const NarrationCheck& check, const Snapshot& snapshot,
   const SyncScore* sync = scored(check.screen);
   const bool comparable = std::holds_alternative<SyncScore>(check.screen);
   json unmatched = json::array();
-  const json matched = sync != nullptr ? terms_json(*sync, unmatched) : json::array();
+  json pictures = json::array();
+  const json matched = sync != nullptr ? terms_json(*sync, unmatched, pictures) : json::array();
   json shift = nullptr;
   if (sync != nullptr && sync->shift) {
     shift = {
@@ -172,6 +184,7 @@ json screen_json(const NarrationCheck& check, const Snapshot& snapshot,
       {"score", sync != nullptr ? json(sync->score) : json(nullptr)},
       {"best_scene_id", sync != nullptr ? or_null(sync->scene_id) : json(nullptr)},
       {"matched_terms", matched},
+      {"matched_pictures", pictures},
       {"unmatched_terms", unmatched},
       {"shift_probe", shift},
       {"sync_ok", comparable ? json(sync->ok) : json(nullptr)},

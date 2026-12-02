@@ -12,6 +12,7 @@
 #include "democue/compare/session_dir.h"
 #include "democue/engine.h"
 #include "democue/ocr.h"
+#include "democue/picture.h"
 #include "democue/session_clock.h"
 #include "democue/session_log.h"
 #include "democue/sources.h"
@@ -29,7 +30,8 @@ void run_dev_run(const DevRunArgs& args) {
   compare::remove_run_outputs(args.log_dir);
   Engines engines;
   if (args.models && (!model || has_video(args.input))) {
-    engines.ocr = std::make_unique<OnnxRuntimeOcrEngine>(*args.models);
+    engines.ocr = std::make_unique<OnnxRuntimeOcrEngine>(args.models->ocr);
+    engines.picture = std::make_unique<OnnxRuntimePictureEncoder>(args.models->picture);
   }
   if (model) {
     engines.transcribe = [&model](std::span<const float> pcm, std::int64_t origin_ms) {

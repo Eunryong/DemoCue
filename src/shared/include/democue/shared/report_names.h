@@ -10,12 +10,13 @@
 // and the dev scoring all spell.
 namespace democue {
 
-// design.md 6.6 cause.
-enum class Cause : std::uint8_t { kNone, kTts, kScreenTiming, kContent, kUnknown };
+// design.md 6.6 cause. kOffScreen: the words that failed to match are on no screen of the session,
+// so the sentence most likely explains rather than reads the screen (design.md 7.6).
+enum class Cause : std::uint8_t { kNone, kTts, kScreenTiming, kContent, kUnknown, kOffScreen };
 template <>
 struct WireNames<Cause> {
-  static constexpr std::array<std::string_view, 5> kNames{
-      "none", "tts", "screen_timing", "content", "unknown",
+  static constexpr std::array<std::string_view, 6> kNames{
+      "none", "tts", "screen_timing", "content", "unknown", "off_screen",
   };
 };
 

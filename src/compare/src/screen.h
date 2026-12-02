@@ -15,6 +15,7 @@ struct TextBlock {
   std::u32string norm;    // normalize() of the text: no spaces, numbers unified (7.1)
   float confidence = 0;
   Box box;
+  bool title = false;  // a page title or header: text clearly taller than the screen's usual text
 };
 
 // A ready scene as compare reads it: its UI blocks, with burned-in subtitles taken out (D-15).
@@ -24,6 +25,7 @@ struct ScreenText {
   int image_h = 0;
   std::vector<TextBlock> ui;
   std::vector<TextBlock> subtitles;  // never compared (D-15)
+  std::vector<PictureScore> pictures;
 };
 
 // Normalizes the blocks and moves subtitle blocks out of `ui`. A subtitle is a block centred

@@ -1,10 +1,12 @@
 #include "screen.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "democue/compare/normalize.h"
 #include "democue/compare/snapshot.h"
@@ -19,6 +21,8 @@ constexpr double kSubtitleBand = 0.85;      // centre below this share of the he
 constexpr double kSubtitleCentring = 0.02;  // |centre - middle| within this share of the width
 constexpr double kSubtitleMinWidth = 0.10;  // wider than a centred icon or page dot
 constexpr std::size_t kMinTextChars = 3;
+// Draft: a header line is at least this many times the median UI text height of its screen.
+constexpr double kTitleHeightRatio = 1.4;
 
 bool is_subtitle(const Box& box, int image_w, int image_h) {
   // Doubled coordinates keep centres integral.
@@ -36,6 +40,7 @@ ScreenText read_screen(std::int64_t scene_id, const OcrResult& ocr) {
   out.scene_id = scene_id;
   out.image_w = ocr.image_w;
   out.image_h = ocr.image_h;
+  out.pictures = ocr.pictures;
   for (std::size_t i = 0; i < ocr.blocks.size(); ++i) {
     const ScreenBlock& b = ocr.blocks.at(i);
     TextBlock block{
@@ -47,6 +52,19 @@ ScreenText read_screen(std::int64_t scene_id, const OcrResult& ocr) {
     };
     auto& into = is_subtitle(b.box, ocr.image_w, ocr.image_h) ? out.subtitles : out.ui;
     into.push_back(std::move(block));
+  }
+  std::vector<int> heights;
+  heights.reserve(out.ui.size());
+  for (const TextBlock& b : out.ui) {
+    heights.push_back(b.box.h);
+  }
+  if (!heights.empty()) {
+    std::ranges::nth_element(heights,
+                             heights.begin() + static_cast<std::ptrdiff_t>(heights.size() / 2));
+    const double median = heights.at(heights.size() / 2);
+    for (TextBlock& b : out.ui) {
+      b.title = b.box.h >= kTitleHeightRatio * median && counts_as_text(b);
+    }
   }
   return out;
 }

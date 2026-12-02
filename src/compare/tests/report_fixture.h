@@ -53,6 +53,7 @@ inline SessionDir session() {
               ui("ui 8", 290),
               ui("ui 9", 330),
           },
+      .pictures = {},
   };
   const SessionDir s{
       .session_id = "a-20261128-123600",
@@ -128,8 +129,24 @@ inline Report report() {
                           .ocr_text = "도착 5분",
                           .similarity = 0.95,
                       },
+                  .picture = std::nullopt,
               },
-              {.term = "남았", .t_ms = 2400, .match = std::nullopt},
+              {.term = "남았", .t_ms = 2400, .match = std::nullopt, .picture = std::nullopt},
+              {
+                  .term = "지도",
+                  .t_ms = 2800,
+                  .match = std::nullopt,
+                  .picture =
+                      MatchedPicture{
+                          .scene_id = 3,
+                          .picture =
+                              {
+                                  .cls = "map",
+                                  .score = 0.25F,
+                                  .box = {.x = 1, .y = 2, .w = 3, .h = 4},
+                              },
+                      },
+              },
           },
       .shift = ShiftProbe{.best_shift_ms = -3000, .score_at_best = 0.9},
   };
@@ -149,8 +166,9 @@ inline Report report() {
                           .ocr_text = "배터리 80%",
                           .similarity = 0.9,
                       },
+                  .picture = std::nullopt,
               },
-              {.term = "80%", .t_ms = 5600, .match = std::nullopt},
+              {.term = "80%", .t_ms = 5600, .match = std::nullopt, .picture = std::nullopt},
           },
       .shift = std::nullopt,
   };

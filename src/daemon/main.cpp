@@ -21,7 +21,6 @@
 
 #include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
-#include "democue/ocr.h"
 #include "democue/protocol/runtime.h"
 #include "democue/speech.h"
 #include "dev_analyze.h"
@@ -152,13 +151,13 @@ bool run_run(const Flags& flags) {
   const auto model = get(flags, "--model");
   const auto audio = get(flags, "--audio");
   const auto offset = parse_ms(get(flags, "--audio-offset-ms"));
-  // The OCR models come together or not at all; without them only the audio path runs, which
-  // needs the whisper model. The script is compared with ASR output, which needs the model; so is
-  // a separate audio file.
-  const auto ocr_flags =
-      std::ranges::count_if(std::array<std::string_view, 3>{"--det", "--rec", "--dict"},
-                            [&](std::string_view flag) { return flags.contains(flag); });
-  const bool ocr = ocr_flags == 3;
+  // The video models (OCR and picture) come together or not at all; without them only the audio
+  // path runs, which needs the whisper model. The script is compared with ASR output, which needs
+  // the model; so is a separate audio file.
+  const auto ocr_flags = std::ranges::count_if(
+      std::array<std::string_view, 4>{"--det", "--rec", "--dict", "--picture"},
+      [&](std::string_view flag) { return flags.contains(flag); });
+  const bool ocr = ocr_flags == 4;
   if (!speed || !offset || (ocr_flags != 0 && !ocr) || (!ocr && !model) ||
       (!model && (flags.contains("--script") || audio)) ||
       (!audio && flags.contains("--audio-offset-ms"))) {
@@ -180,10 +179,14 @@ bool run_run(const Flags& flags) {
       .audio_offset_ms = *offset,
       .speed = *speed,
       .log_dir = flags.at("--log-dir"),
-      .models = ocr ? std::optional<democue::OcrModelPaths>({
-                          .detector = flags.at("--det"),
-                          .recognizer = flags.at("--rec"),
-                          .dictionary = flags.at("--dict"),
+      .models = ocr ? std::optional<democue::dev::VideoModels>({
+                          .ocr =
+                              {
+                                  .detector = flags.at("--det"),
+                                  .recognizer = flags.at("--rec"),
+                                  .dictionary = flags.at("--dict"),
+                              },
+                          .picture = flags.at("--picture"),
                       })
                     : std::nullopt,
       .model = model ? std::optional<std::filesystem::path>(*model) : std::nullopt,
@@ -246,6 +249,7 @@ bool run_analyze(const Flags& flags) {
           .rec = flags.at("--rec"),
           .dict = flags.at("--dict"),
           .whisper = flags.at("--model"),
+          .picture = flags.at("--picture"),
       });
   return true;
 }
@@ -289,14 +293,15 @@ constexpr std::array<std::string_view, 5> kOcrRequired{
 };
 constexpr std::array<std::string_view, 1> kOcrOptional{"--dump"};
 constexpr std::array<std::string_view, 2> kRunRequired{"--input", "--log-dir"};
-constexpr std::array<std::string_view, 8> kRunOptional{
-    "--det", "--rec", "--dict", "--speed", "--model", "--script", "--audio", "--audio-offset-ms",
+constexpr std::array<std::string_view, 9> kRunOptional{
+    "--det",   "--rec",    "--dict",  "--picture",         "--speed",
+    "--model", "--script", "--audio", "--audio-offset-ms",
 };
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 3> kBenchOptional{"--labels", "--script", "--audio"};
 constexpr std::array<std::string_view, 1> kEvalRequired{"--runs"};
-constexpr std::array<std::string_view, 6> kAnalyzeRequired{
-    "--video", "--out", "--det", "--rec", "--dict", "--model",
+constexpr std::array<std::string_view, 7> kAnalyzeRequired{
+    "--video", "--out", "--det", "--rec", "--dict", "--picture", "--model",
 };
 constexpr std::array<std::string_view, 3> kAnalyzeOptional{
     "--tts-audio",
@@ -327,7 +332,8 @@ constexpr std::array<DevCommand, 7> kCommands{{
     {
         .name = "run",
         .usage = "democued dev run --input <media> [--speed <rate>|max] --log-dir <dir> "
-                 "[--det <onnx> --rec <onnx> --dict <txt>] [--model <ggml.bin> [--script "
+                 "[--det <onnx> --rec <onnx> --dict <txt> --picture <onnx>] [--model <ggml.bin> "
+                 "[--script "
                  "<timeline.json>] [--audio <media> [--audio-offset-ms <ms>]]] (OCR models, "
                  "whisper model or both)",
         .required = kRunRequired,
@@ -356,7 +362,8 @@ constexpr std::array<DevCommand, 7> kCommands{{
         .name = "analyze",
         .usage =
             "democued dev analyze --video <media> [--tts-audio <media> [--tts-offset-ms <ms>]] "
-            "[--script-file <txt>] --out <dir> --det <onnx> --rec <onnx> --dict <txt> "
+            "[--script-file <txt>] --out <dir> --det <onnx> --rec <onnx> --dict <txt> --picture "
+            "<onnx> "
             "--model <ggml.bin> [--include-ok]",
         .required = kAnalyzeRequired,
         .optional = kAnalyzeOptional,

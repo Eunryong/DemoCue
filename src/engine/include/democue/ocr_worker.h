@@ -12,6 +12,7 @@
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
+#include "democue/picture.h"
 #include "democue/session_clock.h"
 #include "democue/vision.h"
 
@@ -32,7 +33,8 @@ struct OcrRequest {
   cv::Mat bgr;  // the keyframe at source resolution
 };
 
-// The OCR of a stable scene finished (design.md 6.1 ocr_status=ready, ocr_latency_ms, ocr_blocks).
+// The OCR of a stable scene finished (design.md 6.1 ocr_status=ready, ocr_latency_ms, ocr_blocks),
+// with the keyframe's picture scores (docs/decisions/picture-encoder.md).
 struct OcrReady {
   std::int64_t scene_id = 0;
   std::int64_t keyframe_t_ms = 0;
@@ -41,7 +43,9 @@ struct OcrReady {
   std::optional<std::int64_t> latency_ms;  // t_ms minus the scene start, when that is known
   std::int64_t detect_ms = 0;
   std::int64_t recognize_ms = 0;
+  std::int64_t picture_ms = 0;
   std::vector<OcrBlock> blocks;  // in detection order
+  PictureScores pictures;        // the same keyframe scored for each picture class
 };
 
 enum class OcrDropReason : std::uint8_t { kQueueFull, kSuperseded };
@@ -116,9 +120,10 @@ class OcrRequester {
   OcrRequest request_;  // its buffer circulates through the queue
 };
 
-// T3 (design.md 5.4): OCRs each request until the queue is closed and empty, and logs every result
-// with its latency.
-void run_ocr_worker(OcrRequestQueue& queue, OcrEngine& engine, const SessionClock& clock,
-                    SessionLog& log);
+// T3 (design.md 5.4): OCRs and scores the pictures of each request until the queue is closed and
+// empty, and logs every result with its latency. Pictures ride on the OCR request because they
+// need the same stable keyframe and the queue already decides which keyframes are worth reading.
+void run_ocr_worker(OcrRequestQueue& queue, OcrEngine& engine, PictureEncoder& pictures,
+                    const SessionClock& clock, SessionLog& log);
 
 }  // namespace democue

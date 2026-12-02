@@ -27,6 +27,7 @@
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
+#include "democue/picture.h"
 #include "democue/session_clock.h"
 #include "democue/shared/log_names.h"
 #include "democue/shared/report_names.h"
@@ -118,6 +119,17 @@ std::string json(const OcrBlock& b) {
                      bl.y);
 }
 
+std::string json(const PictureScores& scores) {
+  std::string out;
+  for (std::size_t c = 0; c < kPictureClassCount; ++c) {
+    const cv::Rect& b = scores.at(c).box;
+    out +=
+        std::format(R"({}{{"class":"{}","score":{:.4f},"box":[{},{},{},{}]}})", c == 0 ? "" : ",",
+                    kPictureClasses.at(c), scores.at(c).score, b.x, b.y, b.width, b.height);
+  }
+  return out;
+}
+
 std::string json(const OcrReady& r) {
   std::string blocks;
   for (const OcrBlock& b : r.blocks) {
@@ -128,10 +140,10 @@ std::string json(const OcrReady& r) {
       r.latency_ms ? std::format(R"("ocr_latency_ms":{},)", *r.latency_ms) : "";
   return std::format(R"({{"event":"{}","scene_id":{},"ocr_status":"{}","t_ms":{},)"
                      R"("keyframe_t_ms":{},"image":[{},{}],{}"detect_ms":{},"recognize_ms":{},)"
-                     R"("blocks":[{}]}})",
+                     R"("picture_ms":{},"blocks":[{}],"pictures":[{}]}})",
                      wire_name(LogEvent::kSceneOcr), r.scene_id, wire_name(OcrStatus::kReady),
                      r.t_ms, r.keyframe_t_ms, r.image.width, r.image.height, latency, r.detect_ms,
-                     r.recognize_ms, blocks);
+                     r.recognize_ms, r.picture_ms, blocks, json(r.pictures));
 }
 
 std::string json(const OcrDropped& d) {

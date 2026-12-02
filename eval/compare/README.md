@@ -30,8 +30,8 @@
 | E0 정상 | `e0_<app>` | 원본 `eval/datasets/synthetic/<app>/<app>.mp4`를 그대로 쓴다 | 모든 문장 `none` |
 | | `e0tts_<app>` | 원본 영상에서 오디오만 뺀 `video.mp4`와 따로 준 내레이션 `tts.wav`(48 kHz 모노 16-bit). `tts.wav`는 원본과 같은 aiff를 같은 시각에 놓은 믹스다. `tts_offset_ms` 0 | 모든 문장 `none` |
 | | `e0tts_off_car` | `e0tts_car`와 같은데 `tts.wav` 앞에 무음 1.000 s를 붙였다. `tts_offset_ms` −1000(TTS 파일의 0 s가 영상의 −1000 ms) | 모든 문장 `none` |
-| E1 지연 | `e1_<app>_{p3,p5,p10,m3,m5,m10}` | 영상 스트림은 복사하고 오디오만 ±3/5/10 s 민다(p = 늦게, m = 일찍). 길이는 영상에 맞춰 자르거나 무음으로 채운다 | 밀린 문장 `content_sync`, `cause` `["screen_timing","tts"]`. 영상 시작이나 끝에 걸려 잘린 문장은 `excluded` |
-| E2 셔플 | `e2_<app>` | 문장 경계에서 오디오를 잘라 쌍끼리 자리를 바꾼다. 줄 j의 내레이션을 칸 i의 원래 시작 시각에 놓는다 | 옮겨진 문장 `content_sync`, `cause` `["screen_timing","content"]`, 나머지 `none` |
+| E1 지연 | `e1_<app>_{p3,p5,p10,m3,m5,m10}` | 영상 스트림은 복사하고 오디오만 ±3/5/10 s 민다(p = 늦게, m = 일찍). 길이는 영상에 맞춰 자르거나 무음으로 채운다 | 밀린 문장 `content_sync`, `cause` `["screen_timing","tts"]`. 단, 일찍 시작해서 자기 장면 바로 앞 장면에서 들리는 문장은 다음 단계를 예고한 것이라 `none`(design.md 7.4). 장면이 약 6 s라 m3, m5는 대부분 `none`이다. 영상 시작이나 끝에 걸려 잘린 문장은 `excluded` |
+| E2 셔플 | `e2_<app>` | 문장 경계에서 오디오를 잘라 쌍끼리 자리를 바꾼다. 줄 j의 내레이션을 칸 i의 원래 시작 시각에 놓는다 | 옮겨진 문장 `content_sync`, `cause` `["screen_timing","content"]`. 한 칸 앞으로 옮겨진 문장은 예고라 `none`. 나머지 `none` |
 | E3 TTS 변형 | `e3_<app>` | 세 문장을 바꿔 `say -v Yuna -r 190`으로 다시 합성하고 원래 시작 시각에 놓는다. 대본 파일은 원래 문장 그대로다 | 바뀐 문장 `speech_fidelity`, `cause` `["tts"]`, `expected_diffs`. 나머지 `none` |
 | E4 화면 모순 | `e4_<app>` | 모순 화면 4장과 모순을 고친 짝 화면 3장. 한 장 4.0 s, 0.5 s 크로스페이드, 30 fps, 무음 AAC. 25.0 s | 장면별 `expected_findings` |
 | E5 그림 문장 | `e5_<app>` | 원본 영상에서 네 문장을 그림을 말하는 문장으로 바꿔 `say -v Yuna -r 190`으로 다시 합성하고 원래 시작 시각에 놓는다. 대본도 바꾼 문장이라 비교 ①은 맞다 | 그림이 그 화면에 있으면 `none`, 없으면 `content_sync`, `cause` `["content"]`. 나머지 `none` |

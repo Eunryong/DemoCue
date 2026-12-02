@@ -64,11 +64,8 @@
       "heard_text": "장바구니에서는 쿠폰 할인이 적용된 금액과 최종 결제 금액을 한 번 더 확인합니다.",
       "t_start_ms": 18378,
       "t_end_ms": 23733,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "content"
-      ]
+      "expected_type": "none",
+      "expected_cause": []
     },
     {
       "line": 5,

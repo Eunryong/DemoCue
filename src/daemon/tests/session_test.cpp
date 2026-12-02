@@ -26,6 +26,7 @@
 #include "democue/protocol/request.h"
 #include "democue/protocol/runtime.h"
 #include "democue/protocol/time.h"
+#include "democue_test/fake_picture.h"
 #include "democue_test/schema.h"
 #include "democue_test/temp_path.h"
 #include "fake_engines.h"
@@ -238,7 +239,11 @@ LoadEngines gated(GatedOcr*& ocr, bool fail) {
   return [&ocr, fail](const ModelFiles& /*files*/) {
     auto engine = std::make_unique<GatedOcr>(fail);
     ocr = engine.get();
-    return Engines{.ocr = std::move(engine), .transcribe = std::nullopt};
+    return Engines{
+        .ocr = std::move(engine),
+        .picture = std::make_unique<test::FakePictureEncoder>(),
+        .transcribe = std::nullopt,
+    };
   };
 }
 

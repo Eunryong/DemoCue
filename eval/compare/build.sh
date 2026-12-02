@@ -36,12 +36,17 @@ def fits($line; $i; $e):
   if $e > slot_end($i) then error("line \($line) at slot \($i) ends at \($e) ms, after \(slot_end($i))")
   else . end;
 def e0: [.lines[] | unit(.; .text; .start; .start + .dur; "none"; [])];
-def e1($shift): .video_ms as $v | [.lines[] | (.start + $shift) as $s | ($s + .dur) as $e
-  | ($s < 0 or $e > $v) as $cut
+# The shot playing at time t: the last one that has started.
+def shot_at($t): [.lines[] | select(.shot_start <= $t)] | length - 1;
+# A line spoken early while the shot before its own is playing announces the next step, which is
+# not a mismatch (owner decision 2026-12-02); further ahead, or late, it is.
+def announces($l; $s): $s < $l.start and ($l.line - shot_at($s)) <= 1;
+def e1($shift): . as $b | .video_ms as $v | [.lines[] | (.start + $shift) as $s | ($s + .dur) as $e
+  | . as $l | ($s < 0 or $e > $v) as $cut | ($b | announces($l; $s)) as $early
   | unit(.; (if $e <= 0 or $s >= $v then "" else .text end);
       ([[$s, 0] | max, $v] | min); ([[$e, 0] | max, $v] | min);
-      (if $cut then "excluded" else "content_sync" end);
-      (if $cut then [] else ["screen_timing", "tts"] end))
+      (if $cut then "excluded" elif $early then "none" else "content_sync" end);
+      (if $cut or $early then [] else ["screen_timing", "tts"] end))
     + {detectable: (($s >= .shot_start - 1000 and $e <= .shot_end + 1000) | not)}];
 def e2($pairs): . as $b
   | if ($pairs | flatten | length) != ($pairs | flatten | unique | length) then error("a line is in two swaps")
@@ -52,7 +57,7 @@ def e2($pairs): . as $b
   | ($pairs | map(., reverse) | map({key: (.[0] | tostring), value: .[1]}) | from_entries) as $slot
   | [.lines[] | ($slot[.line | tostring] // .line) as $i | $b.lines[$i].start as $s
     | . as $l | ($b | fits($l.line; $i; $s + $l.dur)) as $_
-    | if $i == .line then unit(.; .text; $s; $s + .dur; "none"; [])
+    | if $i == .line or $i == .line - 1 then unit(.; .text; $s; $s + .dur; "none"; [])
       else unit(.; .text; $s; $s + .dur; "content_sync"; ["screen_timing", "content"]) end];
 def tokens: gsub("[.,!?]"; "") | split(" ") | map(select(. != ""));
 def check_diffs($spoken; $diffs): tokens

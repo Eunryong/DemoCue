@@ -85,7 +85,8 @@ void add_item(const json& item, Report& report) {
         {.t_ms = t_ms, .kind = item.at("evidence").at("kind").get<std::string>()});
   } else if (type == wire_name(ItemType::kSpeechFidelity) ||
              type == wire_name(ItemType::kContentSync)) {
-    if (cause == wire_name(Cause::kNone)) {
+    // off_screen is reported for the agent but is not a failure (owner decision 2026-12-02).
+    if (cause == wire_name(Cause::kNone) || cause == wire_name(Cause::kOffScreen)) {
       ++report.ok_checks;
       return;
     }

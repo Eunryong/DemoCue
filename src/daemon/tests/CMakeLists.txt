@@ -15,7 +15,7 @@ gtest_discover_tests(democued_tests)
 # The model boundary's fakes and generated inputs, shared by the server tests and the fake daemon.
 add_library(democued_fakes STATIC fake_engines.cpp)
 target_include_directories(democued_fakes PUBLIC . PRIVATE ${PROJECT_SOURCE_DIR}/src/engine/tests)
-target_link_libraries(democued_fakes PUBLIC democued_server PRIVATE opencv_videoio)
+target_link_libraries(democued_fakes PUBLIC democued_server PRIVATE democue_test_support opencv_videoio)
 target_compile_options(democued_fakes PRIVATE ${DEMOCUE_WARNINGS})
 
 # democued's server with the fake engines, as fake-bin/democued beside a copy of democue: the

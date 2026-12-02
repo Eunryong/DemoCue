@@ -77,7 +77,7 @@ LLM 에이전트가 앱을 직접 조작하고 TTS로 내레이션하면서 데�
 | 영상 녹화·편집·자동 수정 | 실시간·오프라인 모두 불일치를 보고만 하고 고치지 않는다(사용자 확인, 2026-11-28). |
 | 사람용 대시보드·GUI | 사용자가 LLM이다. |
 | MCP 서버 | 에이전트 인터페이스는 CLI다(사용자 결정). |
-| 범용 화면 이해(이미지 캡셔닝, VLM) | 요구사항의 기술 구성(OpenCV + OCR)에 없다. 필요성은 13장 위험 R-8에서만 언급한다. |
+| 범용 화면 이해(이미지 캡셔닝, VLM) | 요구사항의 기술 구성(OpenCV + OCR)에 없다. 글자 없는 그림을 말한 문장은 글을 생성하지 않는 비전 인코더로만 판정한다(`decisions/picture-encoder.md`, 2026-12-02). |
 | (1단계) 저장소 RAG 비교 | 2단계, 우선순위 낮음. 인터페이스 자리만 잡아 둔다. |
 
 ---
@@ -587,7 +587,7 @@ sequenceDiagram
 | `status` | enum `final` \| `pending` \| `no_speech` | 결과 확정 여부 |
 | `speech` | `SpeechFidelity` | 비교 ① |
 | `screen` | `ContentSync` | 비교 ② |
-| `cause` | enum `none` \| `tts` \| `screen_timing` \| `content` \| `unknown` | 원인 분류(7.6절) |
+| `cause` | enum `none` \| `tts` \| `screen_timing` \| `content` \| `unknown` \| `off_screen` | 원인 분류(7.6절) |
 | `computed_at_ms` | int64 | 계산 시각 |
 
 `SpeechFidelity` (비교 ①)
@@ -708,7 +708,10 @@ OCR, ASR, 의도 텍스트를 같은 형태로 맞춘 뒤 비교한다.
 | `future` | "다음으로", "이제 보실" | 0 ms | 5,000 ms | 곧 나올 화면을 가리키므로 미래로 넓힌다. 단, 실시간 호출 시점에는 미래 화면이 없으므로 `status=pending`으로 두고 창이 닫힌 뒤 확정한다. |
 
 - 지시 표현 판정은 발화 앞부분 N 토큰(초안 5)에서 사전 매칭으로 한다.
+- 예고 (2026-12-02, 사용자 결정): 지시 표현이 없어도, 단어가 들린 순간 재생 중인 장면의 **바로 다음 장면**은 비교 대상에 넣는다. 시연 내레이션은 다음 조작을 먼저 말한다("기어를 주행으로 바꾸고 속도를 올립니다"를 아직 정차 화면에서). 이것은 불일치가 아니다. 두 장면 이상 앞선 말과 이미 지나간 화면을 말하는 것은 그대로 불일치다. 같은 로그 34개 재채점: 검출률 0.726 → 0.629, 정상 문장 오탐 71 → 36(162개 중), 실제 시연 3개의 어긋남 48 → 41(94문장 중). 평가 세트 E1(앞당김)과 E2(자리 바꾸기)의 정답도 한 장면 먼저 말한 문장은 정상으로 고쳤다.
 - 범위 값은 10장 평가에서 오탐률을 보고 조정한다. 범위가 넓을수록 우연 일치가 늘어 검출률이 떨어지므로, 평가 결과에 근거해야 한다.
+
+- 페이지 요약 (2026-12-01 사용자 결정, 2026-12-02 적용): 내레이션은 페이지를 요약하므로 문장의 단어가 다 화면에 있어야 하는 것은 아니다. 단어 점수가 `T_sync`에 못 미쳐도, 문장 가운데 시점에 볼 수 있는 장면(그 다음 장면 포함)보다 세션의 다른 장면이 이 문장에 더 잘 맞지 않으면 통과다. 장면별 맞음은 제목·헤더(그 화면 보통 글자 높이의 1.4배 이상, 초안) 일치를 3배(초안)로 친다. 창 안에 OCR 못 한 장면이 있으면 이 상대 판정을 하지 않는다. 같은 로그 재채점(예고·off_screen 포함 기준): 실제 시연 94문장의 실패 25 → 17, 평가 34개 정상 문장 오탐 31 → 12(162개 중), 검출률 0.605 → 0.573. 제목 가중치 없이는 오탐 18, 검출률 0.589.
 
 ### 7.5 비교 대상 아님 판정
 
@@ -753,6 +756,7 @@ score        = max_k score_k  (best_scene_id = argmax)
 | ① 정상, ② 정상 | `none` | 문제 없음 |
 | ① 비정상 (`coverage < T_cov` 또는 오독 존재) | `tts` | 의도와 다른 소리가 나갔다. ②의 결과와 무관하게 먼저 TTS를 의심한다. |
 | ① 지연만 큼 (`|delay_ms| > T_delay`), 내용 정상, ② 비정상이지만 `shift_probe` 점수 ≥ `T_sync` | `tts` (하위 `timing`) | 말이 늦게 나와 화면과 어긋났다. |
+| ① 정상, ② 비정상, 창에서 못 맞춘 단어가 세션의 어느 화면에도 없음 | `off_screen` | 화면을 읽는 말이 아니라 설명·캐릭터 동작·대사일 가능성이 크다. 화면 근거가 없으므로 실패로 세지 않고 낮은 심각도(초안 0.25)로 보고해 에이전트가 판단한다(2026-12-02, 사용자 결정). 못 맞춘 단어가 다른 장면에 있으면 아래 두 줄이다. |
 | ① 정상, ② 비정상, `shift_probe` 점수 ≥ `T_sync` | `screen_timing` | 말은 의도대로 나왔고 화면 전환 시점이 어긋났다. |
 | ① 정상, ② 비정상, `shift_probe`로도 미달 | `content` | 말과 화면 내용이 맞지 않는다(대본 또는 앱 상태 문제). |
 | 판정 근거 부족(OCR 누락 구간, 발화 없음) | `unknown` | `pipeline_gap`과 함께 보고. |
@@ -1108,7 +1112,7 @@ JSON이 기준이고 종료 코드는 보조다. 둘이 어긋나면 버그다.
         "sync_ok": { "type": ["boolean", "null"] }
       }
     },
-    "cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown"] },
+    "cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown", "off_screen"] },
     "consistency": { "type": "array", "items": { "$ref": "#/$defs/ConsistencyFinding" }, "description": "창 안 장면들의 내부 모순" }
   }
 }
@@ -1263,7 +1267,7 @@ JSON이 기준이고 종료 코드는 보조다. 둘이 어긋나면 버그다.
       "properties": {
         "t": { "$ref": "#/$defs/Timestamp" },
         "type": { "enum": ["speech_fidelity", "content_sync", "internal_consistency", "pipeline_gap"] },
-        "cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown"] },
+        "cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown", "off_screen"] },
         "severity_score": { "type": "number" },
         "intended_text": { "type": ["string", "null"] },
         "heard_text": { "type": ["string", "null"] },
@@ -1877,6 +1881,7 @@ R-8 관련. 범위 밖 유지 / OpenCV 기반 단순 특징(색, 레이아웃 �
 - **결정**: Python 계층, pybind11, MCP SDK를 쓰지 않는다. 정렬·점수·정합성 검사·리포트도 C++로 구현한다 (2026-11-28, 사용자 결정).
 - 이유: 단일 바이너리, CLI 기동 비용 최소화, 한국어 정규화를 한 언어로만 구현, C++ 중심 포트폴리오 목적과 일치.
 - 감수하는 점: 점수식·규칙을 바꿀 때 다시 빌드해야 한다. 임계값·사전·규칙은 `config/`의 설정 파일로 빼서 빌드 없이 조정할 수 있게 한다(S10).
+- 예외 (2026-12-02, 사용자 결정): 학습된 모델을 ONNX로 내보내는 도구는 Python으로 `scripts/`에 둔다. 모델은 PyTorch로 공개되므로 변환에는 PyTorch가 필요하다. 런타임(데몬, CLI)은 ONNX Runtime만 쓰고 Python을 부르지 않는다(`decisions/picture-encoder.md`).
 
 ### D-25 에이전트가 명령 사용법을 아는 방법
 
