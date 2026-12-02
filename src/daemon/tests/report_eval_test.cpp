@@ -215,6 +215,13 @@ TEST(ParseTest, OffScreenItemIsNotAProblem) {
   EXPECT_TRUE(r.problems.empty());
 }
 
+TEST(ParseTest, PictureSentenceSetIsKnown) {
+  EXPECT_EQ(parse_run_labels(R"({"variant":"e5_car","set":"E5","split":"tune","units":[],)"
+                             R"("scenes":[]})")
+                .set,
+            "E5");
+}
+
 TEST(ParseTest, MalformedFilesThrow) {
   EXPECT_ANY_THROW(parse_run_labels("{"));
   EXPECT_ANY_THROW(parse_run_labels(R"({"variant":"v","set":"E9","split":"tune","units":[],)"

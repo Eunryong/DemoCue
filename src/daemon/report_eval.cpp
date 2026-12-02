@@ -259,7 +259,7 @@ RunLabels parse_run_labels(std::string_view text) {
       .units = {},
       .scenes = {},
   };
-  constexpr std::array<std::string_view, 5> kSets{"E0", "E1", "E2", "E3", "E4"};
+  constexpr std::array<std::string_view, 6> kSets{"E0", "E1", "E2", "E3", "E4", "E5"};
   if (std::ranges::find(kSets, labels.set) == kSets.end() ||
       (labels.split != "tune" && labels.split != "eval")) {
     throw std::runtime_error("unknown set or split in " + labels.variant);

@@ -1,0 +1,170 @@
+{
+  "variant": "e5_car",
+  "set": "E5",
+  "app": "car",
+  "split": "tune",
+  "input": {
+    "video": "eval/datasets/compare/e5_car/video.mp4",
+    "tts_audio": null,
+    "tts_offset_ms": 0,
+    "script": "eval/compare/scripts/e5_car.txt"
+  },
+  "units": [
+    {
+      "line": 0,
+      "text": "운전이 조금 더 즐거워지는 주행 동반자, 길벗과 마스코트 포롱을 지금부터 소개합니다.",
+      "heard_text": "운전이 조금 더 즐거워지는 주행 동반자, 길벗과 마스코트 포롱을 지금부터 소개합니다.",
+      "t_start_ms": 0,
+      "t_end_ms": 5839,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 1,
+      "text": "출발 전에는 포롱이 최근 주행 기록을 살펴보고 자주 가는 목적지를 먼저 추천해 줘요.",
+      "heard_text": "출발 전에는 포롱이 최근 주행 기록을 살펴보고 자주 가는 목적지를 먼저 추천해 줘요.",
+      "t_start_ms": 6339,
+      "t_end_ms": 12057,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 2,
+      "text": "지도에서 서울숲 가는 길을 보여줘요.",
+      "heard_text": "지도에서 서울숲 가는 길을 보여줘요.",
+      "t_start_ms": 12557,
+      "t_end_ms": 14870,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 3,
+      "text": "주행 중에는 현재 속도와 기어, 배터리 잔량을 멀리서도 잘 보이게 큰 글씨로 보여줘요.",
+      "heard_text": "주행 중에는 현재 속도와 기어, 배터리 잔량을 멀리서도 잘 보이게 큰 글씨로 보여줘요.",
+      "t_start_ms": 18755,
+      "t_end_ms": 24326,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 4,
+      "text": "마스코트 캐릭터가 알려줘요.",
+      "heard_text": "마스코트 캐릭터가 알려줘요.",
+      "t_start_ms": 24826,
+      "t_end_ms": 26717,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 5,
+      "text": "지도로 쉼터 위치를 보여줘요.",
+      "heard_text": "지도로 쉼터 위치를 보여줘요.",
+      "t_start_ms": 30512,
+      "t_end_ms": 32580,
+      "expected_type": "content_sync",
+      "expected_cause": [
+        "content"
+      ]
+    },
+    {
+      "line": 6,
+      "text": "정차하면 영역별 운전 점수와 다음 주행에 도움이 되는 작은 팁을 함께 볼 수 있어요.",
+      "heard_text": "정차하면 영역별 운전 점수와 다음 주행에 도움이 되는 작은 팁을 함께 볼 수 있어요.",
+      "t_start_ms": 36535,
+      "t_end_ms": 41922,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 7,
+      "text": "막대 그래프로 보여줘요.",
+      "heard_text": "막대 그래프로 보여줘요.",
+      "t_start_ms": 42422,
+      "t_end_ms": 43929,
+      "expected_type": "content_sync",
+      "expected_cause": [
+        "content"
+      ]
+    },
+    {
+      "line": 8,
+      "text": "여정을 마치면 오늘 달린 거리와 시간, 운전 점수를 예쁜 카드 한 장으로 정리해요.",
+      "heard_text": "여정을 마치면 오늘 달린 거리와 시간, 운전 점수를 예쁜 카드 한 장으로 정리해요.",
+      "t_start_ms": 48609,
+      "t_end_ms": 54064,
+      "expected_type": "none",
+      "expected_cause": []
+    },
+    {
+      "line": 9,
+      "text": "길벗과 포롱이 늘 함께하는 길, 오늘도 안전하고 즐겁게 끝까지 달려 보세요.",
+      "heard_text": "길벗과 포롱이 늘 함께하는 길, 오늘도 안전하고 즐겁게 끝까지 달려 보세요.",
+      "t_start_ms": 54564,
+      "t_end_ms": 59586,
+      "expected_type": "none",
+      "expected_cause": []
+    }
+  ],
+  "scenes": [
+    {
+      "shot": "01",
+      "t_start_ms": 0,
+      "t_end_ms": 6839,
+      "expected_findings": []
+    },
+    {
+      "shot": "02",
+      "t_start_ms": 6339,
+      "t_end_ms": 13057,
+      "expected_findings": []
+    },
+    {
+      "shot": "03",
+      "t_start_ms": 12557,
+      "t_end_ms": 19255,
+      "expected_findings": []
+    },
+    {
+      "shot": "04",
+      "t_start_ms": 18755,
+      "t_end_ms": 25326,
+      "expected_findings": []
+    },
+    {
+      "shot": "05",
+      "t_start_ms": 24826,
+      "t_end_ms": 31012,
+      "expected_findings": []
+    },
+    {
+      "shot": "06",
+      "t_start_ms": 30512,
+      "t_end_ms": 37035,
+      "expected_findings": []
+    },
+    {
+      "shot": "07",
+      "t_start_ms": 36535,
+      "t_end_ms": 42922,
+      "expected_findings": []
+    },
+    {
+      "shot": "08",
+      "t_start_ms": 42422,
+      "t_end_ms": 49109,
+      "expected_findings": []
+    },
+    {
+      "shot": "09",
+      "t_start_ms": 48609,
+      "t_end_ms": 55064,
+      "expected_findings": []
+    },
+    {
+      "shot": "10",
+      "t_start_ms": 54564,
+      "t_end_ms": 60586,
+      "expected_findings": []
+    }
+  ]
+}
