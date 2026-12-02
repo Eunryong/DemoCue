@@ -19,7 +19,7 @@
     "ItemType": {
       "enum": ["speech_fidelity", "content_sync", "internal_consistency", "pipeline_gap"]
     },
-    "Cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown"] },
+    "Cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown", "off_screen"] },
     "Input": {
       "type": "object",
       "properties": {
