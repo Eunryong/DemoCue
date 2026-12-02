@@ -26,11 +26,8 @@
       "heard_text": "홈 화면에서는 검색창과 카테고리 칩으로 지금 먹고 싶은 메뉴를 바로 찾을 수 있어요.",
       "t_start_ms": 1141,
       "t_end_ms": 6683,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -39,11 +36,8 @@
       "heard_text": "가게 목록에서는 별점과 리뷰 수, 내 위치에서의 거리, 예상 시간을 한눈에 비교합니다.",
       "t_start_ms": 7183,
       "t_end_ms": 12878,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -52,11 +46,8 @@
       "heard_text": "메뉴를 고르면 맵기 단계와 추가 토핑 같은 옵션을 원하는 대로 선택할 수 있어요.",
       "t_start_ms": 13378,
       "t_end_ms": 18694,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -65,11 +56,8 @@
       "heard_text": "장바구니에서는 쿠폰 할인이 적용된 금액과 최종 결제 금액을 한 번 더 확인합니다.",
       "t_start_ms": 19194,
       "t_end_ms": 24549,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -78,11 +66,8 @@
       "heard_text": "결제 수단과 픽업 시간을 확인하고 결제하기 버튼을 누르면 주문이 가게로 바로 접수됩니다.",
       "t_start_ms": 25049,
       "t_end_ms": 31012,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -91,11 +76,8 @@
       "heard_text": "주문 진행 상황은 접수부터 조리 중, 픽업 대기, 픽업 완료까지 단계별로 실시간 안내돼요.",
       "t_start_ms": 31512,
       "t_end_ms": 37919,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -104,11 +86,8 @@
       "heard_text": "음식이 준비되면 알림이 오고, 매장에서는 주문 번호만 말하면 바로 받을 수 있어요.",
       "t_start_ms": 38419,
       "t_end_ms": 43770,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -117,11 +96,8 @@
       "heard_text": "픽업을 마친 뒤에는 별점과 사진으로 솔직한 리뷰를 남겨 다른 손님을 도울 수 있어요.",
       "t_start_ms": 44270,
       "t_end_ms": 49793,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -130,11 +106,8 @@
       "heard_text": "지금 모락을 내려받고 첫 픽업 주문에서 삼천 원 할인 쿠폰을 바로 받아 보세요.",
       "t_start_ms": 50293,
       "t_end_ms": 55263,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     }
   ],

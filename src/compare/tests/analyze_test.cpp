@@ -78,9 +78,27 @@ TEST(AnalyzeTest, ScriptReadAsWrittenOverTheRightScreenIsNoIssue) {
   EXPECT_TRUE(report.items.empty());
 }
 
-TEST(AnalyzeTest, SpeechHeardBeforeItsScreenIsScreenTiming) {
+// A demo announces its next step before showing it (owner decision 2026-12-02).
+TEST(AnalyzeTest, SpeechAnnouncingTheNextScreenIsNoIssue) {
   const Snapshot snapshot{
       .scenes = {ready(0, 0, 6000, {"쉼터 추천"}), ready(1, 6000, 12000, {"급가속 알림"})},
+      .finals = {final_at(3000, "급가속 알림이 떠요")},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  const SyncScore& sync = sync_of(report.checks.at(0));
+  EXPECT_TRUE(sync.ok);
+  EXPECT_EQ(sync.scene_id, std::optional<std::int64_t>(1));
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
+}
+
+TEST(AnalyzeTest, SpeechTwoScreensAheadIsScreenTiming) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 6000, {"쉼터 추천"}),
+              ready(1, 6000, 12000, {"설정 저장"}),
+              ready(2, 12000, 18000, {"급가속 알림"}),
+          },
       .finals = {final_at(3000, "급가속 알림이 떠요")},
   };
   const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
@@ -104,7 +122,8 @@ TEST(AnalyzeTest, WrongWordFromTheTtsIsASpeechFidelityIssueOnly) {
 }
 
 // E2: the two sentences were heard in each other's place. Comparison 1 still finds both, so the
-// TTS is not blamed.
+// TTS is not blamed. The one heard early announces the next screen and is fine; the one heard
+// after its screen left is not.
 TEST(AnalyzeTest, SentencesHeardOutOfOrderKeepFullCoverage) {
   const std::vector<std::string> script{"쉼터를 추천해 드려요", "급가속 알림이 떠요"};
   const Snapshot snapshot{
@@ -116,8 +135,10 @@ TEST(AnalyzeTest, SentencesHeardOutOfOrderKeepFullCoverage) {
   for (const NarrationCheck& check : report.checks) {
     EXPECT_EQ(speech_of(check).alignment.coverage, 1.0);
     EXPECT_NE(check.cause, Cause::kTts);
-    EXPECT_NE(check.cause, Cause::kNone);
   }
+  // Checks come in heard order.
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);  // 급가속, heard early
+  EXPECT_NE(report.checks.at(1).cause, Cause::kNone);  // 쉼터, heard late
 }
 
 // design.md 7.7: the monotone alignment puts the second sentence on the earlier screen that shows
