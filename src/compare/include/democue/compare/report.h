@@ -123,6 +123,7 @@ struct SyncScore {
   std::optional<std::int64_t> scene_id;
   std::vector<TermEvidence> terms;  // every content term, in heard order
   std::optional<ShiftProbe> shift;  // only when !ok
+  bool off_screen = false;  // no read screen of the session shows any term the window missed
 };
 
 enum class NotComparable : std::uint8_t {

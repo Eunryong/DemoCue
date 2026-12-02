@@ -587,7 +587,7 @@ sequenceDiagram
 | `status` | enum `final` \| `pending` \| `no_speech` | 결과 확정 여부 |
 | `speech` | `SpeechFidelity` | 비교 ① |
 | `screen` | `ContentSync` | 비교 ② |
-| `cause` | enum `none` \| `tts` \| `screen_timing` \| `content` \| `unknown` | 원인 분류(7.6절) |
+| `cause` | enum `none` \| `tts` \| `screen_timing` \| `content` \| `unknown` \| `off_screen` | 원인 분류(7.6절) |
 | `computed_at_ms` | int64 | 계산 시각 |
 
 `SpeechFidelity` (비교 ①)
@@ -754,6 +754,7 @@ score        = max_k score_k  (best_scene_id = argmax)
 | ① 정상, ② 정상 | `none` | 문제 없음 |
 | ① 비정상 (`coverage < T_cov` 또는 오독 존재) | `tts` | 의도와 다른 소리가 나갔다. ②의 결과와 무관하게 먼저 TTS를 의심한다. |
 | ① 지연만 큼 (`|delay_ms| > T_delay`), 내용 정상, ② 비정상이지만 `shift_probe` 점수 ≥ `T_sync` | `tts` (하위 `timing`) | 말이 늦게 나와 화면과 어긋났다. |
+| ① 정상, ② 비정상, 창에서 못 맞춘 단어가 세션의 어느 화면에도 없음 | `off_screen` | 화면을 읽는 말이 아니라 설명·캐릭터 동작·대사일 가능성이 크다. 화면 근거가 없으므로 실패로 세지 않고 낮은 심각도(초안 0.25)로 보고해 에이전트가 판단한다(2026-12-02, 사용자 결정). 못 맞춘 단어가 다른 장면에 있으면 아래 두 줄이다. |
 | ① 정상, ② 비정상, `shift_probe` 점수 ≥ `T_sync` | `screen_timing` | 말은 의도대로 나왔고 화면 전환 시점이 어긋났다. |
 | ① 정상, ② 비정상, `shift_probe`로도 미달 | `content` | 말과 화면 내용이 맞지 않는다(대본 또는 앱 상태 문제). |
 | 판정 근거 부족(OCR 누락 구간, 발화 없음) | `unknown` | `pipeline_gap`과 함께 보고. |
@@ -1109,7 +1110,7 @@ JSON이 기준이고 종료 코드는 보조다. 둘이 어긋나면 버그다.
         "sync_ok": { "type": ["boolean", "null"] }
       }
     },
-    "cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown"] },
+    "cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown", "off_screen"] },
     "consistency": { "type": "array", "items": { "$ref": "#/$defs/ConsistencyFinding" }, "description": "창 안 장면들의 내부 모순" }
   }
 }
@@ -1264,7 +1265,7 @@ JSON이 기준이고 종료 코드는 보조다. 둘이 어긋나면 버그다.
       "properties": {
         "t": { "$ref": "#/$defs/Timestamp" },
         "type": { "enum": ["speech_fidelity", "content_sync", "internal_consistency", "pipeline_gap"] },
-        "cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown"] },
+        "cause": { "enum": ["none", "tts", "screen_timing", "content", "unknown", "off_screen"] },
         "severity_score": { "type": "number" },
         "intended_text": { "type": ["string", "null"] },
         "heard_text": { "type": ["string", "null"] },

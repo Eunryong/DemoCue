@@ -214,6 +214,24 @@ std::vector<TermEvidence> evidence(const UnitTerms& unit, const Scored& scored,
   return out;
 }
 
+// Every term the window failed to match is on no read screen of the session: what is missing is
+// not screen vocabulary, so the mismatch has no screen evidence (design.md 7.6 off_screen). A
+// missing term that another scene shows is evidence of a misplaced or wrong sentence.
+bool unmatched_are_off_screen(const UnitTerms& unit, const Scored& scored, const MatchTable& table,
+                              const Thresholds& thresholds) {
+  for (std::size_t j = 0; j < unit.terms.size(); ++j) {
+    if (scored.best.at(j).screen) {
+      continue;
+    }
+    for (std::size_t i = 0; i < table.screen_count; ++i) {
+      if (cell_at(table, unit.rows.at(j), i).value >= thresholds.term_match) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 ShiftProbe probe(const UnitTerms& unit, const MatchTable& table, const Screens& screens,
                  const Thresholds& thresholds) {
   ShiftProbe best;
@@ -281,6 +299,7 @@ ContentSync score_unit(const UnitTerms& unit, const Heard& heard, const MatchTab
       .scene_id = evidence_scene(unit, scored, t0_ms, table, screens),
       .terms = evidence(unit, scored, screens),
       .shift = std::nullopt,
+      .off_screen = unmatched_are_off_screen(unit, scored, table, thresholds),
   };
   // The unread scene may show what was said: a failed match there is neither content nor timing
   // (design.md 7.6 "판정 근거 부족" -> unknown). A match on the read scenes still passes.
