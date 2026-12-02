@@ -1,0 +1,13 @@
+# app	line	spoken (re-synthesized text, also the script line)	expected (none: the named picture is on that screen; content_sync: it is not)
+car	2	지도에서 서울숲 가는 길을 보여줘요.	none
+car	4	마스코트 캐릭터가 알려줘요.	none
+car	5	지도로 쉼터 위치를 보여줘요.	content_sync
+car	7	막대 그래프로 보여줘요.	content_sync
+work	6	막대 그래프로 보여줍니다.	none
+work	7	차트로 살펴봅니다.	none
+work	1	지도로 보여줍니다.	content_sync
+work	4	캐릭터가 댓글을 안내합니다.	content_sync
+food	1	인기 가게 사진을 보여줘요.	none
+food	3	메뉴 사진을 보여줘요.	none
+food	5	지도로 보여줘요.	content_sync
+food	6	차트로 주문 진행을 보여줘요.	content_sync
