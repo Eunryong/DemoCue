@@ -26,11 +26,8 @@
       "heard_text": "출발 전에는 포롱이 최근 주행 기록을 살펴보고 자주 가는 목적지를 먼저 추천해 줘요.",
       "t_start_ms": 3339,
       "t_end_ms": 9057,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -39,11 +36,8 @@
       "heard_text": "서울숲을 고르면 도착 예정 시간과 남은 거리, 배터리 충전 상태를 한눈에 보여줘요.",
       "t_start_ms": 9557,
       "t_end_ms": 15255,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -52,11 +46,8 @@
       "heard_text": "주행 중에는 현재 속도와 기어, 배터리 잔량을 멀리서도 잘 보이게 큰 글씨로 보여줘요.",
       "t_start_ms": 15755,
       "t_end_ms": 21326,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -65,11 +56,8 @@
       "heard_text": "급가속이 감지되면 포롱이 운전자가 놀라지 않도록 부드러운 말투로 천천히 알려줘요.",
       "t_start_ms": 21826,
       "t_end_ms": 27012,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -78,11 +66,8 @@
       "heard_text": "한 시간 넘게 달리면 가까운 쉼터를 찾아서 잠깐 쉬어 가자고 포롱이 먼저 제안해요.",
       "t_start_ms": 27512,
       "t_end_ms": 33035,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -91,11 +76,8 @@
       "heard_text": "정차하면 영역별 운전 점수와 다음 주행에 도움이 되는 작은 팁을 함께 볼 수 있어요.",
       "t_start_ms": 33535,
       "t_end_ms": 38922,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -104,11 +86,8 @@
       "heard_text": "설정 창에서는 음성 안내와 알림 방식, 화면 밝기를 원하는 대로 쉽게 바꿀 수 있어요.",
       "t_start_ms": 39422,
       "t_end_ms": 45109,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -117,11 +96,8 @@
       "heard_text": "여정을 마치면 오늘 달린 거리와 시간, 운전 점수를 예쁜 카드 한 장으로 정리해요.",
       "t_start_ms": 45609,
       "t_end_ms": 51064,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     },
     {
@@ -130,11 +106,8 @@
       "heard_text": "길벗과 포롱이 늘 함께하는 길, 오늘도 안전하고 즐겁게 끝까지 달려 보세요.",
       "t_start_ms": 51564,
       "t_end_ms": 56586,
-      "expected_type": "content_sync",
-      "expected_cause": [
-        "screen_timing",
-        "tts"
-      ],
+      "expected_type": "none",
+      "expected_cause": [],
       "detectable": true
     }
   ],

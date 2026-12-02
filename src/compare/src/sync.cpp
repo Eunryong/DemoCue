@@ -27,13 +27,31 @@ bool overlaps(const Scene& scene, std::int64_t t0_ms, std::int64_t t1_ms) {
   return scene.t_start_ms <= t1_ms && scene.t_end_ms >= t0_ms;
 }
 
-// The one place that decides which screens a heard span may match (design.md 7.4).
+// The one place that decides which screens a heard span may match (design.md 7.4): the scenes in
+// the window, and the scene right after the one playing when the span starts. A demo's narration
+// announces the next step before it is shown ("기어를 주행으로 바꾸고…" while still parked), which
+// is not a mismatch (owner decision 2026-12-02); speaking of a scene already gone still is.
 std::vector<std::size_t> visible(const Screens& screens, std::int64_t t0_ms, std::int64_t t1_ms,
                                  const Thresholds& thresholds) {
   std::vector<std::size_t> out;
   for (std::size_t i = 0; i < screens.ready.size(); ++i) {
     if (overlaps(ready_scene_of(screens, i), t0_ms - thresholds.window_ms,
                  t1_ms + thresholds.window_ms)) {
+      out.push_back(i);
+    }
+  }
+  // Scenes are in time order and each ends where the next starts: the playing one is the last
+  // that has started.
+  std::optional<std::size_t> playing;
+  for (std::size_t k = 0; k < screens.scenes.size(); ++k) {
+    if (screens.scenes.subspan(k).front().t_start_ms <= t0_ms) {
+      playing = k;
+    }
+  }
+  if (playing) {
+    const auto next = std::ranges::find(screens.ready_scene, *playing + 1);
+    const auto i = static_cast<std::size_t>(next - screens.ready_scene.begin());
+    if (next != screens.ready_scene.end() && std::ranges::find(out, i) == out.end()) {
       out.push_back(i);
     }
   }
