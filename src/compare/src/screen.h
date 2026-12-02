@@ -24,6 +24,7 @@ struct ScreenText {
   int image_h = 0;
   std::vector<TextBlock> ui;
   std::vector<TextBlock> subtitles;  // never compared (D-15)
+  std::vector<PictureScore> pictures;
 };
 
 // Normalizes the blocks and moves subtitle blocks out of `ui`. A subtitle is a block centred

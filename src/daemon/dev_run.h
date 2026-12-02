@@ -10,6 +10,12 @@
 
 namespace democue::dev {
 
+// The video path's models: OCR and the picture model scoring the same keyframes.
+struct VideoModels {
+  OcrModelPaths ocr;
+  std::filesystem::path picture;
+};
+
 struct DevRunArgs {
   std::filesystem::path input;
   // A separate narration file to hear instead of the input's audio track (design.md 5.2, D-28 A),
@@ -18,7 +24,7 @@ struct DevRunArgs {
   std::int64_t audio_offset_ms = 0;
   std::optional<double> speed;  // playback rate; nullopt plays as fast as decoding allows
   std::filesystem::path log_dir;
-  std::optional<OcrModelPaths> models;  // the video path; without them only the audio path runs
+  std::optional<VideoModels> models;  // the video path; without them only the audio path runs
   std::optional<std::filesystem::path> model;  // ggml whisper model; enables the audio path
   std::vector<NarrationIntent> intents;        // the script for comparison 1, may be empty
 };

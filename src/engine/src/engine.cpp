@@ -81,22 +81,26 @@ EngineError::Kind EngineError::kind() const { return kind_; }
 
 // T1, T2 and T3.
 struct Engine::Video {
-  Video(const EngineConfig& config, std::unique_ptr<OcrEngine> engine, SessionLog& log,
-        PipelineMetrics& metrics)
+  Video(const EngineConfig& config, Engines& engines, SessionLog& log, PipelineMetrics& metrics)
       : source(opened(EngineError::Kind::kSourceUnavailable,
                       [&] { return FileVideoSource(config.video, config.speed); })),
         frames(kFrameQueueCapacity, backpressure(config.speed), source.frame_size()),
-        ocr_engine(std::move(engine)),
+        ocr_engine(std::move(engines.ocr)),
+        picture_encoder(std::move(engines.picture)),
         ocr(log, metrics, backpressure(config.speed)),
         requester(ocr, config.speed) {
-    // The first detection allocates the network's buffers; keep that out of the first scene.
-    opened(EngineError::Kind::kModelLoadFailed,
-           [&] { ocr_engine->detect(cv::Mat::zeros(source.frame_size(), CV_8UC3)); });
+    // The first run allocates each network's buffers; keep that out of the first scene.
+    opened(EngineError::Kind::kModelLoadFailed, [&] {
+      const cv::Mat blank = cv::Mat::zeros(source.frame_size(), CV_8UC3);
+      ocr_engine->detect(blank);
+      picture_encoder->score(blank);
+    });
   }
 
   FileVideoSource source;
   FrameQueue frames;
   std::unique_ptr<OcrEngine> ocr_engine;
+  std::unique_ptr<PictureEncoder> picture_encoder;
   OcrRequestQueue ocr;
   OcrRequester requester;
 };
@@ -123,8 +127,9 @@ struct Engine::Audio {
 Engine::Engine(const EngineConfig& config, Engines engines)
     : speed_(config.speed), log_(config.log_dir, metrics_, backpressure(config.speed)) {
   assert(engines.ocr || engines.transcribe);
+  assert(!engines.ocr == !engines.picture);
   if (engines.ocr) {
-    video_ = std::make_unique<Video>(config, std::move(engines.ocr), log_, metrics_);
+    video_ = std::make_unique<Video>(config, engines, log_, metrics_);
   }
   if (engines.transcribe) {
     audio_ = std::make_unique<Audio>(config, std::move(*engines.transcribe), log_, metrics_);
@@ -183,7 +188,7 @@ void Engine::start(SessionClock& clock) {
   if (video_) {
     Video& v = *video_;
     ocr_ = std::jthread([this, &v] {
-      guard([&] { run_ocr_worker(v.ocr, *v.ocr_engine, *clock_, log_); });
+      guard([&] { run_ocr_worker(v.ocr, *v.ocr_engine, *v.picture_encoder, *clock_, log_); });
       v.ocr.close();  // so T2 at speed=max does not wait for room after a failed OCR
       worker_done();
     });

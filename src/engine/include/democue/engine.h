@@ -17,6 +17,7 @@
 #include "democue/asr.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
+#include "democue/picture.h"
 #include "democue/session_clock.h"
 #include "democue/session_log.h"
 #include "democue/speech.h"
@@ -27,8 +28,9 @@ namespace democue {
 // The model boundary (CONTRIBUTING.md 5): real models in democued, fakes in tests. A missing
 // engine leaves out its path.
 struct Engines {
-  std::unique_ptr<OcrEngine> ocr;        // the video path: T1, T2, T3
-  std::optional<Transcribe> transcribe;  // the audio path: T4, T5
+  std::unique_ptr<OcrEngine> ocr;           // the video path: T1, T2, T3
+  std::unique_ptr<PictureEncoder> picture;  // set exactly when ocr is: T3 scores its keyframes
+  std::optional<Transcribe> transcribe;     // the audio path: T4, T5
 };
 
 // One file session (design.md 5.10).

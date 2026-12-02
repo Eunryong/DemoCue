@@ -29,6 +29,7 @@
 #include "democue/session_log.h"
 #include "democue/speech.h"
 #include "democue/state_store.h"
+#include "democue_test/fake_picture.h"
 #include "log_files.h"
 #include "wav_file.h"
 
@@ -200,7 +201,11 @@ StoreState wait_until_closed(const Engine& engine) {
 }
 
 TEST_F(EngineTest, ScenesOcrAndSpeechReachTheStore) {
-  Engine engine(config_, {.ocr = std::make_unique<FakeOcr>(), .transcribe = fake_transcribe()});
+  Engine engine(config_, {
+                             .ocr = std::make_unique<FakeOcr>(),
+                             .picture = std::make_unique<test::FakePictureEncoder>(),
+                             .transcribe = fake_transcribe(),
+                         });
   engine.start(clock_);
   engine.wait_input_end();
   engine.stop(milliseconds{0});
@@ -219,7 +224,11 @@ TEST_F(EngineTest, ScenesOcrAndSpeechReachTheStore) {
 TEST_F(EngineTest, TheLastScreenIsReadEvenWhenTheInputEndsBeforeItIsStable) {
   constexpr int kShortLast = 3;
   config_.video = write_video(dir_.path() / "short_end.avi", kShortLast);
-  Engine engine(config_, {.ocr = std::make_unique<FakeOcr>(), .transcribe = std::nullopt});
+  Engine engine(config_, {
+                             .ocr = std::make_unique<FakeOcr>(),
+                             .picture = std::make_unique<test::FakePictureEncoder>(),
+                             .transcribe = std::nullopt,
+                         });
   engine.start(clock_);
   engine.wait_input_end();
   engine.stop(milliseconds{0});
@@ -228,7 +237,11 @@ TEST_F(EngineTest, TheLastScreenIsReadEvenWhenTheInputEndsBeforeItIsStable) {
 }
 
 TEST_F(EngineTest, StopAfterTheInputEndsWritesTheSummary) {
-  Engine engine(config_, {.ocr = std::make_unique<FakeOcr>(), .transcribe = fake_transcribe()});
+  Engine engine(config_, {
+                             .ocr = std::make_unique<FakeOcr>(),
+                             .picture = std::make_unique<test::FakePictureEncoder>(),
+                             .transcribe = fake_transcribe(),
+                         });
   engine.start(clock_);
   engine.wait_input_end();
   const SessionSummary summary = engine.stop(milliseconds{0});
@@ -245,7 +258,11 @@ TEST_F(EngineTest, StopAfterTheInputEndsWritesTheSummary) {
 
 TEST_F(EngineTest, StopEndsTheInputsAndDrainsWhatWasRead) {
   config_.speed = 1.0;
-  Engine engine(config_, {.ocr = std::make_unique<FakeOcr>(), .transcribe = std::nullopt});
+  Engine engine(config_, {
+                             .ocr = std::make_unique<FakeOcr>(),
+                             .picture = std::make_unique<test::FakePictureEncoder>(),
+                             .transcribe = std::nullopt,
+                         });
   engine.start(clock_);
   const SessionSummary summary = engine.stop(kNever);
   EXPECT_TRUE(summary.report_ready);
@@ -259,7 +276,11 @@ TEST_F(EngineTest, StopEndsTheInputsAndDrainsWhatWasRead) {
 TEST_F(EngineTest, AStopThatCannotDrainReportsTheCountsSoFarAndALaterStopFinishes) {
   auto gated = std::make_unique<GatedOcr>();
   GatedOcr& ocr = *gated;
-  Engine engine(config_, {.ocr = std::move(gated), .transcribe = std::nullopt});
+  Engine engine(config_, {
+                             .ocr = std::move(gated),
+                             .picture = std::make_unique<test::FakePictureEncoder>(),
+                             .transcribe = std::nullopt,
+                         });
   engine.start(clock_);
   ocr.wait_until_entered();
   EXPECT_FALSE(engine.stop(milliseconds{0}).report_ready);
@@ -270,7 +291,11 @@ TEST_F(EngineTest, AStopThatCannotDrainReportsTheCountsSoFarAndALaterStopFinishe
 }
 
 TEST_F(EngineTest, AFailingOcrClosesTheStoreWithItsErrorAndStopRethrowsIt) {
-  Engine engine(config_, {.ocr = std::make_unique<ThrowingOcr>(), .transcribe = std::nullopt});
+  Engine engine(config_, {
+                             .ocr = std::make_unique<ThrowingOcr>(),
+                             .picture = std::make_unique<test::FakePictureEncoder>(),
+                             .transcribe = std::nullopt,
+                         });
   engine.start(clock_);
   EXPECT_EQ(wait_until_closed(engine).engine_error, "ocr failed");
   EXPECT_THROW(engine.stop(kNever), std::runtime_error);
@@ -281,8 +306,12 @@ TEST_F(EngineTest, AFailingOcrClosesTheStoreWithItsErrorAndStopRethrowsIt) {
 TEST_F(EngineTest, AFailingTranscriberAtSpeedMaxStopsWithItsErrorInsteadOfHanging) {
   constexpr std::uint32_t kLongerThanTheRing = 40;
   config_.audio = write_narration(dir_.path() / "long.wav", kLongerThanTheRing);
-  auto engine = std::make_unique<Engine>(
-      config_, Engines{.ocr = std::make_unique<FakeOcr>(), .transcribe = failing_transcribe()});
+  auto engine =
+      std::make_unique<Engine>(config_, Engines{
+                                            .ocr = std::make_unique<FakeOcr>(),
+                                            .picture = std::make_unique<test::FakePictureEncoder>(),
+                                            .transcribe = failing_transcribe(),
+                                        });
   engine->start(clock_);
   EXPECT_EQ(wait_until_closed(*engine).engine_error, "asr failed");
   EXPECT_THROW(engine->stop(kNever), std::runtime_error);
@@ -293,7 +322,11 @@ TEST_F(EngineTest, AFailingTranscriberAtSpeedMaxStopsWithItsErrorInsteadOfHangin
 TEST_F(EngineTest, AMissingInputIsASourceError) {
   config_.video = dir_.path() / "missing.mp4";
   try {
-    const Engine engine(config_, {.ocr = std::make_unique<FakeOcr>(), .transcribe = std::nullopt});
+    const Engine engine(config_, {
+                                     .ocr = std::make_unique<FakeOcr>(),
+                                     .picture = std::make_unique<test::FakePictureEncoder>(),
+                                     .transcribe = std::nullopt,
+                                 });
     FAIL() << "the engine opened a missing file";
   } catch (const EngineError& e) {
     EXPECT_EQ(e.kind(), EngineError::Kind::kSourceUnavailable);
@@ -309,8 +342,11 @@ class BrokenModel final : public FakeOcr {
 
 TEST_F(EngineTest, AModelThatFailsItsWarmUpIsAModelError) {
   try {
-    const Engine engine(config_,
-                        {.ocr = std::make_unique<BrokenModel>(), .transcribe = std::nullopt});
+    const Engine engine(config_, {
+                                     .ocr = std::make_unique<BrokenModel>(),
+                                     .picture = std::make_unique<test::FakePictureEncoder>(),
+                                     .transcribe = std::nullopt,
+                                 });
     FAIL() << "the warm-up did not run the detector";
   } catch (const EngineError& e) {
     EXPECT_EQ(e.kind(), EngineError::Kind::kModelLoadFailed);
@@ -330,8 +366,11 @@ class OpenCvBrokenModel final : public FakeOcr {
 
 TEST_F(EngineTest, AnOpenCvErrorInTheWarmUpIsAModelError) {
   try {
-    const Engine engine(config_,
-                        {.ocr = std::make_unique<OpenCvBrokenModel>(), .transcribe = std::nullopt});
+    const Engine engine(config_, {
+                                     .ocr = std::make_unique<OpenCvBrokenModel>(),
+                                     .picture = std::make_unique<test::FakePictureEncoder>(),
+                                     .transcribe = std::nullopt,
+                                 });
     FAIL() << "the warm-up did not run the detector";
   } catch (const EngineError& e) {
     EXPECT_EQ(e.kind(), EngineError::Kind::kModelLoadFailed);

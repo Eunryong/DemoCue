@@ -14,6 +14,7 @@
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
+#include "democue/picture.h"
 #include "democue/session_clock.h"
 #include "democue/session_log.h"
 #include "democue/vision.h"
@@ -116,14 +117,16 @@ void OcrRequester::on_scene_event(const SceneEvent& event, VisionWorker& worker)
   queue_.push(request_);
 }
 
-void run_ocr_worker(OcrRequestQueue& queue, OcrEngine& engine, const SessionClock& clock,
-                    SessionLog& log) {
+void run_ocr_worker(OcrRequestQueue& queue, OcrEngine& engine, PictureEncoder& pictures,
+                    const SessionClock& clock, SessionLog& log) {
   OcrRequest request;
   while (queue.pop(request)) {
     const SessionTime start = clock.now();
     const std::vector<Quad> boxes = engine.detect(request.bgr);
     const SessionTime detected = clock.now();
     std::vector<OcrBlock> blocks = engine.recognize(request.bgr, boxes);
+    const SessionTime recognized = clock.now();
+    const PictureScores scores = pictures.score(request.bgr);
     const SessionTime done = clock.now();
     log.record(OcrReady{
         .scene_id = request.scene_id,
@@ -133,8 +136,10 @@ void run_ocr_worker(OcrRequestQueue& queue, OcrEngine& engine, const SessionCloc
         .latency_ms = request.scene_start_ms ? std::optional(to_ms(done) - *request.scene_start_ms)
                                              : std::nullopt,
         .detect_ms = to_ms(detected - start),
-        .recognize_ms = to_ms(done - detected),
+        .recognize_ms = to_ms(recognized - detected),
+        .picture_ms = to_ms(done - recognized),
         .blocks = std::move(blocks),
+        .pictures = scores,
     });
   }
 }

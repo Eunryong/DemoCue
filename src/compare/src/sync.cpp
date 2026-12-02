@@ -17,6 +17,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "jamo.h"
+#include "pictures.h"
 #include "screen.h"
 #include "terms.h"
 
@@ -70,6 +71,12 @@ bool numbers_agree(std::u32string_view term, std::u32string_view block) {
 }
 
 Cell best_cell(std::u32string_view term, const ScreenText& screen, const Thresholds& thresholds) {
+  // A picture the narration names is on screen as surely as its matching text would be.
+  if (const auto cls = picture_class(term)) {
+    if (const PictureScore* shown = shown_picture(screen, *cls)) {
+      return {.value = 1.0F, .block = -1, .picture = shown};
+    }
+  }
   Cell cell;
   for (std::size_t b = 0; b < screen.ui.size(); ++b) {
     const TextBlock& block = screen.ui.at(b);
@@ -79,7 +86,7 @@ Cell best_cell(std::u32string_view term, const ScreenText& screen, const Thresho
     const double w_conf = std::min(1.0, block.confidence / thresholds.ocr_confidence);
     const auto value = static_cast<float>(w_conf * substring_similarity(term, block.norm));
     if (value > cell.value) {
-      cell = {.value = value, .block = static_cast<std::int32_t>(b)};
+      cell = {.value = value, .block = static_cast<std::int32_t>(b), .picture = nullptr};
     }
   }
   return cell;
@@ -179,9 +186,15 @@ std::vector<TermEvidence> evidence(const UnitTerms& unit, const Scored& scored,
         .term = to_utf8(unit.terms.at(j).norm),
         .t_ms = unit.terms.at(j).t_start_ms,
         .match = std::nullopt,
+        .picture = std::nullopt,
     };
     const TermBest& best = scored.best.at(j);
-    if (best.screen) {
+    if (best.screen && best.cell.picture != nullptr) {
+      e.picture = MatchedPicture{
+          .scene_id = screens.ready.at(*best.screen).scene_id,
+          .picture = *best.cell.picture,
+      };
+    } else if (best.screen) {
       const ScreenText& screen = screens.ready.at(*best.screen);
       const TextBlock& block = screen.ui.at(static_cast<std::size_t>(best.cell.block));
       e.match = MatchedBlock{

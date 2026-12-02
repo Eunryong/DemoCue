@@ -103,10 +103,17 @@ struct MatchedBlock {
   double similarity = 0;  // w_conf x jamo similarity
 };
 
+// A term naming a picture class (지도, 차트) that a scene in its window shows.
+struct MatchedPicture {
+  std::int64_t scene_id = 0;
+  PictureScore picture;
+};
+
 struct TermEvidence {
-  std::string term;                   // normalized content term
-  std::int64_t t_ms = 0;              // when it was heard
-  std::optional<MatchedBlock> match;  // best block in the term's window at or above T_term
+  std::string term;                       // normalized content term
+  std::int64_t t_ms = 0;                  // when it was heard
+  std::optional<MatchedBlock> match;      // best block in the term's window at or above T_term
+  std::optional<MatchedPicture> picture;  // set instead of match when a picture matched
 };
 
 struct ShiftProbe {

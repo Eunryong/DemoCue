@@ -20,6 +20,7 @@
 #include "democue/engine.h"
 #include "democue/ocr.h"
 #include "democue/protocol/runtime.h"
+#include "democue_test/fake_picture.h"
 #include "democue_test/schema.h"
 #include "democue_test/temp_path.h"
 #include "fake_engines.h"
@@ -222,7 +223,11 @@ class FailingOcr final : public OcrEngine {
 TEST_F(DaemonTest, AWorkerErrorIsAnEngineErrorForQueriesAndStopStillEnds) {
   std::binary_semaphore gate{0};
   make_daemon([&gate](const ModelFiles& /*files*/) {
-    return Engines{.ocr = std::make_unique<FailingOcr>(gate), .transcribe = std::nullopt};
+    return Engines{
+        .ocr = std::make_unique<FailingOcr>(gate),
+        .picture = std::make_unique<test::FakePictureEncoder>(),
+        .transcribe = std::nullopt,
+    };
   });
   ASSERT_TRUE(start().at("ok").get<bool>());
   gate.release();
