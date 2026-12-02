@@ -245,6 +245,47 @@ bool unmatched_are_off_screen(const UnitTerms& unit, const Scored& scored, const
   return true;
 }
 
+// Draft: matching a title or header says more about which page the sentence is about than
+// matching any other text (owner decision 2026-12-01, title/header-centred comparison).
+constexpr double kTitleWeight = 3.0;
+
+// How well the whole unit fits one screen, a title match counting kTitleWeight times.
+double topic_score(const UnitTerms& unit, std::size_t screen, const MatchTable& table,
+                   const Screens& screens, const Thresholds& thresholds) {
+  double total = 0;
+  double matched = 0;
+  for (const std::size_t row : unit.rows) {
+    const double w = table.weight.at(row);
+    const Cell& cell = cell_at(table, row, screen);
+    total += w;
+    if (cell.value < thresholds.term_match) {
+      continue;
+    }
+    const bool title = cell.block >= 0 &&
+                       screens.ready.at(screen).ui.at(static_cast<std::size_t>(cell.block)).title;
+    matched += w * cell.value * (title ? kTitleWeight : 1.0);
+  }
+  return total > 0 ? matched / total : 0;
+}
+
+// Narration summarizes a page, so not every word it says is on the page (owner decision
+// 2026-12-01). The sentence fits when no screen of the session fits it better than one it may
+// speak of now; only a better fit elsewhere is evidence of a mismatch. "Now" is the middle of the
+// sentence: a sentence heard late still overlaps its own screen at its start.
+bool fits_best_here(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t1_ms,
+                    const MatchTable& table, const Screens& screens, const Thresholds& thresholds) {
+  const std::int64_t mid_ms = t0_ms + ((t1_ms - t0_ms) / 2);
+  double here = 0;
+  for (const std::size_t i : visible(screens, mid_ms, mid_ms, thresholds)) {
+    here = std::max(here, topic_score(unit, i, table, screens, thresholds));
+  }
+  double elsewhere = 0;
+  for (std::size_t i = 0; i < table.screen_count; ++i) {
+    elsewhere = std::max(elsewhere, topic_score(unit, i, table, screens, thresholds));
+  }
+  return here > 0 && here >= elsewhere;
+}
+
 ShiftProbe probe(const UnitTerms& unit, const MatchTable& table, const Screens& screens,
                  const Thresholds& thresholds) {
   ShiftProbe best;
@@ -314,6 +355,11 @@ ContentSync score_unit(const UnitTerms& unit, const Heard& heard, const MatchTab
       .shift = std::nullopt,
       .off_screen = unmatched_are_off_screen(unit, scored, table, thresholds),
   };
+  // An unread scene in the window might fit better, so the relative test needs every scene read.
+  if (!out.ok && !unread_in_window(screens, t0_ms, t1_ms, thresholds) &&
+      fits_best_here(unit, t0_ms, t1_ms, table, screens, thresholds)) {
+    out.ok = true;
+  }
   // The unread scene may show what was said: a failed match there is neither content nor timing
   // (design.md 7.6 "판정 근거 부족" -> unknown). A match on the read scenes still passes.
   if (!out.ok && unread_in_window(screens, t0_ms, t1_ms, thresholds)) {
