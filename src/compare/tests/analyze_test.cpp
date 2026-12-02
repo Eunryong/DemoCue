@@ -31,6 +31,9 @@ using test::unmatched;
 
 constexpr std::int64_t kDrivingSceneId = 44;
 constexpr std::int64_t kDrivingEndMs = 8000;
+constexpr std::int64_t kArrivalSceneId = 46;
+constexpr std::int64_t kArrivalStartMs = 16000;
+constexpr std::int64_t kArrivalEndMs = 24000;
 constexpr int kSubtitleX = 660;
 constexpr int kSubtitleY = 1000;
 constexpr int kSubtitleWidth = 600;
@@ -46,10 +49,16 @@ Scene driving() {
 }
 constexpr std::string_view kArrival = "도착 후에는 점수만 남기지 않습니다";
 
-// Requirement example 1 (design.md 1.1, 7.6): the arrival narration over the driving screen.
+// The arrival screen of the same demo, beyond the 10 s shift probe from the narration at 1 s.
+Scene arrival() {
+  return ready(kArrivalSceneId, kArrivalStartMs, kArrivalEndMs, {"도착 완료", "점수 기록 남기기"});
+}
+
+// Requirement example 1 (design.md 1.1, 7.6): the arrival narration over the driving screen, in a
+// session that shows the arrival words later.
 TEST(AnalyzeTest, ArrivalNarrationOverDrivingScreenIsAContentMismatch) {
   const Snapshot snapshot{
-      .scenes = {driving()},
+      .scenes = {driving(), ready(45, kDrivingEndMs, kArrivalStartMs, {"설정"}), arrival()},
       .finals = {final_at(1000, kArrival)},
   };
   const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
@@ -62,6 +71,22 @@ TEST(AnalyzeTest, ArrivalNarrationOverDrivingScreenIsAContentMismatch) {
   ASSERT_EQ(report.items.size(), 1U);
   EXPECT_EQ(report.items.at(0).type, ItemType::kContentSync);
   EXPECT_EQ(report.items.at(0).t_ms, 1000);
+}
+
+// The same narration in a session where no screen ever shows its words: most likely an
+// explanation, reported apart and below content.
+TEST(AnalyzeTest, NarrationNoScreenShowsIsOffScreen) {
+  const Snapshot snapshot{
+      .scenes = {driving()},
+      .finals = {final_at(1000, kArrival)},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  ASSERT_EQ(report.checks.size(), 1U);
+  EXPECT_TRUE(sync_of(report.checks.at(0)).off_screen);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kOffScreen);
+  ASSERT_EQ(report.items.size(), 1U);  // still reported, for the agent to judge
+  EXPECT_EQ(report.items.at(0).type, ItemType::kContentSync);
+  EXPECT_LT(report.items.at(0).severity, 0.5);
 }
 
 TEST(AnalyzeTest, ScriptReadAsWrittenOverTheRightScreenIsNoIssue) {
@@ -196,7 +221,8 @@ TEST(AnalyzeTest, SubtitleRepeatingTheNarrationIsNotScreenEvidence) {
   };
   const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   EXPECT_EQ(sync_of(report.checks.at(0)).score, 0.0);
-  EXPECT_EQ(report.checks.at(0).cause, Cause::kContent);
+  // Only the subtitle holds the words, so no screen does.
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kOffScreen);
 }
 
 TEST(AnalyzeTest, DroppedOcrMeansTheUnitCannotBeChecked) {
