@@ -15,8 +15,10 @@
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
 #include "democue/ocr.h"
+#include "democue/picture.h"
 #include "democue/session_log.h"
 #include "democue/vision.h"
+#include "democue_test/fake_picture.h"
 #include "fake_clock.h"
 #include "log_files.h"
 
@@ -68,7 +70,8 @@ class GatedOcr final : public OcrEngine {
 // The T2 to T3 hand-off with a gated fake engine. T2's side runs on the test thread.
 class Rig {
  public:
-  explicit Rig(Backpressure policy = Backpressure::kDropOldest) : queue_(log_, metrics_, policy) {}
+  explicit Rig(Backpressure policy = Backpressure::kDropOldest, PictureScores pictures = {})
+      : queue_(log_, metrics_, policy), pictures_(pictures) {}
   Rig(const Rig&) = delete;
   Rig& operator=(const Rig&) = delete;
   Rig(Rig&&) = delete;
@@ -88,7 +91,7 @@ class Rig {
   }
   void cancel_before(std::int64_t scene_id) { queue_.cancel_before(scene_id); }
   void start_worker() {
-    worker_ = std::jthread([this] { run_ocr_worker(queue_, ocr_, clock_, log_); });
+    worker_ = std::jthread([this] { run_ocr_worker(queue_, ocr_, pictures_, clock_, log_); });
   }
 
   // Ends the stream, waits for the worker and returns the scenes.jsonl lines.
@@ -116,6 +119,7 @@ class Rig {
   SessionLog log_{dir_.path(), metrics_, Backpressure::kDropOldest};
   OcrRequestQueue queue_;
   GatedOcr ocr_{clock_};
+  test::FakePictureEncoder pictures_;
   std::jthread worker_;  // last, so it is joined first
 };
 
@@ -168,6 +172,22 @@ TEST(OcrWorkerTest, ResultCarriesTheKeyframeSizeItsBoxesReferTo) {
   ASSERT_EQ(lines.size(), 1U);
   EXPECT_EQ(static_cast<int>(lines.at(0)["image"][0]), kWidth);
   EXPECT_EQ(static_cast<int>(lines.at(0)["image"][1]), kHeight);
+}
+
+TEST(OcrWorkerTest, ResultCarriesThePictureScoresOfTheSameKeyframe) {
+  constexpr float kScore = 0.21F;
+  PictureScores scores;
+  scores.at(0) = {.score = kScore, .box = cv::Rect(1, 2, 3, 4)};
+  Rig rig(Backpressure::kDropOldest, scores);
+  rig.push(0, 0, cv::Size(1, 1));
+  rig.start_worker();
+  rig.ocr().finish_next();
+  const std::vector<cv::FileStorage> lines = rig.finish_and_read();
+  ASSERT_EQ(lines.size(), 1U);
+  const cv::FileNode character = lines.at(0)["pictures"][0];
+  EXPECT_EQ(static_cast<std::string>(character["class"]), "character");
+  EXPECT_NEAR(static_cast<double>(character["score"]), kScore, 1e-4);
+  EXPECT_EQ(static_cast<int>(character["box"][2]), 3);
 }
 
 TEST(OcrWorkerTest, FullQueueDropsItsOldestRequestWithoutWaiting) {

@@ -29,6 +29,7 @@
 #include "democue/ocr.h"
 #include "democue/protocol/framing.h"
 #include "democue/protocol/runtime.h"
+#include "democue_test/fake_picture.h"
 #include "democue_test/schema.h"
 #include "democue_test/temp_path.h"
 #include "fake_engines.h"
@@ -172,7 +173,11 @@ class BrokenOcrServerTest : public ServerTest {
  protected:
   BrokenOcrServerTest()
       : ServerTest([](const ModelFiles& /*files*/) {
-          return Engines{.ocr = std::make_unique<BrokenOcr>(), .transcribe = std::nullopt};
+          return Engines{
+              .ocr = std::make_unique<BrokenOcr>(),
+              .picture = std::make_unique<test::FakePictureEncoder>(),
+              .transcribe = std::nullopt,
+          };
         }) {}
 };
 
@@ -216,7 +221,11 @@ class GatedOcrServerTest : public ServerTest {
  protected:
   GatedOcrServerTest()
       : ServerTest([this](const ModelFiles& /*files*/) {
-          return Engines{.ocr = std::make_unique<GatedOcr>(open_), .transcribe = std::nullopt};
+          return Engines{
+              .ocr = std::make_unique<GatedOcr>(open_),
+              .picture = std::make_unique<test::FakePictureEncoder>(),
+              .transcribe = std::nullopt,
+          };
         }) {}
   void TearDown() override {
     open_ocr();  // the engine cannot stop while its OCR waits
