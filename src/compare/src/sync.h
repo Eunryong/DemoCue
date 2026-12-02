@@ -28,6 +28,8 @@ const Scene& ready_scene_of(const Screens& screens, std::size_t k);
 struct Cell {
   float value = 0;          // max over the screen's UI blocks of w_conf x substring similarity
   std::int32_t block = -1;  // index into ScreenText::ui of that block
+  // Set instead of block when the term names a picture class the screen shows; value is then 1.
+  const PictureScore* picture = nullptr;
 };
 
 // match[term][screen] for the session's distinct terms against its ready screens, and each

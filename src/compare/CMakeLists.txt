@@ -5,6 +5,7 @@ add_library(democue_compare STATIC
   src/jamo.cpp
   src/screen.cpp
   src/terms.cpp
+  src/pictures.cpp
   src/sync.cpp
   src/dtw.cpp
   src/analyze.cpp

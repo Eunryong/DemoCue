@@ -36,6 +36,7 @@ ScreenText read_screen(std::int64_t scene_id, const OcrResult& ocr) {
   out.scene_id = scene_id;
   out.image_w = ocr.image_w;
   out.image_h = ocr.image_h;
+  out.pictures = ocr.pictures;
   for (std::size_t i = 0; i < ocr.blocks.size(); ++i) {
     const ScreenBlock& b = ocr.blocks.at(i);
     TextBlock block{
