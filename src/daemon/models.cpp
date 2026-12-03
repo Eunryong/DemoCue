@@ -9,7 +9,7 @@
 
 #include "democue/asr.h"
 #include "democue/engine.h"
-#include "democue/nouns.h"
+#include "democue/morphs.h"
 #include "democue/ocr.h"
 #include "democue/picture.h"
 #include "democue/speech.h"
@@ -65,7 +65,7 @@ Engines load_models(const ModelFiles& files) {
       .transcribe = [whisper](
                         std::span<const float> pcm,
                         std::int64_t origin_ms) { return whisper->transcribe(pcm, origin_ms); },
-      .tag_nouns = [kiwi](std::span<Word> words) { kiwi->tag(words); },
+      .tag_morphs = [kiwi](std::span<Word> words) { kiwi->tag(words); },
   };
 }
 

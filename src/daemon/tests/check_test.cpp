@@ -30,7 +30,7 @@
 #include "democue/speech.h"
 #include "democue/state_store.h"
 #include "democue/vision.h"
-#include "democue_test/kiwi_nouns.h"
+#include "democue_test/kiwi_morphs.h"
 #include "democue_test/schema.h"
 #include "fake_clock.h"
 #include "live.h"
@@ -105,7 +105,7 @@ Utterance heard(std::int64_t id, std::int64_t t_start_ms, std::int64_t t_end_ms,
         .t_start_ms = start,
         .t_end_ms = start + step,
         .prob = 0.9F,
-        .nouns = democue::test::kiwi_nouns(words.at(i)),
+        .morphs = democue::test::kiwi_morphs(words.at(i)),
     });
   }
   return u;

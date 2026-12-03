@@ -25,11 +25,11 @@ target_link_libraries(democued_dev_bench
   PUBLIC democued_asr_eval democued_ocr_eval democued_scene_eval PRIVATE democue_shared)
 target_compile_options(democued_dev_bench PRIVATE ${DEMOCUE_WARNINGS})
 
-add_library(democued_dev_nouns STATIC dev_nouns.cpp)
-target_include_directories(democued_dev_nouns PUBLIC .)
-target_link_libraries(democued_dev_nouns
+add_library(democued_dev_tag STATIC dev_tag.cpp)
+target_include_directories(democued_dev_tag PUBLIC .)
+target_link_libraries(democued_dev_tag
   PUBLIC democue_engine PRIVATE democued_ocr_eval democue_shared nlohmann_json::nlohmann_json)
-target_compile_options(democued_dev_nouns PRIVATE ${DEMOCUE_WARNINGS})
+target_compile_options(democued_dev_tag PRIVATE ${DEMOCUE_WARNINGS})
 
 add_library(democued_dev_p4 STATIC dev_p4.cpp)
 target_include_directories(democued_dev_p4 PUBLIC .)
@@ -48,7 +48,7 @@ target_compile_options(democued_server PRIVATE ${DEMOCUE_WARNINGS})
 add_executable(democued main.cpp dev_analyze.cpp dev_ocr.cpp dev_run.cpp)
 # videoio is named before imgcodecs, which it depends on, so the static imgcodecs is linked once.
 target_link_libraries(democued PRIVATE
-  democued_dev_bench democued_dev_nouns democued_dev_p4 democued_report_eval democued_asr_eval democued_ocr_eval democued_scene_eval
+  democued_dev_bench democued_dev_tag democued_dev_p4 democued_report_eval democued_asr_eval democued_ocr_eval democued_scene_eval
   democued_server democue_report democue_engine democue_shared
   opencv_videoio opencv_imgcodecs)
 # start takes no model paths (design.md 8.2); installation is outside stage 6 (provisional).

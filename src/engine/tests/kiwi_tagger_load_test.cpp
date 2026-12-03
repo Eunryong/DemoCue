@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-#include "democue/nouns.h"
+#include "democue/morphs.h"
 
 TEST(KiwiTaggerLoad, RejectsAMissingModelDirectory) {
   EXPECT_THROW(democue::KiwiTagger("no/such/kiwi"), std::runtime_error);

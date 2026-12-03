@@ -1,4 +1,4 @@
-#include "dev_nouns.h"
+#include "dev_tag.h"
 
 #include <algorithm>
 #include <chrono>
@@ -12,9 +12,10 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
-#include "democue/nouns.h"
+#include "democue/morphs.h"
 #include "democue/shared/log_names.h"
 #include "democue/shared/units.h"
 #include "democue/shared/wire_name.h"
@@ -30,7 +31,7 @@ namespace fs = std::filesystem;
 using json = nlohmann::ordered_json;
 
 // Tags `line`, a final, and returns the time `tag` took in ms.
-double retag(json& line, const TagNouns& tag) {
+double retag(json& line, const TagMorphs& tag) {
   json& logged = line.at("words");
   std::vector<Word> words;
   words.reserve(logged.size());
@@ -40,21 +41,25 @@ double retag(json& line, const TagNouns& tag) {
         .t_start_ms = 0,
         .t_end_ms = 0,
         .prob = 0,
-        .nouns = {},
+        .morphs = {},
     });
   }
   const auto start = std::chrono::steady_clock::now();
   tag(words);
   const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
   for (std::size_t i = 0; i < words.size(); ++i) {
-    logged.at(i).update(json{{"nouns", words.at(i).nouns}});
+    json morphs = json::array();
+    for (const Morph& m : words.at(i).morphs) {
+      morphs.push_back(json::array({m.form, m.tag, m.begin, m.end}));  // as democued logs them
+    }
+    logged.at(i).update(json{{"morphs", std::move(morphs)}});
   }
   return took.count();
 }
 
 }  // namespace
 
-std::vector<double> retag_nouns(const fs::path& dir, const TagNouns& tag) {
+std::vector<double> retag_morphs(const fs::path& dir, const TagMorphs& tag) {
   const fs::path file = dir / "utterances.jsonl";
   std::ifstream in(file);
   if (!in) {
@@ -89,10 +94,10 @@ std::vector<double> retag_nouns(const fs::path& dir, const TagNouns& tag) {
   return ms;
 }
 
-void run_dev_nouns(const fs::path& dir, const fs::path& kiwi) {
+void run_dev_tag(const fs::path& dir, const fs::path& kiwi) {
   const KiwiTagger tagger(kiwi);
   const std::vector<double> ms =
-      retag_nouns(dir, [&tagger](std::span<Word> words) { tagger.tag(words); });
+      retag_morphs(dir, [&tagger](std::span<Word> words) { tagger.tag(words); });
   std::cout << "finals\t" << ms.size() << '\n';
   if (!ms.empty()) {
     std::cout << "tag_ms\tp50 " << percentile(ms, kP50) << "\tp95 " << percentile(ms, kP95)

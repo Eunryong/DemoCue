@@ -13,7 +13,7 @@
 #include "democue/compare/snapshot.h"
 #include "democue/protocol/time.h"
 #include "democue/speech.h"
-#include "democue_test/kiwi_nouns.h"
+#include "democue_test/kiwi_morphs.h"
 #include "report_fixture.h"
 
 namespace democue::compare {
@@ -242,7 +242,7 @@ TEST(ReportJsonTest, SentenceHeardBeforeTheFirstSceneNamesNoScene) {
         .t_start_ms = t,
         .t_end_ms = t + kWordMs,
         .prob = 1,
-        .nouns = democue::test::kiwi_nouns(word),
+        .morphs = democue::test::kiwi_morphs(word),
     });
     t += kWordMs;
   }

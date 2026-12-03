@@ -7,14 +7,25 @@
 
 namespace democue {
 
+// One morpheme of a heard word by Kiwi (D-7). begin and end count code points of the word's own
+// text, so a part of the word as spoken can be cut out of it ("지도에서": 지도/NNG 0-2, 에서/JKB
+// 2-4).
+struct Morph {
+  std::string form;  // Kiwi's base form, which may differ from the text it covers ("했" -> "하")
+  std::string tag;   // Sejong tag as Kiwi writes it: NNG, JKB, EF, ...
+  std::int32_t begin = 0;
+  std::int32_t end = 0;
+
+  friend bool operator==(const Morph&, const Morph&) = default;
+};
+
 struct Word {
   std::string text;
   std::int64_t t_start_ms = 0;
   std::int64_t t_end_ms = 0;
   float prob = 0;
-  // The content nouns in `text` by Kiwi's tags (D-7), in order; a run of noun morphemes is one
-  // entry. Set on finals only.
-  std::vector<std::string> nouns;
+  // Kiwi's morphemes of `text` in order (D-7). Set on finals only.
+  std::vector<Morph> morphs;
 };
 
 struct FinalInfo {  // present only on finals (status is derived, design 6.4)

@@ -29,7 +29,7 @@ Utterance utterance(std::int64_t t_start_ms, std::string_view text) {
   std::int64_t t = t_start_ms;
   for (const std::string& word : split_words(text)) {
     u.words.push_back(
-        {.text = word, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1, .nouns = {}});
+        {.text = word, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1, .morphs = {}});
     t += kWordMs;
   }
   u.t_end_ms = t;

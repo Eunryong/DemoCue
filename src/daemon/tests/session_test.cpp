@@ -243,7 +243,7 @@ LoadEngines gated(GatedOcr*& ocr, bool fail) {
         .ocr = std::move(engine),
         .picture = std::make_unique<test::FakePictureEncoder>(),
         .transcribe = std::nullopt,
-        .tag_nouns = std::nullopt,
+        .tag_morphs = std::nullopt,
     };
   };
 }

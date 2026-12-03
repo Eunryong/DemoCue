@@ -177,7 +177,7 @@ class BrokenOcrServerTest : public ServerTest {
               .ocr = std::make_unique<BrokenOcr>(),
               .picture = std::make_unique<test::FakePictureEncoder>(),
               .transcribe = std::nullopt,
-              .tag_nouns = std::nullopt,
+              .tag_morphs = std::nullopt,
           };
         }) {}
 };
@@ -226,7 +226,7 @@ class GatedOcrServerTest : public ServerTest {
               .ocr = std::make_unique<GatedOcr>(open_),
               .picture = std::make_unique<test::FakePictureEncoder>(),
               .transcribe = std::nullopt,
-              .tag_nouns = std::nullopt,
+              .tag_morphs = std::nullopt,
           };
         }) {}
   void TearDown() override {

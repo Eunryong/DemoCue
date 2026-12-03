@@ -12,7 +12,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "democue/speech.h"
-#include "democue_test/kiwi_nouns.h"
+#include "democue_test/kiwi_morphs.h"
 
 namespace democue::compare::test {
 
@@ -52,7 +52,7 @@ inline Utterance final_at(std::int64_t t0, std::string_view text, std::int64_t i
         .t_start_ms = t,
         .t_end_ms = t + kWordMs,
         .prob = 1,
-        .nouns = democue::test::kiwi_nouns(w),
+        .morphs = democue::test::kiwi_morphs(w),
     });
     t += kWordMs;
   }

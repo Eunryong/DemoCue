@@ -104,7 +104,7 @@ TEST(IntentUnitTest, ArrivalIntentHeardAsSaidOverTheDrivingScreenIsOffScreen) {
   EXPECT_EQ(heard_of(check).text, kArrival);
   const SyncScore& sync = sync_of(check);
   EXPECT_EQ(sync.score, 0.0);
-  EXPECT_EQ(unmatched(sync), (std::vector<std::string>{"도착", "점수"}));
+  EXPECT_EQ(unmatched(sync), (std::vector<std::string>{"도착", "점수", "남기지"}));
   EXPECT_EQ(sync.scene_id, std::optional<std::int64_t>(kDrivingSceneId));
   EXPECT_EQ(check.cause, Cause::kOffScreen);
 }

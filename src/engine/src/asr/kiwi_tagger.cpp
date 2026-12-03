@@ -1,11 +1,9 @@
 #include <kiwi/capi.h>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <iterator>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -13,17 +11,13 @@
 #include <string_view>
 #include <vector>
 
-#include "democue/nouns.h"
+#include "democue/morphs.h"
 #include "democue/shared/utf8.h"
 #include "democue/speech.h"
 
 namespace democue {
 
 namespace {
-
-// Common and proper nouns, foreign letters ("API") and hanja. Bound nouns (NNB) carry no screen
-// content, and numerals (NR, SN) keep comparison 2's own number path.
-constexpr std::array<std::string_view, 4> kNounTags{"NNG", "NNP", "SL", "SH"};
 
 struct CloseResult {
   void operator()(kiwi_res* res) const { kiwi_res_close(res); }
@@ -51,16 +45,47 @@ kiwi_analyze_option_t analyze_option() {
   };
 }
 
-// Kiwi's positions count UTF-16 units: one per code point, two above the BMP.
-std::uint32_t utf16_length(std::string_view utf8) {
+// Kiwi's positions count UTF-16 units: one per code point, two above the BMP. Appends to `units`
+// the UTF-16 offset in the joined text of each code point of `utf8`, starting at `at`; returns the
+// offset just past it.
+std::uint32_t add_code_points(std::string_view utf8, std::uint32_t at,
+                              std::vector<std::uint32_t>& units) {
   constexpr unsigned char kFourByteLead = 0xF0;
-  std::uint32_t units = 0;
   for (const char c : utf8) {
     const auto byte = static_cast<unsigned char>(c);
-    units += ((byte & kContinuationMask) != kContinuationTag ? 1U : 0U) +
-             (byte >= kFourByteLead ? 1U : 0U);
+    if ((byte & kContinuationMask) != kContinuationTag) {
+      units.push_back(at);
+      at += byte >= kFourByteLead ? 2U : 1U;
+    }
   }
-  return units;
+  return at;
+}
+
+// Each word's code points by their UTF-16 offsets in the words joined by single spaces.
+struct Joined {
+  std::string text;
+  std::vector<std::uint32_t> starts;              // each word's first offset
+  std::vector<std::vector<std::uint32_t>> units;  // units[w][k]: offset of word w's code point k
+};
+
+Joined join(std::span<const Word> words) {
+  Joined j;
+  std::uint32_t at = 0;
+  for (const Word& w : words) {
+    if (!j.text.empty()) {
+      j.text += ' ';
+      ++at;
+    }
+    j.starts.push_back(at);
+    j.text += w.text;
+    at = add_code_points(w.text, at, j.units.emplace_back());
+  }
+  return j;
+}
+
+// The code point of `units` (one word's) at or after UTF-16 offset `at`.
+std::int32_t code_point_at(const std::vector<std::uint32_t>& units, std::uint32_t at) {
+  return static_cast<std::int32_t>(std::ranges::lower_bound(units, at) - units.begin());
 }
 
 }  // namespace
@@ -75,45 +100,32 @@ KiwiTagger::KiwiTagger(const std::filesystem::path& model_dir)
 }
 
 void KiwiTagger::tag(std::span<Word> words) const {
-  std::string text;
-  std::vector<std::uint32_t> starts;  // each word's first UTF-16 unit in `text`
-  std::uint32_t length = 0;
   for (Word& w : words) {
-    w.nouns.clear();
-    if (!starts.empty()) {
-      text += ' ';
-      ++length;
-    }
-    starts.push_back(length);
-    text += w.text;
-    length += utf16_length(w.text);
+    w.morphs.clear();
   }
   if (words.empty()) {
     return;
   }
+  const Joined joined = join(words);
   const std::unique_ptr<kiwi_res, CloseResult> res(
-      kiwi_analyze(kiwi_.get(), text.c_str(), 1, analyze_option(), nullptr));
+      kiwi_analyze(kiwi_.get(), joined.text.c_str(), 1, analyze_option(), nullptr));
   if (!res) {
-    fail("Kiwi cannot analyze \"" + text + "\"");
+    fail("Kiwi cannot analyze \"" + joined.text + "\"");
   }
   const int tokens = kiwi_res_word_num(res.get(), 0);
-  auto run = words.end();  // the word holding the noun run the last token belongs to; none
   for (int i = 0; i < tokens; ++i) {
-    const std::string_view tag = kiwi_res_tag(res.get(), 0, i);
-    if (std::ranges::find(kNounTags, tag) == kNounTags.end()) {
-      run = words.end();
-      continue;
-    }
     const auto position = static_cast<std::uint32_t>(kiwi_res_position(res.get(), 0, i));
-    const auto word =
-        std::next(words.begin(), std::ranges::upper_bound(starts, position) - starts.begin() - 1);
-    const char* form = kiwi_res_form(res.get(), 0, i);
-    if (word == run) {
-      word->nouns.back() += form;
-    } else {
-      word->nouns.emplace_back(form);
-    }
-    run = word;
+    const auto length = static_cast<std::uint32_t>(kiwi_res_length(res.get(), 0, i));
+    // A morpheme belongs to the word its first unit is in, and is cut off at that word's end.
+    const auto w = static_cast<std::size_t>(std::ranges::upper_bound(joined.starts, position) -
+                                            joined.starts.begin() - 1);
+    const std::vector<std::uint32_t>& units = joined.units.at(w);
+    words.subspan(w).front().morphs.push_back({
+        .form = kiwi_res_form(res.get(), 0, i),
+        .tag = kiwi_res_tag(res.get(), 0, i),
+        .begin = code_point_at(units, position),
+        .end = code_point_at(units, position + length),
+    });
   }
 }
 

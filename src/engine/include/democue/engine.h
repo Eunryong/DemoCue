@@ -16,7 +16,7 @@
 
 #include "democue/asr.h"
 #include "democue/metrics.h"
-#include "democue/nouns.h"
+#include "democue/morphs.h"
 #include "democue/ocr.h"
 #include "democue/picture.h"
 #include "democue/session_clock.h"
@@ -32,7 +32,7 @@ struct Engines {
   std::unique_ptr<OcrEngine> ocr;           // the video path: T1, T2, T3
   std::unique_ptr<PictureEncoder> picture;  // set exactly when ocr is: T3 scores its keyframes
   std::optional<Transcribe> transcribe;     // the audio path: T4, T5
-  std::optional<TagNouns> tag_nouns;        // finals' Word::nouns; left out, finals carry none
+  std::optional<TagMorphs> tag_morphs;      // finals' Word::morphs; left out, finals carry none
 };
 
 // One file session (design.md 5.10).

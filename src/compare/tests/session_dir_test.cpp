@@ -130,22 +130,39 @@ TEST(SessionDirTest, ReadsFinalUtterancesOnly) {
   EXPECT_FLOAT_EQ(u.words.at(1).prob, 0.25F);
 }
 
-// Logs written before Kiwi tagging (D-7) have no "nouns"; their words give no terms.
-TEST(SessionDirTest, AWordWithoutNounsHasNone) {
+// Logs written before Kiwi tagging (D-7) have no "morphs"; their words give no terms.
+TEST(SessionDirTest, AWordWithoutMorphsHasNone) {
   const SessionCopy session;
-  session.write(
-      "utterances.jsonl",
-      R"({"event":"utterance","utterance_id":0,"status":"final","t_start_ms":600,)"
-      R"("t_end_ms":2400,"text":"도착 매출을","words":[)"
-      R"({"text":"도착","t_start_ms":640,"t_end_ms":1000,"prob":0.5},)"
-      R"({"text":"매출을","t_start_ms":1100,"t_end_ms":1500,"prob":0.5,"nouns":["매출"]}],)"
-      R"("avg_prob":0.5,"degraded":false,"asr_latency_ms":null,"decode_ms":251})"
-      "\n");
+  session.write("utterances.jsonl",
+                R"({"event":"utterance","utterance_id":0,"status":"final","t_start_ms":600,)"
+                R"("t_end_ms":2400,"text":"도착 매출을","words":[)"
+                R"({"text":"도착","t_start_ms":640,"t_end_ms":1000,"prob":0.5},)"
+                R"({"text":"매출을","t_start_ms":1100,"t_end_ms":1500,"prob":0.5,)"
+                R"("morphs":[["매출","NNG",0,2],["을","JKO",2,3]]}],)"
+                R"("avg_prob":0.5,"degraded":false,"asr_latency_ms":null,"decode_ms":251})"
+                "\n");
   const std::vector<Utterance> finals = read_session_dir(session.path()).snapshot.finals;
   ASSERT_EQ(finals.size(), 1U);
   ASSERT_EQ(finals.at(0).words.size(), 2U);
-  EXPECT_TRUE(finals.at(0).words.at(0).nouns.empty());
-  EXPECT_EQ(finals.at(0).words.at(1).nouns, std::vector<std::string>{"매출"});
+  EXPECT_TRUE(finals.at(0).words.at(0).morphs.empty());
+  EXPECT_EQ(finals.at(0).words.at(1).morphs,
+            (std::vector<Morph>{{.form = "매출", .tag = "NNG", .begin = 0, .end = 2},
+                                {.form = "을", .tag = "JKO", .begin = 2, .end = 3}}));
+}
+
+// A morpheme's span counts code points of its word; one ending before it starts is no span.
+TEST(SessionDirTest, AMorphemeWithoutASpanIsNamed) {
+  const SessionCopy session;
+  session.write("utterances.jsonl",
+                R"({"event":"utterance","utterance_id":0,"status":"final","t_start_ms":600,)"
+                R"("t_end_ms":2400,"text":"매출을","words":[)"
+                R"({"text":"매출을","t_start_ms":1100,"t_end_ms":1500,"prob":0.5,)"
+                R"("morphs":[["매출","NNG",2,0]]}],)"
+                R"("avg_prob":0.5,"degraded":false,"asr_latency_ms":null,"decode_ms":251})"
+                "\n");
+  const std::string error = read_error(session.path());
+  EXPECT_NE(error.find("utterances.jsonl:1"), std::string::npos) << error;
+  EXPECT_NE(error.find("no span"), std::string::npos) << error;
 }
 
 TEST(SessionDirTest, SumsEveryDropCounterOfTheSummary) {

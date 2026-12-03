@@ -159,13 +159,15 @@ std::string json_or_null(const std::optional<std::int64_t>& value) {
 std::string json(const Utterance& u) {
   std::string words;
   for (const Word& w : u.words) {
-    std::string nouns;
-    for (const std::string& n : w.nouns) {
-      nouns += std::format("{}{}", nouns.empty() ? "" : ",", json_string(n));
+    // [form, tag, begin, end] per morpheme: a final has a few per word, so arrays keep it short.
+    std::string morphs;
+    for (const Morph& m : w.morphs) {
+      morphs += std::format("{}[{},{},{},{}]", morphs.empty() ? "" : ",", json_string(m.form),
+                            json_string(m.tag), m.begin, m.end);
     }
     words += std::format(
-        R"({}{{"text":{},"t_start_ms":{},"t_end_ms":{},"prob":{:.3f},"nouns":[{}]}})",
-        words.empty() ? "" : ",", json_string(w.text), w.t_start_ms, w.t_end_ms, w.prob, nouns);
+        R"({}{{"text":{},"t_start_ms":{},"t_end_ms":{},"prob":{:.3f},"morphs":[{}]}})",
+        words.empty() ? "" : ",", json_string(w.text), w.t_start_ms, w.t_end_ms, w.prob, morphs);
   }
   const std::optional<std::int64_t> latency =
       u.final ? u.final->asr_latency_ms : std::optional<std::int64_t>();

@@ -50,7 +50,7 @@ AsrWorker::AsrWorker(AudioRing& ring, SessionLog& log, PipelineMetrics& metrics,
       transcribe_(std::move(transcribe)),
       speed_(options.speed),
       intents_(std::move(options.intents)),
-      tag_nouns_(std::move(options.tag_nouns)) {
+      tag_morphs_(std::move(options.tag_morphs)) {
   decode_buffer_.reserve(kAudioRingSamples);
 }
 
@@ -142,8 +142,8 @@ void AsrWorker::decode(const DecodeRequest& request, const SessionClock& clock) 
     return;
   }
   u.final = FinalInfo{.asr_latency_ms = std::nullopt, .decode_ms = to_ms(clock.now() - started)};
-  if (tag_nouns_) {
-    (*tag_nouns_)(u.words);
+  if (tag_morphs_) {
+    (*tag_morphs_)(u.words);
   }
   degraded_ = false;
   if (!intents_.empty()) {
