@@ -1,6 +1,6 @@
 # 6단계 상주 데몬과 에이전트 CLI: D-9, D-23 남은 항목
 
-작성일: 2026-11-30. 판정: **명령 8개(design.md 8장의 7개 + `analyze`) 모두 JSON Schema 검증 테스트 통과, 종료 코드 0/1/2와 에러 코드 9개 모두 테스트, `wait-change` 대기 중 `observe` 응답 테스트 통과. P4는 아직 판정하지 못했다(30분 측정 전, 아래).**
+작성일: 2026-11-30. 판정: **명령 8개(design.md 8장의 7개 + `analyze`) 모두 JSON Schema 검증 테스트 통과, 종료 코드 0/1/2와 에러 코드 9개 모두 테스트, `wait-change` 대기 중 `observe` 응답 테스트 통과. P4 통과(2026-12-04, 30분 측정, 외부 측정 p95 11.7 ms, 아래).**
 
 ## 요약
 
@@ -123,11 +123,17 @@
 
 측정 도구: `democued dev p4 --video <30분 영상> --audio-kind from_video --minutes 30 --out <dir>`. 실제 `democue start`를 외부 프로세스로 실행한 뒤 1초마다 `democue observe`를 `posix_spawn`하고, 시작부터 `waitpid`까지를 `steady_clock`으로 잰다. 표준 출력의 `meta.elapsed_ms`도 같이 적는다(`p4.jsonl`). 끝나면 `democue stop` 뒤 p50/p95/max, 실패 수, 하드웨어를 출력한다. 30분 입력은 합성 car·work·food 영상(각 60.6 s, 1080p30, 내레이션 포함)을 ffmpeg concat으로 10번 이어 붙인 1842.7 s 파일이다(`eval/datasets/p4/`, 커밋하지 않음). OCR과 whisper가 실제로 도는 부하다.
 
-**30분 측정은 하지 못했다.** 작업한 날 내내 기기가 배터리 전원이었다(`pmset -g batt` "Battery Power"). 측정 규칙(AC 전원, 덮개 열림)에 맞지 않고, 마지막에 확인했을 때 배터리가 21%(남은 시간 33분)라 30분 실행이 끝나기 전에 잠들 수 있었다. 그래서 P4 통과 여부는 판정하지 않는다.
+**30분 측정 (2026-12-04): 통과.** AC 전원, 덮개 열림, `caffeinate -dimsu`로 한 번만 돌렸다. 측정 동안 `pmset -g log`에 잠자기와 깨어남이 없다. Apple M5 Pro, 18코어, 48 GiB, macOS 26.7.1. 시작할 때 부하 평균은 4.1이었다.
 
-참고로만 적는 2분 실행(배터리 전원, 덮개 열림, 무효): `dev p4 --video eval/datasets/synthetic/car/car.mp4 --minutes 2`, 실제 모델, 120회, 실패 0. 외부 측정 p50 6.82 / p95 7.98 / max 10.49 ms, `meta.elapsed_ms` p50 0 / p95 1 / max 3 ms. Apple M5 Pro, 18코어, 48 GiB, macOS 26.7.1. 세션 로그에 실제 OCR 글자와 final 10개가 있어 모델이 돈 상태에서 잰 값이다.
+| | p50 | p95 | max | 횟수 |
+|---|---|---|---|---|
+| 외부 측정 (프로세스 시작~`waitpid`) | 7.84 ms | **11.69 ms** | 17.03 ms | 1800 |
+| `meta.elapsed_ms` | 1 ms | 3 ms | 6 ms | 1800 |
 
-이 값으로 본 예상(추정, 측정 아님): 외부 시간의 대부분은 `democue` 프로세스 생성과 동적 로딩이고(`meta.elapsed_ms`는 1 ms 안팎), 소켓 왕복과 스냅샷 복사는 작다. 50 ms 예산과는 6배 정도 거리가 있다. 30분 동안 메모리 보관 600 s를 넘겨 오래된 장면이 잘리는 동안에도 같은지는 측정으로 확인해야 한다.
+- 실패 0, `start` 2004 ms, `stop` 종료 코드 0.
+- 기준(외부 측정 p95 ≤ 50 ms)의 약 4분의 1이다. 외부 시간의 대부분은 `democue` 프로세스 생성과 동적 로딩이고, 데몬 안 처리(`meta.elapsed_ms`)는 몇 ms다.
+- 부하가 실제로 돌았다: 세션 1799 s 동안 프레임 53973개를 모두 처리했고(버림 0), OCR한 장면 293개, final 발화 293개다. OCR 큐와 오디오도 버린 것이 없다. 메모리 보관 600 s를 세 번 넘긴 뒤에도 느려지지 않았다(가장 느린 세 번은 1400·736·423번째).
+- 결과 파일은 `eval/datasets/p4/run-2026-12-04/`(`p4.jsonl`, `summary.txt`, `env.txt`, 세션 로그)에 있고 커밋하지 않는다. 입력 `eval/datasets/p4/p4_30min.mp4`는 `list.txt`로 ffmpeg concat해 다시 만든다.
 
 다시 재는 방법: AC 전원, 덮개 열림, `pmset -g log`에 잠자기 없음, 부하가 낮을 때 `caffeinate -dimsu build/release/bin/democued dev p4 --video eval/datasets/p4/p4_30min.mp4 --audio-kind from_video --minutes 30 --out <dir>`를 한 번에 하나만 돌린다.
 
