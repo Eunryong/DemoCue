@@ -134,6 +134,69 @@ TEST(AnalyzeTest, SummaryThatFitsAnotherPageBetterIsAnIssue) {
   EXPECT_NE(report.checks.at(0).cause, Cause::kNone);
 }
 
+// The page comes back later and OCR reads more of it then: the sentence still fits the page that
+// is playing, since both scenes show the same page.
+TEST(AnalyzeTest, SummaryOfAPageShownAgainLaterFitsItsPage) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 8000, {"정차 중", "영역별 점수"}),
+              ready(1, 8000, 14000, {"설정"}),
+              ready(2, 14000, 20000, {"음성 안내"}),
+              ready(3, 20000, 28000, {"정차 중", "영역별 점수", "최근 이벤트", "76점"}),
+          },
+      .finals = {final_at(1000, kStopScreen)},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  EXPECT_TRUE(sync_of(report.checks.at(0)).ok);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
+}
+
+// Words of the sentence are spread over the two screens in its window, enough to pass a score
+// that pools them, but one page elsewhere shows the sentence whole (E1 +10 s, E2).
+TEST(AnalyzeTest, WordsSpreadOverTheScreensInTheWindowDoNotPassTheWrongPage) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 6000, {"서울숲 도착 예정 시간", "남은 거리", "배터리 충전"}),
+              ready(1, 6000, 12000, {"설정"}),
+              ready(2, 12000, 18000, {"주행 중", "서울숲 남은 거리"}),
+              ready(3, 18000, 24000, {"배터리 충전 시간", "주행 기록"}),
+          },
+      .finals = {final_at(14000, "서울숲 도착 예정 시간과 남은 거리 배터리 충전 상태")},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  const SyncScore& sync = sync_of(report.checks.at(0));
+  EXPECT_GE(sync.score, kThresholds.sync);  // the pooled words alone would pass
+  EXPECT_FALSE(sync.ok);
+  EXPECT_NE(report.checks.at(0).cause, Cause::kNone);
+}
+
+constexpr std::string_view kStopScreenAndMore =
+    "정차 화면에서는 최근 이벤트와 영역별 기록, 음성 안내를 보고 운전 습관 변화의 가능성도 "
+    "확인합니다";
+
+// A page elsewhere that fits only a little better is no evidence: two screens of one app share
+// words, and OCR misses some on any screen.
+TEST(AnalyzeTest, PageElsewhereFittingOnlySlightlyBetterIsNoIssue) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 8000, {"정차 중", "최근 이벤트", "영역별 기록", "음성 안내"}),
+              ready(1, 8000, 14000, {"설정"}),
+              ready(2, 14000, 20000, {"도움말"}),
+              ready(3, 20000, 28000,
+                    {"정차 화면", "최근 이벤트 목록", "영역별 기록 보기", "음성 안내 켜기"}),
+          },
+      .finals = {final_at(1000, kStopScreenAndMore)},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  const SyncScore& sync = sync_of(report.checks.at(0));
+  EXPECT_LT(sync.score, kThresholds.sync);
+  EXPECT_TRUE(sync.ok);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
+}
+
 TEST(AnalyzeTest, ScriptReadAsWrittenOverTheRightScreenIsNoIssue) {
   const std::vector<std::string> script{"급가속이 2회 감지됐어요"};
   const Snapshot snapshot{
