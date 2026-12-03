@@ -268,22 +268,62 @@ double topic_score(const UnitTerms& unit, std::size_t screen, const MatchTable& 
   return total > 0 ? matched / total : 0;
 }
 
+// Draft: two scenes show one page when half the smaller one's texts are on the other too. A page
+// comes back later in a demo, and a slide that animates or a screen that scrolls splits into
+// scenes; such a scene is the page that is playing, not a page elsewhere (2026-12-03, real demos).
+constexpr double kSamePageShare = 0.5;
+
+// Draft: another page must fit the sentence this much better to count. Screens of one app share
+// words and OCR misses some words on any screen, so a small lead is no evidence (2026-12-03).
+constexpr double kFitMargin = 0.25;
+
+// One shared text is too little: a status line or a tab is on several pages.
+bool same_page(const ScreenText& a, const ScreenText& b) {
+  // A one-character text is an icon or a digit, on most screens alike.
+  const auto counts = [](const TextBlock& t) { return t.norm.size() >= 2; };
+  const auto on_b = [&](const TextBlock& t) {
+    return counts(t) &&
+           std::ranges::any_of(b.ui, [&](const TextBlock& u) { return u.norm == t.norm; });
+  };
+  const auto shared = std::ranges::count_if(a.ui, on_b);
+  const auto smaller =
+      std::min(std::ranges::count_if(a.ui, counts), std::ranges::count_if(b.ui, counts));
+  return shared >= 2 &&
+         static_cast<double>(shared) >= kSamePageShare * static_cast<double>(smaller);
+}
+
+// The screens the sentence may speak of at `t_ms`, with every other scene of the same page.
+std::vector<std::size_t> playing_pages(const Screens& screens, std::int64_t t_ms,
+                                       const Thresholds& thresholds) {
+  std::vector<std::size_t> out = visible(screens, t_ms, t_ms, thresholds);
+  const std::size_t playing = out.size();
+  for (std::size_t j = 0; j < screens.ready.size(); ++j) {
+    const bool same = std::ranges::any_of(std::span(out).first(playing), [&](std::size_t i) {
+      return i == j || same_page(screens.ready.at(i), screens.ready.at(j));
+    });
+    if (same && std::ranges::find(out, j) == out.end()) {
+      out.push_back(j);
+    }
+  }
+  return out;
+}
+
 // Narration summarizes a page, so not every word it says is on the page (owner decision
-// 2026-12-01). The sentence fits when no screen of the session fits it better than one it may
-// speak of now; only a better fit elsewhere is evidence of a mismatch. "Now" is the middle of the
-// sentence: a sentence heard late still overlaps its own screen at its start.
+// 2026-12-01). The sentence fits when no other page of the session fits it clearly better than
+// one it may speak of now; only a better fit elsewhere is evidence of a mismatch. "Now" is the
+// middle of the sentence: a sentence heard late still overlaps its own screen at its start.
 bool fits_best_here(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t1_ms,
                     const MatchTable& table, const Screens& screens, const Thresholds& thresholds) {
   const std::int64_t mid_ms = t0_ms + ((t1_ms - t0_ms) / 2);
   double here = 0;
-  for (const std::size_t i : visible(screens, mid_ms, mid_ms, thresholds)) {
+  for (const std::size_t i : playing_pages(screens, mid_ms, thresholds)) {
     here = std::max(here, topic_score(unit, i, table, screens, thresholds));
   }
   double elsewhere = 0;
   for (std::size_t i = 0; i < table.screen_count; ++i) {
     elsewhere = std::max(elsewhere, topic_score(unit, i, table, screens, thresholds));
   }
-  return here > 0 && here >= elsewhere;
+  return here > 0 && here * (1 + kFitMargin) >= elsewhere;
 }
 
 ShiftProbe probe(const UnitTerms& unit, const MatchTable& table, const Screens& screens,
@@ -347,22 +387,22 @@ ContentSync score_unit(const UnitTerms& unit, const Heard& heard, const MatchTab
     return *reason;
   }
   const Scored scored = score_at(unit, 0, table, screens, thresholds);
+  // The words of a sentence pooled over every screen in its window say how much of it is on
+  // screen, not which page it fits, so they decide only while an unread scene keeps the page test
+  // from running (owner decision 2026-12-01: never judge by the share of words on screen).
+  const bool all_read = !unread_in_window(screens, t0_ms, t1_ms, thresholds);
   SyncScore out{
       .score = scored.score,
-      .ok = scored.score >= thresholds.sync,
+      .ok = all_read ? fits_best_here(unit, t0_ms, t1_ms, table, screens, thresholds)
+                     : scored.score >= thresholds.sync,
       .scene_id = evidence_scene(unit, scored, t0_ms, table, screens),
       .terms = evidence(unit, scored, screens),
       .shift = std::nullopt,
       .off_screen = unmatched_are_off_screen(unit, scored, table, thresholds),
   };
-  // An unread scene in the window might fit better, so the relative test needs every scene read.
-  if (!out.ok && !unread_in_window(screens, t0_ms, t1_ms, thresholds) &&
-      fits_best_here(unit, t0_ms, t1_ms, table, screens, thresholds)) {
-    out.ok = true;
-  }
   // The unread scene may show what was said: a failed match there is neither content nor timing
   // (design.md 7.6 "판정 근거 부족" -> unknown). A match on the read scenes still passes.
-  if (!out.ok && unread_in_window(screens, t0_ms, t1_ms, thresholds)) {
+  if (!out.ok && !all_read) {
     return UnreadShortfall{.read = std::move(out)};
   }
   if (!out.ok) {
