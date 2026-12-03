@@ -141,7 +141,13 @@ Transcribe fake_transcribe() {
     constexpr std::int64_t kWordMs = 100;
     constexpr float kProb = 0.9F;
     return std::vector<Word>{
-        {.text = "말", .t_start_ms = origin_ms, .t_end_ms = origin_ms + kWordMs, .prob = kProb},
+        {
+            .text = "말",
+            .t_start_ms = origin_ms,
+            .t_end_ms = origin_ms + kWordMs,
+            .prob = kProb,
+            .morphs = {},
+        },
     };
   };
 }
@@ -205,6 +211,7 @@ TEST_F(EngineTest, ScenesOcrAndSpeechReachTheStore) {
                              .ocr = std::make_unique<FakeOcr>(),
                              .picture = std::make_unique<test::FakePictureEncoder>(),
                              .transcribe = fake_transcribe(),
+                             .tag_morphs = std::nullopt,
                          });
   engine.start(clock_);
   engine.wait_input_end();
@@ -228,6 +235,7 @@ TEST_F(EngineTest, TheLastScreenIsReadEvenWhenTheInputEndsBeforeItIsStable) {
                              .ocr = std::make_unique<FakeOcr>(),
                              .picture = std::make_unique<test::FakePictureEncoder>(),
                              .transcribe = std::nullopt,
+                             .tag_morphs = std::nullopt,
                          });
   engine.start(clock_);
   engine.wait_input_end();
@@ -241,6 +249,7 @@ TEST_F(EngineTest, StopAfterTheInputEndsWritesTheSummary) {
                              .ocr = std::make_unique<FakeOcr>(),
                              .picture = std::make_unique<test::FakePictureEncoder>(),
                              .transcribe = fake_transcribe(),
+                             .tag_morphs = std::nullopt,
                          });
   engine.start(clock_);
   engine.wait_input_end();
@@ -262,6 +271,7 @@ TEST_F(EngineTest, StopEndsTheInputsAndDrainsWhatWasRead) {
                              .ocr = std::make_unique<FakeOcr>(),
                              .picture = std::make_unique<test::FakePictureEncoder>(),
                              .transcribe = std::nullopt,
+                             .tag_morphs = std::nullopt,
                          });
   engine.start(clock_);
   const SessionSummary summary = engine.stop(kNever);
@@ -280,6 +290,7 @@ TEST_F(EngineTest, AStopThatCannotDrainReportsTheCountsSoFarAndALaterStopFinishe
                              .ocr = std::move(gated),
                              .picture = std::make_unique<test::FakePictureEncoder>(),
                              .transcribe = std::nullopt,
+                             .tag_morphs = std::nullopt,
                          });
   engine.start(clock_);
   ocr.wait_until_entered();
@@ -295,6 +306,7 @@ TEST_F(EngineTest, AFailingOcrClosesTheStoreWithItsErrorAndStopRethrowsIt) {
                              .ocr = std::make_unique<ThrowingOcr>(),
                              .picture = std::make_unique<test::FakePictureEncoder>(),
                              .transcribe = std::nullopt,
+                             .tag_morphs = std::nullopt,
                          });
   engine.start(clock_);
   EXPECT_EQ(wait_until_closed(engine).engine_error, "ocr failed");
@@ -311,6 +323,7 @@ TEST_F(EngineTest, AFailingTranscriberAtSpeedMaxStopsWithItsErrorInsteadOfHangin
                                             .ocr = std::make_unique<FakeOcr>(),
                                             .picture = std::make_unique<test::FakePictureEncoder>(),
                                             .transcribe = failing_transcribe(),
+                                            .tag_morphs = std::nullopt,
                                         });
   engine->start(clock_);
   EXPECT_EQ(wait_until_closed(*engine).engine_error, "asr failed");
@@ -326,6 +339,7 @@ TEST_F(EngineTest, AMissingInputIsASourceError) {
                                      .ocr = std::make_unique<FakeOcr>(),
                                      .picture = std::make_unique<test::FakePictureEncoder>(),
                                      .transcribe = std::nullopt,
+                                     .tag_morphs = std::nullopt,
                                  });
     FAIL() << "the engine opened a missing file";
   } catch (const EngineError& e) {
@@ -346,6 +360,7 @@ TEST_F(EngineTest, AModelThatFailsItsWarmUpIsAModelError) {
                                      .ocr = std::make_unique<BrokenModel>(),
                                      .picture = std::make_unique<test::FakePictureEncoder>(),
                                      .transcribe = std::nullopt,
+                                     .tag_morphs = std::nullopt,
                                  });
     FAIL() << "the warm-up did not run the detector";
   } catch (const EngineError& e) {
@@ -370,6 +385,7 @@ TEST_F(EngineTest, AnOpenCvErrorInTheWarmUpIsAModelError) {
                                      .ocr = std::make_unique<OpenCvBrokenModel>(),
                                      .picture = std::make_unique<test::FakePictureEncoder>(),
                                      .transcribe = std::nullopt,
+                                     .tag_morphs = std::nullopt,
                                  });
     FAIL() << "the warm-up did not run the detector";
   } catch (const EngineError& e) {

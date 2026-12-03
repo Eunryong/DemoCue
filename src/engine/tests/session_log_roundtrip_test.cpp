@@ -40,7 +40,21 @@ TEST(SessionLogRoundTripTest, ReaderGetsBackWhatTheLogWrote) {
       .t_start_ms = 6340,
       .t_end_ms = 12900,
       .text = "출발 \"전에는\"",
-      .words = {{.text = "출발", .t_start_ms = 6400, .t_end_ms = 6800, .prob = 0.5F}},
+      .words =
+          {
+              {
+                  .text = "출발\"매출추이를",
+                  .t_start_ms = 6400,
+                  .t_end_ms = 6800,
+                  .prob = 0.5F,
+                  .morphs =
+                      {
+                          {.form = "출발", .tag = "NNG", .begin = 0, .end = 2},
+                          {.form = "\"", .tag = "SSO", .begin = 2, .end = 3},
+                          {.form = "매출", .tag = "NNG", .begin = 3, .end = 5},
+                      },
+              },
+          },
       .avg_prob = 0.375F,
       .degraded = true,
       .final = FinalInfo{.asr_latency_ms = std::nullopt, .decode_ms = 251},
@@ -127,7 +141,8 @@ TEST(SessionLogRoundTripTest, ReaderGetsBackWhatTheLogWrote) {
   EXPECT_TRUE(u.degraded);
   EXPECT_TRUE(u.final.has_value());
   ASSERT_EQ(u.words.size(), 1U);
-  EXPECT_EQ(u.words.at(0).text, "출발");
+  EXPECT_EQ(u.words.at(0).text, "출발\"매출추이를");
+  EXPECT_EQ(u.words.at(0).morphs, final_utterance.words.at(0).morphs);
   EXPECT_EQ(u.words.at(0).t_start_ms, 6400);
   EXPECT_EQ(u.words.at(0).t_end_ms, 6800);
   EXPECT_FLOAT_EQ(u.words.at(0).prob, 0.5F);

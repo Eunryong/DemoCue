@@ -12,6 +12,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "democue/speech.h"
+#include "democue_test/kiwi_morphs.h"
 
 namespace democue::compare::test {
 
@@ -38,7 +39,7 @@ inline Scene ready(std::int64_t id, std::int64_t t0, std::int64_t t1,
   return {.scene_id = id, .t_start_ms = t0, .t_end_ms = t1, .ocr = std::move(ocr)};
 }
 
-// A final whose words are kWordMs long and back to back from t0.
+// A final whose words are kWordMs long and back to back from t0, tagged as Kiwi tags them.
 inline Utterance final_at(std::int64_t t0, std::string_view text, std::int64_t id = 0) {
   Utterance u;
   u.utterance_id = id;
@@ -46,7 +47,13 @@ inline Utterance final_at(std::int64_t t0, std::string_view text, std::int64_t i
   u.text = text;
   std::int64_t t = t0;
   for (const std::string& w : split_words(text)) {
-    u.words.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1});
+    u.words.push_back({
+        .text = w,
+        .t_start_ms = t,
+        .t_end_ms = t + kWordMs,
+        .prob = 1,
+        .morphs = democue::test::kiwi_morphs(w),
+    });
     t += kWordMs;
   }
   u.t_end_ms = t;

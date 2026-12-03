@@ -243,6 +243,7 @@ LoadEngines gated(GatedOcr*& ocr, bool fail) {
         .ocr = std::move(engine),
         .picture = std::make_unique<test::FakePictureEncoder>(),
         .transcribe = std::nullopt,
+        .tag_morphs = std::nullopt,
     };
   };
 }
@@ -294,6 +295,10 @@ TEST(ModelFilesTest, EveryModelStartLoadsIsFetchedByScriptsModelsTxt) {
   for (const auto name : {kOcrDetFile, kOcrRecFile, kOcrDictFile, kAsrFile}) {
     EXPECT_NE(std::ranges::find(fetched, name), fetched.end()) << name;
   }
+  // kKiwiDir is unpacked from Kiwi's release archive.
+  EXPECT_TRUE(std::ranges::any_of(fetched, [](const std::string& file) {
+    return file.starts_with("kiwi_model_") && file.ends_with(".tgz");
+  }));
 }
 
 // $DEMOCUE_MODEL_DIR first, then an installed democued's share/democue/models, then the source

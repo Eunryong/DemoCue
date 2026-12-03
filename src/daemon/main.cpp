@@ -29,6 +29,7 @@
 #include "dev_ocr.h"
 #include "dev_p4.h"
 #include "dev_run.h"
+#include "dev_tag.h"
 #include "models.h"
 #include "server.h"
 
@@ -250,6 +251,7 @@ bool run_analyze(const Flags& flags) {
           .dict = flags.at("--dict"),
           .whisper = flags.at("--model"),
           .picture = flags.at("--picture"),
+          .kiwi = flags.at("--kiwi"),
       });
   return true;
 }
@@ -260,6 +262,11 @@ bool run_report(const Flags& flags) {
       flags.at("--log-dir"),
       thresholds ? democue::compare::read_thresholds(*thresholds) : democue::compare::kThresholds,
       flags.contains("--include-ok"));
+  return true;
+}
+
+bool run_tag(const Flags& flags) {
+  democue::dev::run_dev_tag(flags.at("--log-dir"), flags.at("--kiwi"));
   return true;
 }
 
@@ -300,8 +307,8 @@ constexpr std::array<std::string_view, 9> kRunOptional{
 constexpr std::array<std::string_view, 1> kBenchRequired{"--log-dir"};
 constexpr std::array<std::string_view, 3> kBenchOptional{"--labels", "--script", "--audio"};
 constexpr std::array<std::string_view, 1> kEvalRequired{"--runs"};
-constexpr std::array<std::string_view, 7> kAnalyzeRequired{
-    "--video", "--out", "--det", "--rec", "--dict", "--picture", "--model",
+constexpr std::array<std::string_view, 8> kAnalyzeRequired{
+    "--video", "--out", "--det", "--rec", "--dict", "--picture", "--model", "--kiwi",
 };
 constexpr std::array<std::string_view, 3> kAnalyzeOptional{
     "--tts-audio",
@@ -311,6 +318,7 @@ constexpr std::array<std::string_view, 3> kAnalyzeOptional{
 constexpr std::array<std::string_view, 1> kReportRequired{"--log-dir"};
 constexpr std::array<std::string_view, 1> kReportOptional{"--thresholds"};
 constexpr std::array<std::string_view, 1> kIncludeOk{"--include-ok"};
+constexpr std::array<std::string_view, 2> kTagRequired{"--log-dir", "--kiwi"};
 constexpr std::array<std::string_view, 2> kP4Required{"--video", "--out"};
 constexpr std::array<std::string_view, 4> kP4Optional{
     "--audio-kind",
@@ -319,7 +327,7 @@ constexpr std::array<std::string_view, 4> kP4Optional{
     "--democue",
 };
 
-constexpr std::array<DevCommand, 7> kCommands{{
+constexpr std::array<DevCommand, 8> kCommands{{
     {
         .name = "ocr",
         .usage = "democued dev ocr --images <dir> --labels <dir> --det <onnx> --rec <onnx> "
@@ -363,8 +371,7 @@ constexpr std::array<DevCommand, 7> kCommands{{
         .usage =
             "democued dev analyze --video <media> [--tts-audio <media> [--tts-offset-ms <ms>]] "
             "[--script-file <txt>] --out <dir> --det <onnx> --rec <onnx> --dict <txt> --picture "
-            "<onnx> "
-            "--model <ggml.bin> [--include-ok]",
+            "<onnx> --model <ggml.bin> --kiwi <dir> [--include-ok]",
         .required = kAnalyzeRequired,
         .optional = kAnalyzeOptional,
         .switches = kIncludeOk,
@@ -377,6 +384,15 @@ constexpr std::array<DevCommand, 7> kCommands{{
         .optional = kReportOptional,
         .switches = kIncludeOk,
         .run = run_report,
+    },
+    {
+        .name = "tag",
+        .usage = "democued dev tag --log-dir <dir> --kiwi <dir> (re-tags utterances.jsonl in "
+                 "place)",
+        .required = kTagRequired,
+        .optional = {},
+        .switches = {},
+        .run = run_tag,
     },
     {
         .name = "p4",

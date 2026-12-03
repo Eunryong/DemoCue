@@ -28,7 +28,8 @@ std::string democued_stderr(const std::string& args) {
 
 std::string analyze_stderr(const std::string& offset_ms) {
   return democued_stderr("dev analyze --video none.mp4 --tts-audio none.wav --tts-offset-ms " +
-                         offset_ms + " --out none --det x --rec x --dict x --picture x --model x");
+                         offset_ms +
+                         " --out none --det x --rec x --dict x --picture x --model x --kiwi x");
 }
 
 // An audio-only run needs only the whisper model; the OCR models come all together or not at all,
@@ -61,10 +62,10 @@ TEST(DemocuedArgsTest, ScriptInsideTheOutputDirectoryIsAnArgumentError) {
   const fs::path script = out / "script.txt";
   std::ofstream(script) << "검색창에 목적지를 입력해요.\n";
   const fs::path err = democue::test::unique_temp_path("stderr");
-  const std::string command = std::string(DEMOCUED) +
-                              " dev analyze --video none.mp4 --script-file " + script.string() +
-                              " --out " + out.string() +
-                              " --det x --rec x --dict x --picture x --model x 2> " + err.string();
+  const std::string command =
+      std::string(DEMOCUED) + " dev analyze --video none.mp4 --script-file " + script.string() +
+      " --out " + out.string() + " --det x --rec x --dict x --picture x --model x --kiwi x 2> " +
+      err.string();
   // NOLINTNEXTLINE(bugprone-command-processor,cert-env33-c): runs democued as a user would
   EXPECT_NE(std::system(command.c_str()), 0);
   std::ifstream in(err);

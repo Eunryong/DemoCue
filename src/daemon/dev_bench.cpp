@@ -298,6 +298,7 @@ AsrLog read_utterances(const std::vector<cv::FileStorage>& lines) {
           .t_start_ms = static_cast<int>(w["t_start_ms"]),
           .t_end_ms = static_cast<int>(w["t_end_ms"]),
           .prob = static_cast<float>(w["prob"]),
+          .morphs = {},
       });
     }
     if (!line["asr_latency_ms"].isNone()) {

@@ -227,6 +227,7 @@ TEST_F(DaemonTest, AWorkerErrorIsAnEngineErrorForQueriesAndStopStillEnds) {
         .ocr = std::make_unique<FailingOcr>(gate),
         .picture = std::make_unique<test::FakePictureEncoder>(),
         .transcribe = std::nullopt,
+        .tag_morphs = std::nullopt,
     };
   });
   ASSERT_TRUE(start().at("ok").get<bool>());

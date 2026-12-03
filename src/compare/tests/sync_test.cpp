@@ -11,6 +11,7 @@
 #include "democue/compare/report.h"
 #include "democue/compare/snapshot.h"
 #include "democue/speech.h"
+#include "democue_test/kiwi_morphs.h"
 #include "terms.h"
 
 namespace democue::compare {
@@ -42,7 +43,13 @@ SyncScore score(const std::vector<Scene>& scenes, std::int64_t start, const std:
   std::vector<Word> words;
   std::int64_t t = start;
   for (const std::string& w : split_words(text)) {
-    words.push_back({.text = w, .t_start_ms = t, .t_end_ms = t + kWordMs, .prob = 1});
+    words.push_back({
+        .text = w,
+        .t_start_ms = t,
+        .t_end_ms = t + kWordMs,
+        .prob = 1,
+        .morphs = democue::test::kiwi_morphs(w),
+    });
     t += kWordMs;
   }
   UnitTerms unit{.terms = content_terms(words), .rows = {}};

@@ -19,6 +19,7 @@
 #include "democue/ocr.h"
 #include "democue/speech.h"
 #include "democue_test/fake_picture.h"
+#include "democue_test/kiwi_morphs.h"
 #include "models.h"
 #include "wav_file.h"
 
@@ -102,8 +103,15 @@ Engines fake_engines() {
                     .t_start_ms = origin_ms,
                     .t_end_ms = origin_ms + kWordMs,
                     .prob = kProb,
+                    .morphs = {},
                 },
             };
+          },
+      .tag_morphs =
+          [](std::span<Word> words) {
+            for (Word& w : words) {
+              w.morphs = democue::test::kiwi_morphs(w.text);
+            }
           },
   };
 }

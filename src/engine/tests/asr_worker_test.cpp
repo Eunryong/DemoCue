@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <opencv2/core.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -14,6 +15,7 @@
 #include "democue/audio_ring.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
+#include "democue/morphs.h"
 #include "democue/session_log.h"
 #include "democue/speech.h"
 #include "fake_clock.h"
@@ -27,7 +29,7 @@ using std::chrono::milliseconds;
 constexpr float kSpeechLevel = 0.1F;  // -20 dBFS, well above the VAD threshold
 constexpr milliseconds kDecodeTime{250};
 
-AsrOptions real_time() { return {.speed = 1.0, .intents = {}}; }
+AsrOptions real_time() { return {.speed = 1.0, .intents = {}, .tag_morphs = std::nullopt}; }
 
 void write_ms(AudioRing& ring, std::int64_t ms, float level) {
   ring.write(std::vector<float>(static_cast<std::size_t>(ms * kSamplesPerMs), level));
@@ -66,7 +68,13 @@ class FakeAsr {
       calls_.push_back({.samples = pcm.size(), .origin_ms = origin_ms});
       clock_.advance(kDecodeTime);
       return std::vector<Word>{
-          {.text = "말", .t_start_ms = origin_ms, .t_end_ms = origin_ms + kWordMs, .prob = kProb},
+          {
+              .text = "말",
+              .t_start_ms = origin_ms,
+              .t_end_ms = origin_ms + kWordMs,
+              .prob = kProb,
+              .morphs = {},
+          },
       };
     };
   }
@@ -164,6 +172,32 @@ TEST_F(AsrWorkerTest, PartialsFollowLiveAudioThatIsKeptUpWith) {
   EXPECT_EQ(metrics_.asr_partial_skipped.load(), 0U);
 }
 
+// Comparison 2 reads morphemes from finals only, so partials are not tagged.
+TEST_F(AsrWorkerTest, FinalsAreLoggedWithTheirMorphemesAndPartialsWithout) {
+  constexpr std::int64_t kChunkMs = 100;
+  constexpr int kSpeechChunks = 10;
+  constexpr int kTailChunks = 6;
+  AudioRing ring(AudioBackpressure::kDrop);
+  const TagMorphs every_word = [](std::span<Word> words) {
+    for (Word& w : words) {
+      w.morphs = {{.form = w.text, .tag = "NNG", .begin = 0, .end = 1}};
+    }
+  };
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(),
+                   {.speed = 1.0, .intents = {}, .tag_morphs = every_word});
+  for (int i = 0; i < kSpeechChunks + kTailChunks; ++i) {
+    write_ms(ring, kChunkMs, i < kSpeechChunks ? kSpeechLevel : 0);
+    clock_.advance(milliseconds(kChunkMs));
+    worker.drain(clock_);
+  }
+  const auto lines = logged(log_, dir_);
+  ASSERT_EQ(lines.size(), 3U);
+  EXPECT_EQ(lines.at(0)["words"][0]["morphs"].size(), 0U);
+  EXPECT_EQ(static_cast<std::string>(lines.at(2)["status"]), "final");
+  ASSERT_EQ(lines.at(2)["words"][0]["morphs"].size(), 1U);
+  EXPECT_EQ(static_cast<std::string>(lines.at(2)["words"][0]["morphs"][0][0]), "말");
+}
+
 TEST_F(AsrWorkerTest, OfflineRunsDecodeFinalsOnlyAndLogNoLatency) {
   AudioRing ring(AudioBackpressure::kBlock);
   write_one_sentence(ring);
@@ -218,7 +252,8 @@ TEST_F(AsrWorkerTest, EachFinalRealignsTheIntentsWhoseWindowHoldsIt) {
       {.intent_id = 1, .text = "말", .t_start_ms = 60'000, .t_end_ms = 61'000},
   };
   AudioRing ring(AudioBackpressure::kDrop);
-  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(), {.speed = 1.0, .intents = intents});
+  AsrWorker worker(ring, log_, metrics_, asr_.transcribe(),
+                   {.speed = 1.0, .intents = intents, .tag_morphs = std::nullopt});
   write_one_sentence(ring);
   worker.drain(clock_);
   write_one_sentence(ring);

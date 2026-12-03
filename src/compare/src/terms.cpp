@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -10,19 +11,12 @@
 #include <vector>
 
 #include "democue/compare/normalize.h"
+#include "democue/shared/utf8.h"
 #include "democue/speech.h"
 #include "hangul.h"
 
 namespace democue::compare {
 namespace {
-
-// Josa and the connective 지 ("남기지 않습니다"), longest first so "에서는" wins over "는".
-constexpr auto kParticles = std::to_array<std::u32string_view>({
-    U"에서는", U"에서도", U"으로는", U"에게는", U"까지는", U"부터는", U"에서", U"에게", U"한테",
-    U"으로",   U"까지",   U"부터",   U"처럼",   U"보다",   U"마다",   U"에는", U"과는", U"와는",
-    U"이나",   U"은",     U"는",     U"이",     U"가",     U"을",     U"를",   U"에",   U"로",
-    U"와",     U"과",     U"의",     U"도",     U"만",     U"지",
-});
 
 // Endings of polite or connective predicates; a word ending so is a verb or adjective, which a
 // screen rarely shows as written ("보여줘요", "고르면", "확인하고").
@@ -85,6 +79,18 @@ constexpr auto kCounters = std::to_array<std::u32string_view>({
     U"킬로미터",
 });
 
+// Kiwi's punctuation tags: whisper leaves quotes, commas and full stops on its words.
+constexpr auto kSymbolTags = std::to_array<std::string_view>({
+    "SF",
+    "SP",
+    "SS",
+    "SSO",
+    "SSC",
+    "SE",
+    "SO",
+    "SW",
+});
+
 constexpr std::size_t kMinTermChars = 2;
 constexpr int kTailRieul = 8;  // ㄹ in the Unicode tail order (hangul.h)
 
@@ -96,15 +102,20 @@ bool contains(std::span<const std::u32string_view> table, std::u32string_view wo
   return std::ranges::find(table, word) != table.end();
 }
 
+bool has_tag(std::span<const std::string_view> tags, const Morph& m) {
+  return std::ranges::find(tags, m.tag) != tags.end();
+}
+
+// JKS, JKC, JKG, JKO, JKB, JKV, JKQ, JX and JC.
+bool is_particle(const Morph& m) { return m.tag.starts_with('J'); }
+
 bool has_digit(std::u32string_view word) {
   return std::ranges::any_of(word, [](char32_t c) { return c >= U'0' && c <= U'9'; });
 }
 
-// A counter alone or with a particle ("건이"); "시작" starts like "시" but is a word of its own.
-bool is_counter_word(std::u32string_view word) {
-  return std::ranges::any_of(kCounters, [&](std::u32string_view c) {
-    return word.starts_with(c) &&
-           (word.size() == c.size() || contains(kParticles, word.substr(c.size())));
+bool is_number(std::u32string_view word) {
+  return !word.empty() && std::ranges::all_of(word, [](char32_t c) {
+    return (c >= U'0' && c <= U'9') || c == U'.';
   });
 }
 
@@ -122,50 +133,77 @@ bool final_consonant_rules_out_predicate(std::u32string_view word) {
   return word.ends_with(U'서') && tail != 0 && before != U'면';
 }
 
-bool is_number(std::u32string_view word) {
-  return !word.empty() && std::ranges::all_of(word, [](char32_t c) {
-    return (c >= U'0' && c <= U'9') || c == U'.';
-  });
+// Where the particles Kiwi found at the end of a word start, in code points of its text
+// (punctuation after them aside); none when it ends in no particle.
+std::optional<std::size_t> particles_start(const std::vector<Morph>& morphs) {
+  std::size_t end = morphs.size();
+  while (end > 0 && has_tag(kSymbolTags, morphs.at(end - 1))) {
+    --end;
+  }
+  std::size_t k = end;
+  while (k > 0 && is_particle(morphs.at(k - 1))) {
+    --k;
+  }
+  if (k == end) {
+    return std::nullopt;
+  }
+  // A particle fused into the syllable before it ("얘긴" = 얘기 + ㄴ) leaves that syllable whole.
+  const auto begin = static_cast<std::size_t>(morphs.at(k).begin);
+  const std::size_t after = k > 0 ? static_cast<std::size_t>(morphs.at(k - 1).end) : 0;
+  return std::max(begin, after);
 }
 
-// Strips one particle. A one-syllable particle is kept when it would leave one syllable ("속도"
-// is a noun, not "속" + "도"); a longer one leaving one syllable marks a bound noun ("후에는").
-// Returns empty for a word that is only a bound noun plus particle.
-std::u32string strip_particle(std::u32string word) {
-  const auto* particle = std::ranges::find_if(kParticles, [&](std::u32string_view p) {
-    return word.size() > p.size() && word.ends_with(p);
-  });
-  if (particle == kParticles.end()) {
-    return word;
+// `utf8` from code point `first` on.
+std::string from_code_point(const std::string& utf8, std::size_t first) {
+  std::size_t seen = 0;
+  for (std::size_t i = 0; i < utf8.size(); ++i) {
+    if ((static_cast<unsigned char>(utf8.at(i)) & kContinuationMask) != kContinuationTag &&
+        seen++ == first) {
+      return utf8.substr(i);
+    }
   }
-  const std::size_t rest = word.size() - particle->size();
-  if (rest >= kMinTermChars) {
-    word.resize(rest);
-    return word;
-  }
-  return particle->size() == 1 ? word : std::u32string();
+  return {};
 }
 
-std::u32string term_of(std::u32string word) {
-  if (has_digit(word)) {
-    return strip_particle(std::move(word));
+// A heard word normalized in its sentence, with the particles Kiwi found at its end cut off. The
+// particles are normalized on their own and cut when the word ends with them: normalize() rewrites
+// numbers across words ("두 번이" -> "2", "회이") but leaves a particle as it was.
+struct Analyzed {
+  std::u32string stem;
+  bool tagged = false;
+  bool cut = false;
+};
+
+Analyzed analyze(const Word& word, std::u32string norm) {
+  if (word.morphs.empty()) {
+    return {.stem = std::move(norm), .tagged = false, .cut = false};
   }
-  // A particle of two or more syllables goes first: "에서", "보다", "에게" end like the
-  // predicates "-서", "-다", "-게", so "지도에서" would otherwise be dropped as a verb.
-  const auto* long_particle = std::ranges::find_if(kParticles, [&](std::u32string_view p) {
-    return p.size() > 1 && word.size() >= p.size() + kMinTermChars && word.ends_with(p);
-  });
-  if (long_particle != kParticles.end()) {
-    word.resize(word.size() - long_particle->size());
-  } else if (ends_with_any(word, kPredicateEndings) && !contains(kPredicateLookalikes, word) &&
-             !final_consonant_rules_out_predicate(word)) {
+  bool cut = false;
+  if (const std::optional<std::size_t> start = particles_start(word.morphs)) {
+    const std::u32string tail = normalize(std::array{from_code_point(word.text, *start)}).chars;
+    if (norm.ends_with(tail)) {
+      norm.resize(norm.size() - tail.size());
+      cut = true;
+    }
+  }
+  return {.stem = std::move(norm), .tagged = true, .cut = cut};
+}
+
+bool is_counter(const Analyzed& word) { return word.tagged && contains(kCounters, word.stem); }
+
+bool is_predicate(const Analyzed& word) {
+  // A particle Kiwi found marks a noun, even one ending like "-서" ("지도에서").
+  return !word.cut && ends_with_any(word.stem, kPredicateEndings) &&
+         !contains(kPredicateLookalikes, word.stem) &&
+         !final_consonant_rules_out_predicate(word.stem);
+}
+
+std::u32string term_of(const Analyzed& word) {
+  if (!word.tagged || is_predicate(word) || word.stem.size() < kMinTermChars ||
+      contains(kStopwords, word.stem)) {
     return {};
   }
-  word = strip_particle(std::move(word));
-  if (word.size() < kMinTermChars || contains(kStopwords, word)) {
-    return {};
-  }
-  return word;
+  return word.stem;
 }
 
 }  // namespace
@@ -177,19 +215,28 @@ std::vector<Term> content_terms(std::span<const Word> heard) {
     texts.push_back(w.text);
   }
   const NormText norm = normalize(texts);
-  std::vector<std::u32string> words(heard.size());
+  std::vector<std::u32string> normalized(heard.size());
   for (std::size_t k = 0; k < norm.chars.size(); ++k) {
-    words.at(norm.src.at(k)) += norm.chars.at(k);
+    normalized.at(norm.src.at(k)) += norm.chars.at(k);
+  }
+  std::vector<Analyzed> words;
+  words.reserve(heard.size());
+  for (std::size_t i = 0; i < heard.size(); ++i) {
+    words.push_back(analyze(heard.subspan(i).front(), std::move(normalized.at(i))));
   }
   std::vector<Term> terms;
   for (std::size_t i = 0; i < words.size(); ++i) {
     const std::size_t first = i;
-    // A numeral and its counter spoken as two words ("두 번" -> "2", "회") form one term.
-    if (is_number(words.at(i)) && i + 1 < words.size() && is_counter_word(words.at(i + 1))) {
-      words.at(i) += words.at(i + 1);
-      ++i;
+    std::u32string term;
+    if (!has_digit(words.at(i).stem)) {
+      term = term_of(words.at(i));
+    } else if (words.at(i).tagged) {
+      term = words.at(i).stem;
+      // A numeral and its counter spoken as two words ("두 번" -> "2", "회") form one term.
+      if (is_number(term) && i + 1 < words.size() && is_counter(words.at(i + 1))) {
+        term += words.at(++i).stem;
+      }
     }
-    std::u32string term = term_of(std::move(words.at(first)));
     if (!term.empty()) {
       terms.push_back({
           .norm = std::move(term),

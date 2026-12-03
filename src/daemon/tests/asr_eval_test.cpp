@@ -93,13 +93,20 @@ TEST(EdgeErrorsTest, PairsCommaWordsWithPausesOnlyWhenTheyMatchOneToOne) {
   constexpr std::int64_t kEarly = 20;
   constexpr std::int64_t kLate = 50;
   const std::vector<Word> words{
-      {.text = "길벗과", .t_start_ms = kOnsetMs + kEarly, .t_end_ms = 250, .prob = 1},
-      {.text = "포롱,", .t_start_ms = 250, .t_end_ms = kPauseStartMs - kEarly, .prob = 1},
+      {.text = "길벗과", .t_start_ms = kOnsetMs + kEarly, .t_end_ms = 250, .prob = 1, .morphs = {}},
+      {
+          .text = "포롱,",
+          .t_start_ms = 250,
+          .t_end_ms = kPauseStartMs - kEarly,
+          .prob = 1,
+          .morphs = {},
+      },
       {
           .text = "오늘도",
           .t_start_ms = kPauseEndMs + kLate,
           .t_end_ms = kOffsetMs + kLate,
           .prob = 1,
+          .morphs = {},
       },
   };
   SpeechAnchors anchors{.onset_ms = kOnsetMs, .offset_ms = kOffsetMs, .pauses = {}};

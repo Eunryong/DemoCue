@@ -178,6 +178,24 @@ struct UtteranceLog {
   std::int64_t last_t_ms = 0;  // partials included
 };
 
+// Logs written before Kiwi tagging (D-7) have none, so their words give no terms.
+std::vector<Morph> morphs_of(const json& word) {
+  std::vector<Morph> morphs;
+  for (const json& m : word.value("morphs", json::array())) {
+    Morph morph{
+        .form = m.at(0).get<std::string>(),
+        .tag = m.at(1).get<std::string>(),
+        .begin = m.at(2).get<std::int32_t>(),
+        .end = m.at(3).get<std::int32_t>(),
+    };
+    if (morph.begin < 0 || morph.end < morph.begin) {
+      throw std::invalid_argument("morpheme " + m.dump() + " has no span in its word");
+    }
+    morphs.push_back(std::move(morph));
+  }
+  return morphs;
+}
+
 Utterance final_utterance(const json& line) {
   Utterance u{
       .utterance_id = line.at("utterance_id").get<std::int64_t>(),
@@ -195,6 +213,7 @@ Utterance final_utterance(const json& line) {
         .t_start_ms = w.at("t_start_ms").get<std::int64_t>(),
         .t_end_ms = w.at("t_end_ms").get<std::int64_t>(),
         .prob = w.at("prob").get<float>(),
+        .morphs = morphs_of(w),
     });
   }
   return u;

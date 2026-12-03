@@ -7,6 +7,7 @@ add_library(democue_engine STATIC
   src/engine.cpp
   src/asr/asr_worker.cpp
   src/asr/group_words.cpp
+  src/asr/kiwi_tagger.cpp
   src/asr/speech_segmenter.cpp
   src/asr/whisper_model.cpp
   src/core/audio_ring.cpp
@@ -27,7 +28,7 @@ target_include_directories(democue_engine SYSTEM PRIVATE ${FFMPEG_INCLUDE_DIRS})
 target_link_libraries(democue_engine
   PUBLIC democue_shared democue_speech democue_compare
     opencv_core opencv_videoio onnxruntime::onnxruntime
-  PRIVATE opencv_imgproc whisper ${FFMPEG_LIBRARIES})
+  PRIVATE opencv_imgproc whisper kiwi::kiwi ${FFMPEG_LIBRARIES})
 target_compile_definitions(democue_engine PRIVATE DEMOCUE_VERSION="${PROJECT_VERSION}")
 target_compile_options(democue_engine PRIVATE ${DEMOCUE_WARNINGS})
 

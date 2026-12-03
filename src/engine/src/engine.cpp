@@ -19,6 +19,7 @@
 #include "democue/audio_ring.h"
 #include "democue/frame_queue.h"
 #include "democue/metrics.h"
+#include "democue/morphs.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
 #include "democue/session_clock.h"
@@ -107,8 +108,8 @@ struct Engine::Video {
 
 // T4 and T5. The source comes after the ring, so its thread is joined before the ring goes.
 struct Engine::Audio {
-  Audio(const EngineConfig& config, Transcribe transcribe, SessionLog& log,
-        PipelineMetrics& metrics)
+  Audio(const EngineConfig& config, Transcribe transcribe, std::optional<TagMorphs> tag_morphs,
+        SessionLog& log, PipelineMetrics& metrics)
       : ring(config.speed ? AudioBackpressure::kDrop : AudioBackpressure::kBlock),
         source(opened(EngineError::Kind::kSourceUnavailable,
                       [&] {
@@ -116,7 +117,11 @@ struct Engine::Audio {
                                                config.audio_offset_ms);
                       })),
         worker(ring, log, metrics, std::move(transcribe),
-               {.speed = config.speed, .intents = config.intents}) {}
+               {
+                   .speed = config.speed,
+                   .intents = config.intents,
+                   .tag_morphs = std::move(tag_morphs),
+               }) {}
 
   AudioRing ring;
   FileAudioSource source;
@@ -132,7 +137,8 @@ Engine::Engine(const EngineConfig& config, Engines engines)
     video_ = std::make_unique<Video>(config, engines, log_, metrics_);
   }
   if (engines.transcribe) {
-    audio_ = std::make_unique<Audio>(config, std::move(*engines.transcribe), log_, metrics_);
+    audio_ = std::make_unique<Audio>(config, std::move(*engines.transcribe),
+                                     std::move(engines.tag_morphs), log_, metrics_);
   }
 }
 
