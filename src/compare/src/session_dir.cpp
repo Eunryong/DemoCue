@@ -92,12 +92,31 @@ std::array<std::array<float, 2>, 4> quad(const json& corners) {
 
 OcrResult ocr_result(const json& line) {
   const json& image = line.at("image");
-  OcrResult ocr{.image_w = image.at(0).get<int>(), .image_h = image.at(1).get<int>(), .blocks = {}};
+  OcrResult ocr{
+      .image_w = image.at(0).get<int>(),
+      .image_h = image.at(1).get<int>(),
+      .blocks = {},
+      .pictures = {},
+  };
   for (const json& block : line.at("blocks")) {
     ocr.blocks.push_back({
         .text = block.at("text").get<std::string>(),
         .confidence = block.at("confidence").get<float>(),
         .box = bounding_box(quad(block.at("box"))),
+    });
+  }
+  for (const json& picture : line.value("pictures", json::array())) {
+    const json& box = picture.at("box");
+    ocr.pictures.push_back({
+        .cls = picture.at("class").get<std::string>(),
+        .score = picture.at("score").get<float>(),
+        .box =
+            {
+                .x = box.at(0).get<int>(),
+                .y = box.at(1).get<int>(),
+                .w = box.at(2).get<int>(),
+                .h = box.at(3).get<int>(),
+            },
     });
   }
   return ocr;

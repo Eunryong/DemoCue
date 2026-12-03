@@ -19,6 +19,7 @@
 #include "democue/metrics.h"
 #include "democue/ocr.h"
 #include "democue/ocr_worker.h"
+#include "democue/picture.h"
 #include "democue/shared/log_names.h"
 #include "democue/speech.h"
 #include "democue/vision.h"
@@ -123,7 +124,9 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
       .latency_ms = 1150,
       .detect_ms = 90,
       .recognize_ms = 240,
+      .picture_ms = 0,
       .blocks = {{.text = "도착 \"5분\" \\\t", .confidence = 0.9814F, .box = box}},
+      .pictures = {},
   };
   const TempDir dir;
   PipelineMetrics metrics;
@@ -151,6 +154,33 @@ TEST(SessionLogTest, WritesOcrResultsAndDropsAsSceneOcrLines) {
   EXPECT_EQ(static_cast<int>(dropped["scene_id"]), 4);
   EXPECT_EQ(static_cast<std::string>(dropped["ocr_status"]), "dropped");
   EXPECT_EQ(static_cast<std::string>(dropped["reason"]), "superseded");
+}
+
+TEST(SessionLogTest, WritesEveryPictureClassWithItsScoreAndBox) {
+  constexpr std::int64_t kPictureMs = 38;
+  constexpr float kMapScore = 0.2446F;
+  const cv::Rect map_box(80, 60, 137, 77);
+  OcrReady ready;
+  ready.picture_ms = kPictureMs;
+  ready.pictures.at(1) = {.score = kMapScore, .box = map_box};
+  const TempDir dir;
+  PipelineMetrics metrics;
+  SessionLog log(dir.path(), metrics, Backpressure::kDropOldest);
+  log.record(ready);
+  log.write_events();
+
+  const auto lines = read_lines(dir.path() / "scenes.jsonl");
+  ASSERT_EQ(lines.size(), 1U);
+  const cv::FileStorage result = parse(lines.at(0));
+  EXPECT_EQ(static_cast<int>(result["picture_ms"]), kPictureMs);
+  const cv::FileNode pictures = result["pictures"];
+  ASSERT_EQ(pictures.size(), kPictureClassCount);
+  EXPECT_EQ(static_cast<std::string>(pictures[0]["class"]), kPictureClasses.at(0));
+  const cv::FileNode map = pictures[1];
+  EXPECT_EQ(static_cast<std::string>(map["class"]), kPictureClasses.at(1));
+  EXPECT_NEAR(static_cast<double>(map["score"]), kMapScore, 1e-4);
+  EXPECT_EQ(static_cast<int>(map["box"][0]), map_box.x);
+  EXPECT_EQ(static_cast<int>(map["box"][3]), map_box.height);
 }
 
 TEST(SessionLogTest, LeavesOutTheLatencyWhenTheSceneStartIsUnknown) {

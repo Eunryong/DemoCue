@@ -91,7 +91,9 @@ CheckStatus status_at(const Snapshot& snapshot, const TimedIntent& intent, const
   return check_status(snapshot, intent, check_at(snapshot, intent, live.now_ms), live, kThresholds);
 }
 
-TEST(IntentUnitTest, ArrivalIntentHeardAsSaidOverTheDrivingScreenIsContent) {
+// The session shows the arrival words nowhere, so the mismatch is off_screen (analyze_test has
+// the content case).
+TEST(IntentUnitTest, ArrivalIntentHeardAsSaidOverTheDrivingScreenIsOffScreen) {
   const NarrationCheck check = check_at(arrival_snapshot(), arrival_intent(), 15100);
   EXPECT_EQ(timing_of(check).intent_id, kArrivalIntentId);
   EXPECT_EQ(timing_of(check).delay_ms, std::optional<std::int64_t>(350));
@@ -104,7 +106,7 @@ TEST(IntentUnitTest, ArrivalIntentHeardAsSaidOverTheDrivingScreenIsContent) {
   EXPECT_EQ(sync.score, 0.0);
   EXPECT_EQ(unmatched(sync), (std::vector<std::string>{"도착", "점수"}));
   EXPECT_EQ(sync.scene_id, std::optional<std::int64_t>(kDrivingSceneId));
-  EXPECT_EQ(check.cause, Cause::kContent);
+  EXPECT_EQ(check.cause, Cause::kOffScreen);
 }
 
 // design.md 8.5 "TTS 오독", with a word T_word 0.8 tells apart.

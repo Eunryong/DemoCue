@@ -24,7 +24,7 @@ constexpr int kColumnWidth = 300;
 constexpr int kRowHeight = 40;
 
 Scene ready(std::int64_t id, std::int64_t t0, std::int64_t t1, std::vector<std::string> texts) {
-  OcrResult ocr{.image_w = kWidth, .image_h = kHeight, .blocks = {}};
+  OcrResult ocr{.image_w = kWidth, .image_h = kHeight, .blocks = {}, .pictures = {}};
   int y = 0;
   for (std::string& text : texts) {
     ocr.blocks.push_back({
@@ -66,6 +66,48 @@ SyncScore score(const std::vector<Scene>& scenes, std::int64_t start, const std:
 MatchedBlock match_of(const TermEvidence& term) {
   EXPECT_TRUE(term.match.has_value()) << term.term;
   return term.match.value_or(MatchedBlock{});
+}
+
+constexpr Box kPictureBox{.x = 10, .y = 20, .w = 30, .h = 40};
+
+Scene with_picture(Scene scene, std::string cls, float score) {
+  std::get<OcrResult>(scene.ocr).pictures.push_back(
+      {.cls = std::move(cls), .score = score, .box = kPictureBox});
+  return scene;
+}
+
+MatchedPicture picture_of(const TermEvidence& term) {
+  EXPECT_TRUE(term.picture.has_value()) << term.term;
+  return term.picture.value_or(MatchedPicture{});
+}
+
+TEST(SyncTest, APictureTheNarrationNamesMatchesWithoutScreenText) {
+  const SyncScore sync = score({with_picture(ready(0, 0, 8000, {"서울숲 가는 길"}), "map", 0.25F)},
+                               1000, "지도에서 서울숲 가는 길을 보여줘요");
+  ASSERT_FALSE(sync.terms.empty());
+  const TermEvidence& map = sync.terms.front();
+  EXPECT_EQ(map.term, "지도");
+  EXPECT_FALSE(map.match.has_value());
+  const MatchedPicture picture = picture_of(map);
+  EXPECT_EQ(picture.scene_id, 0);
+  EXPECT_EQ(picture.picture.cls, "map");
+  EXPECT_EQ(picture.picture.box.w, kPictureBox.w);
+  EXPECT_TRUE(sync.ok);
+}
+
+TEST(SyncTest, APictureUnderItsClassThresholdDoesNotMatch) {
+  const SyncScore sync = score({with_picture(ready(0, 0, 8000, {"서울숲 가는 길"}), "map", 0.15F)},
+                               1000, "지도에서 서울숲 가는 길을 보여줘요");
+  ASSERT_FALSE(sync.terms.empty());
+  EXPECT_FALSE(sync.terms.front().picture.has_value());
+  EXPECT_FALSE(sync.terms.front().match.has_value());
+}
+
+TEST(SyncTest, OnlyTheNamedClassCounts) {
+  const SyncScore sync = score({with_picture(ready(0, 0, 8000, {"서울숲 가는 길"}), "chart", 0.9F)},
+                               1000, "지도에서 서울숲 가는 길을 보여줘요");
+  ASSERT_FALSE(sync.terms.empty());
+  EXPECT_FALSE(sync.terms.front().picture.has_value());
 }
 
 TEST(SyncTest, NothingOnTheScreenMatchesTheArrivalNarration) {

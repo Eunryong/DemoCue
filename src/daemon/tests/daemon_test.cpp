@@ -20,6 +20,7 @@
 #include "democue/engine.h"
 #include "democue/ocr.h"
 #include "democue/protocol/runtime.h"
+#include "democue_test/fake_picture.h"
 #include "democue_test/schema.h"
 #include "democue_test/temp_path.h"
 #include "fake_engines.h"
@@ -224,6 +225,7 @@ TEST_F(DaemonTest, AWorkerErrorIsAnEngineErrorForQueriesAndStopStillEnds) {
   make_daemon([&gate](const ModelFiles& /*files*/) {
     return Engines{
         .ocr = std::make_unique<FailingOcr>(gate),
+        .picture = std::make_unique<test::FakePictureEncoder>(),
         .transcribe = std::nullopt,
         .tag_nouns = std::nullopt,
     };

@@ -209,6 +209,19 @@ TEST(ParseTest, ReadsLinesAndProblemItems) {
   EXPECT_FALSE(r.dropped_total.has_value());
 }
 
+TEST(ParseTest, OffScreenItemIsNotAProblem) {
+  const Report r = report(check(500, "content_sync", "off_screen"));
+  EXPECT_EQ(r.ok_checks, 1U);
+  EXPECT_TRUE(r.problems.empty());
+}
+
+TEST(ParseTest, PictureSentenceSetIsKnown) {
+  EXPECT_EQ(parse_run_labels(R"({"variant":"e5_car","set":"E5","split":"tune","units":[],)"
+                             R"("scenes":[]})")
+                .set,
+            "E5");
+}
+
 TEST(ParseTest, MalformedFilesThrow) {
   EXPECT_ANY_THROW(parse_run_labels("{"));
   EXPECT_ANY_THROW(parse_run_labels(R"({"variant":"v","set":"E9","split":"tune","units":[],)"

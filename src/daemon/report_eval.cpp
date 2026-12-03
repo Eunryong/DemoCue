@@ -85,7 +85,8 @@ void add_item(const json& item, Report& report) {
         {.t_ms = t_ms, .kind = item.at("evidence").at("kind").get<std::string>()});
   } else if (type == wire_name(ItemType::kSpeechFidelity) ||
              type == wire_name(ItemType::kContentSync)) {
-    if (cause == wire_name(Cause::kNone)) {
+    // off_screen is reported for the agent but is not a failure (owner decision 2026-12-02).
+    if (cause == wire_name(Cause::kNone) || cause == wire_name(Cause::kOffScreen)) {
       ++report.ok_checks;
       return;
     }
@@ -258,7 +259,7 @@ RunLabels parse_run_labels(std::string_view text) {
       .units = {},
       .scenes = {},
   };
-  constexpr std::array<std::string_view, 5> kSets{"E0", "E1", "E2", "E3", "E4"};
+  constexpr std::array<std::string_view, 6> kSets{"E0", "E1", "E2", "E3", "E4", "E5"};
   if (std::ranges::find(kSets, labels.set) == kSets.end() ||
       (labels.split != "tune" && labels.split != "eval")) {
     throw std::runtime_error("unknown set or split in " + labels.variant);

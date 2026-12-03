@@ -65,6 +65,9 @@ TEST(ReportJsonTest, ContentSyncItemCarriesTermsShiftProbeAndUiTextOnly) {
   EXPECT_EQ(screen.at("matched_terms"), json::parse(R"([{"term":"도착","block_id":"3:0",
                                                          "ocr_text":"도착 5분","similarity":0.95}])"));
   EXPECT_EQ(screen.at("unmatched_terms"), json({"남았"}));
+  EXPECT_EQ(screen.at("matched_pictures"),
+            json::parse(R"([{"term":"지도","scene_id":3,"class":"map","score":0.25,
+                             "box":[1,2,3,4]}])"));
   EXPECT_EQ(screen.at("shift_probe"),
             json::parse(R"({"best_shift_ms":-3000,"score_at_best":0.9})"));
   ASSERT_EQ(evidence.at("consistency").size(), 1U);

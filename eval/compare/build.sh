@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the stage-5 comparison eval sets E0-E4 (design.md 10.1): media in eval/datasets/compare/
+# Builds the stage-5 comparison eval sets E0-E4 (design.md 10.1) and E5 (picture sentences): media in eval/datasets/compare/
 # (gitignored), labels in labels/, scripts in scripts/. Sources: eval/synthetic/<app>/timeline.json,
 # the narration aiffs and videos in eval/datasets/synthetic/<app>/, e2_swaps.tsv, e3_edits.tsv and
 # e4/<app>/ (shot HTML + scenes.json). Every run regenerates everything it builds.
-# Usage: build.sh [all|scripts|e0|e1|e2|e3|e4|verify]   (all = every set, then verify; e1 shifts the
+# Usage: build.sh [all|scripts|e0|e1|e2|e3|e4|e5|verify]   (all = every set, then verify; e1 shifts the
 # narration mix that e0 writes, so run e0 first)
 set -euo pipefail
 
@@ -36,12 +36,17 @@ def fits($line; $i; $e):
   if $e > slot_end($i) then error("line \($line) at slot \($i) ends at \($e) ms, after \(slot_end($i))")
   else . end;
 def e0: [.lines[] | unit(.; .text; .start; .start + .dur; "none"; [])];
-def e1($shift): .video_ms as $v | [.lines[] | (.start + $shift) as $s | ($s + .dur) as $e
-  | ($s < 0 or $e > $v) as $cut
+# The shot playing at time t: the last one that has started.
+def shot_at($t): [.lines[] | select(.shot_start <= $t)] | length - 1;
+# A line spoken early while the shot before its own is playing announces the next step, which is
+# not a mismatch (owner decision 2026-12-02); further ahead, or late, it is.
+def announces($l; $s): $s < $l.start and ($l.line - shot_at($s)) <= 1;
+def e1($shift): . as $b | .video_ms as $v | [.lines[] | (.start + $shift) as $s | ($s + .dur) as $e
+  | . as $l | ($s < 0 or $e > $v) as $cut | ($b | announces($l; $s)) as $early
   | unit(.; (if $e <= 0 or $s >= $v then "" else .text end);
       ([[$s, 0] | max, $v] | min); ([[$e, 0] | max, $v] | min);
-      (if $cut then "excluded" else "content_sync" end);
-      (if $cut then [] else ["screen_timing", "tts"] end))
+      (if $cut then "excluded" elif $early then "none" else "content_sync" end);
+      (if $cut or $early then [] else ["screen_timing", "tts"] end))
     + {detectable: (($s >= .shot_start - 1000 and $e <= .shot_end + 1000) | not)}];
 def e2($pairs): . as $b
   | if ($pairs | flatten | length) != ($pairs | flatten | unique | length) then error("a line is in two swaps")
@@ -52,7 +57,7 @@ def e2($pairs): . as $b
   | ($pairs | map(., reverse) | map({key: (.[0] | tostring), value: .[1]}) | from_entries) as $slot
   | [.lines[] | ($slot[.line | tostring] // .line) as $i | $b.lines[$i].start as $s
     | . as $l | ($b | fits($l.line; $i; $s + $l.dur)) as $_
-    | if $i == .line then unit(.; .text; $s; $s + .dur; "none"; [])
+    | if $i == .line or $i == .line - 1 then unit(.; .text; $s; $s + .dur; "none"; [])
       else unit(.; .text; $s; $s + .dur; "content_sync"; ["screen_timing", "content"]) end];
 def tokens: gsub("[.,!?]"; "") | split(" ") | map(select(. != ""));
 def check_diffs($spoken; $diffs): tokens
@@ -66,6 +71,13 @@ def e3($edits): . as $b | ($edits | map({key: (.line | tostring), value: .}) | f
     | if $x == null then unit(.; .text; .start; .start + .dur; "none"; [])
       else (.text | check_diffs($x.spoken; $x.diffs)) as $_ | . as $l | ($b | fits($l.line; $l.line; $l.start + $x.dur)) as $_
         | unit(.; $x.spoken; .start; .start + $x.dur; "speech_fidelity"; ["tts"]) + {expected_diffs: $x.diffs}
+      end];
+def e5($edits): . as $b | ($edits | map({key: (.line | tostring), value: .}) | from_entries) as $ed
+  | [.lines[] | $ed[.line | tostring] as $x
+    | if $x == null then unit(.; .text; .start; .start + .dur; "none"; [])
+      else . as $l | ($b | fits($l.line; $l.line; $l.start + $x.dur)) as $_
+        | unit({line: .line, text: $x.spoken}; $x.spoken; .start; .start + $x.dur; $x.expected;
+            (if $x.expected == "none" then [] else ["content"] end))
       end];
 def e4($scenes; $still; $step):
   [$scenes | to_entries[] | {shot: .value.shot, t_start_ms: (.key * $step), t_end_ms: (.key * $step + $still),
@@ -215,6 +227,30 @@ build_e3() {
   done
 }
 
+# The original video with some lines re-synthesized as picture sentences (e5_pictures.tsv). The
+# script holds the new lines, so comparison 1 passes and only comparison 2 is tested.
+build_e5() {
+  local app v T line spoken expected f edits over
+  for app in "${APPS[@]}"; do
+    v="e5_$app"; mkdir -p "$OUT/$v"
+    T=$(stream_dur "$SRC/$app/$app.mp4" v)
+    edits=() over=()
+    while IFS=$'\t' read -r _ line spoken expected; do
+      f=$(printf '%s/line%02d.aiff' "$OUT/$v" "$line")
+      say -v Yuna -r 190 -o "$f" "$spoken"
+      edits+=("$(jq -cn --argjson l "$line" --arg s "$spoken" --arg e "$expected" --argjson ms "$(ms "$(dur "$f")")" \
+        '{line: $l, spoken: $s, expected: $e, dur: $ms}')")
+      over+=("$line=$f")
+    done < <(awk -F'\t' -v a="$app" '$1 == a' "$HERE/e5_pictures.tsv")
+    write_label "$app" --argjson edits "[$(IFS=,; echo "${edits[*]}")]" \
+      'record("'$v'"; "E5"; "'$REL'/'$v'/video.mp4"; null; 0; "eval/compare/scripts/'$v'.txt"; e5($edits); scenes)'
+    jq -r '.units[].text' "$HERE/labels/$v.json" > "$HERE/scripts/$v.txt"
+    readarr P < <(placements "$app" "$HERE/labels/$v.json" "${over[@]}")
+    mix "$OUT/$v/narration.wav" "$T" "${P[@]}"
+    mux "$SRC/$app/$app.mp4" "$OUT/$v/narration.wav" "$OUT/$v/video.mp4"
+  done
+}
+
 build_e4() {
   local app d shots n i k off total vf inputs
   for app in "${APPS[@]}"; do
@@ -285,7 +321,9 @@ verify() {
     # The originals (e0_<app>) place some lines at fractional ms, which the ms labels cannot express;
     # a 0.3 ms slip already breaks the cancellation, so only media built here gets the residual check.
     [[ $(jq -r .input.video "$lab") == $REL/* ]] && while read -r line t same; do
-      if [[ $same == true ]]; then src=$(aiff "$app" "$line"); else src=$(printf '%s/%s/line%02d.aiff' "$OUT" "$v" "$line"); fi
+      # A line re-synthesized here (E3, E5) has its own file; E5 keeps its text equal to what is heard.
+      src=$(printf '%s/%s/line%02d.aiff' "$OUT" "$v" "$line")
+      [[ $same == true && ! -f $src ]] && src=$(aiff "$app" "$line")
       db=$(residual_db "$audio" "$t" "$src")
       worst=$(awk -v a="$worst" -v b="$db" 'BEGIN{printf "%.1f", (b > a) ? b : a}')
     done < <(jq -r --argjson off "$off" '.units[] | select(.expected_type != "excluded")
@@ -304,10 +342,10 @@ main() {
   for app in "${APPS[@]}"; do base "$app"; done
   case $cmd in
     scripts) build_scripts ;;
-    e0 | e1 | e2 | e3 | e4) "build_$cmd" ;;
+    e0 | e1 | e2 | e3 | e4 | e5) "build_$cmd" ;;
     verify) verify ;;
-    all) build_scripts; build_e0; build_e1; build_e2; build_e3; build_e4; verify ;;
-    *) echo "usage: $0 [all|scripts|e0|e1|e2|e3|e4|verify]" >&2; exit 2 ;;
+    all) build_scripts; build_e0; build_e1; build_e2; build_e3; build_e4; build_e5; verify ;;
+    *) echo "usage: $0 [all|scripts|e0|e1|e2|e3|e4|e5|verify]" >&2; exit 2 ;;
   esac
 }
 

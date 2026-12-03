@@ -31,6 +31,10 @@ using test::unmatched;
 
 constexpr std::int64_t kDrivingSceneId = 44;
 constexpr std::int64_t kDrivingEndMs = 8000;
+constexpr std::int64_t kArrivalSceneId = 46;
+constexpr std::int64_t kSettingsEndMs = 14000;
+constexpr std::int64_t kArrivalStartMs = 20000;
+constexpr std::int64_t kArrivalEndMs = 28000;
 constexpr int kSubtitleX = 660;
 constexpr int kSubtitleY = 1000;
 constexpr int kSubtitleWidth = 600;
@@ -46,10 +50,23 @@ Scene driving() {
 }
 constexpr std::string_view kArrival = "도착 후에는 점수만 남기지 않습니다";
 
-// Requirement example 1 (design.md 1.1, 7.6): the arrival narration over the driving screen.
+// The arrival screen of the same demo, two scenes past where the 10 s shift probe can reach from
+// the narration at 1 s (the probe also sees the scene after the one playing).
+Scene arrival() {
+  return ready(kArrivalSceneId, kArrivalStartMs, kArrivalEndMs, {"도착 완료", "점수 기록 남기기"});
+}
+
+// Requirement example 1 (design.md 1.1, 7.6): the arrival narration over the driving screen, in a
+// session that shows the arrival words later.
 TEST(AnalyzeTest, ArrivalNarrationOverDrivingScreenIsAContentMismatch) {
   const Snapshot snapshot{
-      .scenes = {driving()},
+      .scenes =
+          {
+              driving(),
+              ready(45, kDrivingEndMs, kSettingsEndMs, {"설정"}),
+              ready(47, kSettingsEndMs, kArrivalStartMs, {"음성 안내"}),
+              arrival(),
+          },
       .finals = {final_at(1000, kArrival)},
   };
   const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
@@ -62,6 +79,122 @@ TEST(AnalyzeTest, ArrivalNarrationOverDrivingScreenIsAContentMismatch) {
   ASSERT_EQ(report.items.size(), 1U);
   EXPECT_EQ(report.items.at(0).type, ItemType::kContentSync);
   EXPECT_EQ(report.items.at(0).t_ms, 1000);
+}
+
+// The same narration in a session where no screen ever shows its words: most likely an
+// explanation, reported apart and below content.
+TEST(AnalyzeTest, NarrationNoScreenShowsIsOffScreen) {
+  const Snapshot snapshot{
+      .scenes = {driving()},
+      .finals = {final_at(1000, kArrival)},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  ASSERT_EQ(report.checks.size(), 1U);
+  EXPECT_TRUE(sync_of(report.checks.at(0)).off_screen);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kOffScreen);
+  ASSERT_EQ(report.items.size(), 1U);  // still reported, for the agent to judge
+  EXPECT_EQ(report.items.at(0).type, ItemType::kContentSync);
+  EXPECT_LT(report.items.at(0).severity, 0.5);
+}
+
+constexpr std::string_view kStopScreen =
+    "정차 화면에서는 최근 이벤트와 영역별 점수를 볼 수 있습니다";
+
+// Narration summarizes its page: words the page does not show do not fail it while no other
+// screen fits the sentence better (owner decision 2026-12-01).
+TEST(AnalyzeTest, SummaryWithWordsThePageDoesNotShowFitsItsPage) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 8000, {"정차 중", "점수", "76점"}),
+              ready(1, 8000, 16000, {"설정", "음성 안내"}),
+          },
+      .finals = {final_at(1000, kStopScreen)},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  const SyncScore& sync = sync_of(report.checks.at(0));
+  EXPECT_LT(sync.score, kThresholds.sync);  // most of its words are not on the page
+  EXPECT_TRUE(sync.ok);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
+}
+
+TEST(AnalyzeTest, SummaryThatFitsAnotherPageBetterIsAnIssue) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 8000, {"설정", "정차 중"}),
+              ready(1, 8000, 14000, {"음성 안내"}),
+              ready(2, 14000, 20000, {"도움말"}),
+              ready(3, 20000, 28000, {"정차 중", "영역별 점수", "76점"}),
+          },
+      .finals = {final_at(1000, kStopScreen)},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  EXPECT_FALSE(sync_of(report.checks.at(0)).ok);
+  EXPECT_NE(report.checks.at(0).cause, Cause::kNone);
+}
+
+// The page comes back later and OCR reads more of it then: the sentence still fits the page that
+// is playing, since both scenes show the same page.
+TEST(AnalyzeTest, SummaryOfAPageShownAgainLaterFitsItsPage) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 8000, {"정차 중", "영역별 점수"}),
+              ready(1, 8000, 14000, {"설정"}),
+              ready(2, 14000, 20000, {"음성 안내"}),
+              ready(3, 20000, 28000, {"정차 중", "영역별 점수", "최근 이벤트", "76점"}),
+          },
+      .finals = {final_at(1000, kStopScreen)},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  EXPECT_TRUE(sync_of(report.checks.at(0)).ok);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
+}
+
+// Words of the sentence are spread over the two screens in its window, enough to pass a score
+// that pools them, but one page elsewhere shows the sentence whole (E1 +10 s, E2).
+TEST(AnalyzeTest, WordsSpreadOverTheScreensInTheWindowDoNotPassTheWrongPage) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 6000, {"서울숲 도착 예정 시간", "남은 거리", "배터리 충전"}),
+              ready(1, 6000, 12000, {"설정"}),
+              ready(2, 12000, 18000, {"주행 중", "서울숲 남은 거리"}),
+              ready(3, 18000, 24000, {"배터리 충전 시간", "주행 기록"}),
+          },
+      .finals = {final_at(14000, "서울숲 도착 예정 시간과 남은 거리 배터리 충전 상태")},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  const SyncScore& sync = sync_of(report.checks.at(0));
+  EXPECT_GE(sync.score, kThresholds.sync);  // the pooled words alone would pass
+  EXPECT_FALSE(sync.ok);
+  EXPECT_NE(report.checks.at(0).cause, Cause::kNone);
+}
+
+constexpr std::string_view kStopScreenAndMore =
+    "정차 화면에서는 최근 이벤트와 영역별 기록, 음성 안내를 보고 운전 습관 변화의 가능성도 "
+    "확인합니다";
+
+// A page elsewhere that fits only a little better is no evidence: two screens of one app share
+// words, and OCR misses some on any screen.
+TEST(AnalyzeTest, PageElsewhereFittingOnlySlightlyBetterIsNoIssue) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 8000, {"정차 중", "최근 이벤트", "영역별 기록", "음성 안내"}),
+              ready(1, 8000, 14000, {"설정"}),
+              ready(2, 14000, 20000, {"도움말"}),
+              ready(3, 20000, 28000,
+                    {"정차 화면", "최근 이벤트 목록", "영역별 기록 보기", "음성 안내 켜기"}),
+          },
+      .finals = {final_at(1000, kStopScreenAndMore)},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  const SyncScore& sync = sync_of(report.checks.at(0));
+  EXPECT_LT(sync.score, kThresholds.sync);
+  EXPECT_TRUE(sync.ok);
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
 }
 
 TEST(AnalyzeTest, ScriptReadAsWrittenOverTheRightScreenIsNoIssue) {
@@ -78,9 +211,27 @@ TEST(AnalyzeTest, ScriptReadAsWrittenOverTheRightScreenIsNoIssue) {
   EXPECT_TRUE(report.items.empty());
 }
 
-TEST(AnalyzeTest, SpeechHeardBeforeItsScreenIsScreenTiming) {
+// A demo announces its next step before showing it (owner decision 2026-12-02).
+TEST(AnalyzeTest, SpeechAnnouncingTheNextScreenIsNoIssue) {
   const Snapshot snapshot{
       .scenes = {ready(0, 0, 6000, {"쉼터 추천"}), ready(1, 6000, 12000, {"급가속 알림"})},
+      .finals = {final_at(3000, "급가속 알림이 떠요")},
+  };
+  const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
+  const SyncScore& sync = sync_of(report.checks.at(0));
+  EXPECT_TRUE(sync.ok);
+  EXPECT_EQ(sync.scene_id, std::optional<std::int64_t>(1));
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);
+}
+
+TEST(AnalyzeTest, SpeechTwoScreensAheadIsScreenTiming) {
+  const Snapshot snapshot{
+      .scenes =
+          {
+              ready(0, 0, 6000, {"쉼터 추천"}),
+              ready(1, 6000, 12000, {"설정 저장"}),
+              ready(2, 12000, 18000, {"급가속 알림"}),
+          },
       .finals = {final_at(3000, "급가속 알림이 떠요")},
   };
   const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
@@ -104,7 +255,8 @@ TEST(AnalyzeTest, WrongWordFromTheTtsIsASpeechFidelityIssueOnly) {
 }
 
 // E2: the two sentences were heard in each other's place. Comparison 1 still finds both, so the
-// TTS is not blamed.
+// TTS is not blamed. The one heard early announces the next screen and is fine; the one heard
+// after its screen left is not.
 TEST(AnalyzeTest, SentencesHeardOutOfOrderKeepFullCoverage) {
   const std::vector<std::string> script{"쉼터를 추천해 드려요", "급가속 알림이 떠요"};
   const Snapshot snapshot{
@@ -116,8 +268,10 @@ TEST(AnalyzeTest, SentencesHeardOutOfOrderKeepFullCoverage) {
   for (const NarrationCheck& check : report.checks) {
     EXPECT_EQ(speech_of(check).alignment.coverage, 1.0);
     EXPECT_NE(check.cause, Cause::kTts);
-    EXPECT_NE(check.cause, Cause::kNone);
   }
+  // Checks come in heard order.
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kNone);  // 급가속, heard early
+  EXPECT_NE(report.checks.at(1).cause, Cause::kNone);  // 쉼터, heard late
 }
 
 // design.md 7.7: the monotone alignment puts the second sentence on the earlier screen that shows
@@ -196,7 +350,8 @@ TEST(AnalyzeTest, SubtitleRepeatingTheNarrationIsNotScreenEvidence) {
   };
   const Report report = analyze(snapshot, HeardSentences{}, kThresholds);
   EXPECT_EQ(sync_of(report.checks.at(0)).score, 0.0);
-  EXPECT_EQ(report.checks.at(0).cause, Cause::kContent);
+  // Only the subtitle holds the words, so no screen does.
+  EXPECT_EQ(report.checks.at(0).cause, Cause::kOffScreen);
 }
 
 TEST(AnalyzeTest, DroppedOcrMeansTheUnitCannotBeChecked) {

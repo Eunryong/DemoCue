@@ -216,9 +216,18 @@ Cause classify(const std::optional<SpeechCheck>& speech, const ContentSync& scre
   if (sync.ok) {
     return Cause::kNone;
   }
+  // The missing words are ones the session never shows: an explanation or a claim about nothing on
+  // screen. Reported apart from content so the agent can tell the two (owner decision 2026-12-02).
+  if (sync.off_screen) {
+    return Cause::kOffScreen;
+  }
   return sync.shift && sync.shift->score_at_best >= thresholds.sync ? Cause::kScreenTiming
                                                                     : Cause::kContent;
 }
+
+// Draft: below any content or timing item with a score under half of T_sync, so an explanation
+// never outranks a sentence that contradicts its screen.
+constexpr double kOffScreenSeverity = 0.25;
 
 double severity(const NarrationCheck& check, const Thresholds& thresholds) {
   switch (check.cause) {
@@ -229,6 +238,8 @@ double severity(const NarrationCheck& check, const Thresholds& thresholds) {
       return std::clamp(check.speech->alignment.wer, 0.0, 1.0);
     case Cause::kUnknown:
       return 1;
+    case Cause::kOffScreen:
+      return kOffScreenSeverity;
     case Cause::kScreenTiming:
     case Cause::kContent:
       break;

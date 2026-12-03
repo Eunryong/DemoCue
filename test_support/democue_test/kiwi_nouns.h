@@ -26,6 +26,10 @@ inline constexpr auto kHeardSentences = std::to_array<std::string_view>({
     "네 좋습니다",
     "배터리는 부족합니다",
     "도착 5분",
+    "지도에서 서울숲 가는 길을 보여줘요",
+    "정차 화면에서는 최근 이벤트와 영역별 점수를 볼 수 있습니다",
+    "정차 화면에서는 최근 이벤트와 영역별 기록, 음성 안내를 보고 운전 습관 변화의 가능성도 "
+    "확인합니다",
 });
 
 struct TaggedWord {
@@ -53,7 +57,14 @@ inline constexpr auto kKiwiNouns = std::to_array<TaggedWord>({
     {.text = "충전", .noun = "충전"},       {.text = "거리", .noun = "거리"},
     {.text = "점수", .noun = "점수"},       {.text = "도착했어요", .noun = "도착"},
     {.text = "기록은", .noun = "기록"},     {.text = "배터리는", .noun = "배터리"},
-    {.text = "부족합니다", .noun = "부족"},
+    {.text = "부족합니다", .noun = "부족"}, {.text = "지도에서", .noun = "지도"},
+    {.text = "길을", .noun = "길"},         {.text = "정차", .noun = "정차"},
+    {.text = "화면에서는", .noun = "화면"}, {.text = "이벤트와", .noun = "이벤트"},
+    {.text = "영역별", .noun = "영역"},     {.text = "점수를", .noun = "점수"},
+    {.text = "기록,", .noun = "기록"},      {.text = "음성", .noun = "음성"},
+    {.text = "안내를", .noun = "안내"},     {.text = "운전", .noun = "운전"},
+    {.text = "습관", .noun = "습관"},       {.text = "변화의", .noun = "변화"},
+    {.text = "가능성도", .noun = "가능"},   {.text = "확인합니다", .noun = "확인"},
 });
 
 // The nouns of one heard word per kKiwiNouns: none for a word it does not list.

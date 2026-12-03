@@ -15,6 +15,8 @@ inline constexpr std::string_view kOcrDetFile = "ch_PP-OCRv4_det_mobile.onnx";
 inline constexpr std::string_view kOcrRecFile = "korean_PP-OCRv5_rec_mobile.onnx";
 inline constexpr std::string_view kOcrDictFile = "ppocrv5_korean_dict.txt";
 inline constexpr std::string_view kAsrFile = "ggml-large-v3-turbo-q5_0.bin";
+// Built locally by scripts/export_picture_model.py; there is no download (picture-encoder.md).
+inline constexpr std::string_view kPictureFile = "picture_pe_core_b16.onnx";
 // Kiwi's model directory (D-7), unpacked from its release archive.
 inline constexpr std::string_view kKiwiDir = "kiwi";
 
@@ -24,6 +26,7 @@ struct ModelFiles {
   std::filesystem::path rec;
   std::filesystem::path dict;
   std::filesystem::path whisper;
+  std::filesystem::path picture;
   std::filesystem::path kiwi;
 };
 

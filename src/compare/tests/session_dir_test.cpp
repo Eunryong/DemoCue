@@ -78,12 +78,33 @@ TEST(SessionDirTest, ReadsScenesWithTheirOcrState) {
   EXPECT_EQ(box.y, 20);
   EXPECT_EQ(box.w, 100);
   EXPECT_EQ(box.h, 25);
+  EXPECT_TRUE(ocr.pictures.empty());  // the fixture predates picture scoring
   EXPECT_EQ(scenes.at(1).scene_id, 1);
   EXPECT_EQ(scenes.at(1).t_end_ms, 5200);
   EXPECT_EQ(std::get<NoOcr>(scenes.at(1).ocr), NoOcr::kDropped);
   // The last scene never became stable and ends with the media.
   EXPECT_EQ(scenes.at(2).t_end_ms, 9000);
   EXPECT_EQ(std::get<NoOcr>(scenes.at(2).ocr), NoOcr::kUnstable);
+}
+
+TEST(SessionDirTest, ReadsThePictureScoresOfAnOcrLine) {
+  const SessionCopy copy;
+  copy.write("scenes.jsonl",
+             R"({"event":"scene_start","scene_id":0,"t_ms":0,"transition":"start",)"
+             R"("transition_score":{"diff_ratio":0,"window_diff_ratio":0}})"
+             "\n"
+             R"({"event":"scene_ocr","scene_id":0,"ocr_status":"ready","t_ms":100,)"
+             R"("keyframe_t_ms":0,"image":[1280,720],"detect_ms":1,"recognize_ms":1,)"
+             R"("picture_ms":1,"blocks":[],"pictures":[{"class":"map","score":0.2446,)"
+             R"("box":[80,60,137,77]}]})"
+             "\n");
+  const SessionDir session = read_session_dir(copy.path());
+  const auto& ocr = std::get<OcrResult>(session.snapshot.scenes.at(0).ocr);
+  ASSERT_EQ(ocr.pictures.size(), 1U);
+  EXPECT_EQ(ocr.pictures.at(0).cls, "map");
+  EXPECT_FLOAT_EQ(ocr.pictures.at(0).score, 0.2446F);
+  EXPECT_EQ(ocr.pictures.at(0).box.x, 80);
+  EXPECT_EQ(ocr.pictures.at(0).box.h, 77);
 }
 
 // `--log-dir .` names the directory "."; the session is still the directory it stands for.

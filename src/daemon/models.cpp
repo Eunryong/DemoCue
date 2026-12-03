@@ -11,6 +11,7 @@
 #include "democue/engine.h"
 #include "democue/nouns.h"
 #include "democue/ocr.h"
+#include "democue/picture.h"
 #include "democue/speech.h"
 
 namespace democue::daemon {
@@ -22,6 +23,7 @@ ModelFiles model_files(const std::filesystem::path& dir) {
       .rec = dir / kOcrRecFile,
       .dict = dir / kOcrDictFile,
       .whisper = dir / kAsrFile,
+      .picture = dir / kPictureFile,
       .kiwi = dir / kKiwiDir,
   };
 }
@@ -46,6 +48,10 @@ Engines load_models(const ModelFiles& files) {
                                "; run scripts/fetch_models.sh");
     }
   }
+  if (!std::filesystem::exists(files.picture)) {
+    throw std::runtime_error("missing model file " + files.picture.string() +
+                             "; run scripts/export_picture_model.py");
+  }
   // Shared because std::function copies its callable; the copies all use one model.
   const auto whisper = std::make_shared<WhisperModel>(files.whisper);
   const auto kiwi = std::make_shared<const KiwiTagger>(files.kiwi);
@@ -55,6 +61,7 @@ Engines load_models(const ModelFiles& files) {
           .recognizer = files.rec,
           .dictionary = files.dict,
       }),
+      .picture = std::make_unique<OnnxRuntimePictureEncoder>(files.picture),
       .transcribe = [whisper](
                         std::span<const float> pcm,
                         std::int64_t origin_ms) { return whisper->transcribe(pcm, origin_ms); },

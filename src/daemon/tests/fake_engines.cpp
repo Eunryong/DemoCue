@@ -18,6 +18,7 @@
 #include "democue/engine.h"
 #include "democue/ocr.h"
 #include "democue/speech.h"
+#include "democue_test/fake_picture.h"
 #include "democue_test/kiwi_nouns.h"
 #include "models.h"
 #include "wav_file.h"
@@ -91,6 +92,7 @@ const std::array<FakeScreen, 3> kFakeScreens{{
 Engines fake_engines() {
   return {
       .ocr = std::make_unique<FakeOcr>(),
+      .picture = std::make_unique<test::FakePictureEncoder>(),
       .transcribe =
           [](std::span<const float> /*pcm*/, std::int64_t origin_ms) {
             constexpr std::int64_t kWordMs = 300;

@@ -18,6 +18,7 @@ add_library(democue_engine STATIC
   src/metrics/metrics.cpp
   src/ocr/ocr_engine.cpp
   src/ocr/ocr_worker.cpp
+  src/picture/picture_encoder.cpp
   src/store/session_log.cpp
   src/store/state_store.cpp
   src/vision/vision_worker.cpp)

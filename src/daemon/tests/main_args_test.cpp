@@ -28,16 +28,20 @@ std::string democued_stderr(const std::string& args) {
 
 std::string analyze_stderr(const std::string& offset_ms) {
   return democued_stderr("dev analyze --video none.mp4 --tts-audio none.wav --tts-offset-ms " +
-                         offset_ms + " --out none --det x --rec x --dict x --model x --kiwi x");
+                         offset_ms +
+                         " --out none --det x --rec x --dict x --picture x --model x --kiwi x");
 }
 
 // An audio-only run needs only the whisper model; the OCR models come all together or not at all,
 // and a run needs one of the two.
-TEST(DemocuedArgsTest, DevRunTakesTheOcrModelsOnlyForTheVideoPath) {
+TEST(DemocuedArgsTest, DevRunTakesTheVideoModelsOnlyForTheVideoPath) {
   const std::string run =
       "dev run --input none.wav --log-dir " + democue::test::unique_temp_path("log").string();
   EXPECT_FALSE(democued_stderr(run + " --model x").starts_with("usage:"));
-  EXPECT_FALSE(democued_stderr(run + " --det x --rec x --dict x").starts_with("usage:"));
+  EXPECT_FALSE(
+      democued_stderr(run + " --det x --rec x --dict x --picture x").starts_with("usage:"));
+  // The picture model scores the OCR keyframes, so the video path needs all four.
+  EXPECT_TRUE(democued_stderr(run + " --det x --rec x --dict x").starts_with("usage:"));
   EXPECT_TRUE(democued_stderr(run).starts_with("usage:"));
   EXPECT_TRUE(democued_stderr(run + " --det x --model x").starts_with("usage:"));
 }
@@ -60,7 +64,8 @@ TEST(DemocuedArgsTest, ScriptInsideTheOutputDirectoryIsAnArgumentError) {
   const fs::path err = democue::test::unique_temp_path("stderr");
   const std::string command =
       std::string(DEMOCUED) + " dev analyze --video none.mp4 --script-file " + script.string() +
-      " --out " + out.string() + " --det x --rec x --dict x --model x --kiwi x 2> " + err.string();
+      " --out " + out.string() + " --det x --rec x --dict x --picture x --model x --kiwi x 2> " +
+      err.string();
   // NOLINTNEXTLINE(bugprone-command-processor,cert-env33-c): runs democued as a user would
   EXPECT_NE(std::system(command.c_str()), 0);
   std::ifstream in(err);

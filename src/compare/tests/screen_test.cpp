@@ -64,6 +64,26 @@ TEST(ScreenTest, NoSubtitleWhenNothingIsCentredAtTheBottom) {
   EXPECT_EQ(screen.ui.size(), 2U);
 }
 
+// A page header is text clearly taller than the screen's usual text.
+TEST(ScreenTest, ClearlyTallerTextIsATitle) {
+  const OcrResult ocr{
+      .image_w = kWidth,
+      .image_h = kHeight,
+      .blocks =
+          {
+              block("이번 길을 돌아봐요", {.x = 100, .y = 80, .w = 400, .h = 48}),
+              block("구간별 기록", {.x = 600, .y = 200, .w = 200, .h = 24}),
+              block("다음에는 이렇게", {.x = 600, .y = 400, .w = 220, .h = 26}),
+              block("잘한 습관", {.x = 600, .y = 600, .w = 160, .h = 24}),
+          },
+  };
+  const ScreenText screen = read_screen(0, ocr);
+  ASSERT_EQ(screen.ui.size(), 4U);
+  EXPECT_TRUE(screen.ui.at(0).title);
+  EXPECT_FALSE(screen.ui.at(1).title);
+  EXPECT_FALSE(screen.ui.at(2).title);
+}
+
 TEST(ScreenTest, ShortBlocksDoNotCountAsText) {
   const OcrResult ocr{
       .image_w = kWidth,
