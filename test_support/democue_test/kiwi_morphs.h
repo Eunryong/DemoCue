@@ -48,6 +48,9 @@ inline constexpr auto kHeardSentences = std::to_array<std::string_view>({
     "그 얘긴",
     "8.7km",
     "20분",
+    "The condition's true, so coins goes up to seven.",
+    "There's a path that loops back to the condition now.",
+    "Now, I'll allocate 16 bytes with malloc.",
 });
 
 struct TaggedWord {
@@ -168,6 +171,31 @@ inline constexpr auto kKiwiMorphs = std::to_array<TaggedWord>({
     {.text = "얘긴", .morphs = "얘기/NNG/0/2 ᆫ/JX/1/2"},
     {.text = "8.7km", .morphs = "8.7/SN/0/3 km/SL/3/5"},
     {.text = "20분", .morphs = "20/SN/0/2 분/NNB/2/3"},
+    {.text = "The", .morphs = "The/SL/0/3"},
+    {.text = "condition's", .morphs = "condition/SL/0/9 '/SS/9/10 s/SL/10/11"},
+    {.text = "true,", .morphs = "true/SL/0/4 ,/SP/4/5"},
+    {.text = "so", .morphs = "so/SL/0/2"},
+    {.text = "coins", .morphs = "coins/SL/0/5"},
+    {.text = "goes", .morphs = "goes/SL/0/4"},
+    {.text = "up", .morphs = "up/SL/0/2"},
+    {.text = "to", .morphs = "to/SL/0/2"},
+    {.text = "seven.", .morphs = "seven./SL/0/6"},
+    {.text = "There's", .morphs = "There/SL/0/5 '/SS/5/6 s/SL/6/7"},
+    {.text = "a", .morphs = "a/SL/0/1"},
+    {.text = "path", .morphs = "path/SL/0/4"},
+    {.text = "that", .morphs = "that/SL/0/4"},
+    {.text = "loops", .morphs = "loops/SL/0/5"},
+    {.text = "back", .morphs = "back/SL/0/4"},
+    {.text = "the", .morphs = "the/SL/0/3"},
+    {.text = "condition", .morphs = "condition/SL/0/9"},
+    {.text = "now.", .morphs = "now./SL/0/4"},
+    {.text = "Now,", .morphs = "Now/SL/0/3 ,/SP/3/4"},
+    {.text = "I'll", .morphs = "I/SL/0/1 '/SS/1/2 ll/SL/2/4"},
+    {.text = "allocate", .morphs = "allocate/SL/0/8"},
+    {.text = "16", .morphs = "16/SN/0/2"},
+    {.text = "bytes", .morphs = "bytes/SL/0/5"},
+    {.text = "with", .morphs = "with/SL/0/4"},
+    {.text = "malloc.", .morphs = "malloc/SL/0/6 ./SF/6/7"},
 });
 
 // The morphemes of one heard word per kKiwiMorphs: none for a word it does not list.
