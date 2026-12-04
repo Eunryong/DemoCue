@@ -168,10 +168,11 @@ Models with_model_dir(const Models& models, const std::optional<fs::path>& dir) 
 }
 
 std::variant<std::unique_ptr<Engine>, proto::Error> open_engine(const EngineConfig& config,
-                                                                const Models& models) {
+                                                                const Models& models,
+                                                                proto::Lang language) {
   Engines engines;
   try {
-    engines = models.load(models.files);
+    engines = models.load(models.files, language == proto::Lang::kEn ? "en" : "ko");
   } catch (const std::exception& e) {
     return error(ErrorCode::kModelLoadFailed, e.what(), {{"path", models.files.dir}});
   }
@@ -206,7 +207,7 @@ std::variant<Started, proto::Error> start_session(const proto::StartArgs& args,
           .log_dir = log_dir,
           .intents = {},  // the script is not given to T5 (D-6 A); report reads script.txt
       },
-      models);
+      models, args.lang);
   if (auto* failed = std::get_if<proto::Error>(&built)) {
     return std::move(*failed);
   }

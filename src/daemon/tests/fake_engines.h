@@ -3,6 +3,7 @@
 #include <array>
 #include <filesystem>
 #include <opencv2/core.hpp>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -27,7 +28,7 @@ Engines fake_engines();
 // Loads fake_engines(), or throws as a broken model would when the model directory holds a file
 // named kFailLoadMarker.
 inline constexpr std::string_view kFailLoadMarker = "fail-load";
-Engines load_fake_engines(const ModelFiles& files);
+Engines load_fake_engines(const ModelFiles& files, const std::string& /*language*/);
 
 // A video cycling through kFakeScreens, `seconds_per_screen` each, and a WAV of 16 kHz tone bursts
 // the VAD hears as speech.

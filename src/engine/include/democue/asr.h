@@ -36,13 +36,15 @@ struct RawToken {
 // shifted by `origin_ms`; its prob is the token mean. A trailing incomplete UTF-8 sequence is cut.
 std::vector<Word> group_words(std::span<const RawToken> tokens, std::int64_t origin_ms);
 
-// whisper.cpp on the GPU (Metal on macOS, D-4): Korean, greedy, token timestamps, no prompt and no
-// carried-over context, so the script never biases what is heard (D-6 option A).
+// whisper.cpp on the GPU (Metal on macOS, D-4): one fixed language, greedy, token timestamps, no
+// prompt and no carried-over context, so the script never biases what is heard (D-6 option A).
 class WhisperModel {
  public:
   // Loads the ggml model and decodes 1 s of silence once, because the first decode after loading
-  // costs about 630 ms more (stage 4 grounding). Throws std::runtime_error if loading fails.
-  explicit WhisperModel(const std::filesystem::path& model);
+  // costs about 630 ms more (stage 4 grounding). `language` is whisper's code ("ko", "en"); a fixed
+  // one, because detection per utterance could take a Korean demo's English terms for English.
+  // Throws std::runtime_error if loading fails.
+  WhisperModel(const std::filesystem::path& model, std::string language);
 
   // Transcribes 16 kHz mono `pcm` whose first sample plays at `origin_ms`. Throws
   // std::runtime_error if whisper fails.
@@ -53,6 +55,7 @@ class WhisperModel {
     void operator()(whisper_context* ctx) const;
   };
   std::unique_ptr<whisper_context, Free> ctx_;
+  std::string language_;
   std::vector<float> padded_;  // short input copied and padded with silence
   std::vector<RawToken> tokens_;
 };

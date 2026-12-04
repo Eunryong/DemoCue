@@ -72,6 +72,18 @@ TEST(RequestTest, StartAndAnalyzeTakeAModelDirectory) {
       proto::read_argv(democue::test::argv_of("report --model-dir /m"))));
 }
 
+// The narration language is Korean unless start or analyze names English.
+TEST(RequestTest, StartAndAnalyzeTakeTheNarrationLanguage) {
+  constexpr std::string_view kStart = "start --video-kind file --video a --audio-kind from_video";
+  EXPECT_EQ(args_of<proto::StartArgs>(parse_line(kStart)).lang, proto::Lang::kKo);
+  EXPECT_EQ(args_of<proto::StartArgs>(parse_line(std::string(kStart) + " --lang en")).lang,
+            proto::Lang::kEn);
+  EXPECT_EQ(args_of<proto::AnalyzeArgs>(parse_line("analyze --video a")).lang, proto::Lang::kKo);
+  EXPECT_EQ(args_of<proto::AnalyzeArgs>(parse_line("analyze --video a --lang en")).lang,
+            proto::Lang::kEn);
+  EXPECT_EQ(rejected_flag(parse_line("analyze --video a --lang fr")), "--lang");
+}
+
 TEST(RequestTest, StopAndObserveDefaults) {
   EXPECT_EQ(args_of<proto::StopArgs>(parse_line("stop")).drain_timeout_ms, 5000);
   const auto now = args_of<proto::ObserveArgs>(parse_line("observe"));

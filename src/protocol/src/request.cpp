@@ -127,6 +127,7 @@ StartArgs start_args(const Values& values) {
       .script_file = maybe<fs::path>(values, "script-file"),
       .out = get<fs::path>(values, "out"),
       .model_dir = maybe<fs::path>(values, "model-dir"),
+      .lang = choice<Lang>(values, "lang"),
   };
 }
 
@@ -138,6 +139,7 @@ AnalyzeArgs analyze_args(const Values& values) {
       .script_file = maybe<fs::path>(values, "script-file"),
       .out = get<fs::path>(values, "out"),
       .model_dir = maybe<fs::path>(values, "model-dir"),
+      .lang = choice<Lang>(values, "lang"),
       .query = report_query(values),
   };
 }

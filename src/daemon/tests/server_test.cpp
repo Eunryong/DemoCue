@@ -172,7 +172,7 @@ class BrokenOcr final : public OcrEngine {
 class BrokenOcrServerTest : public ServerTest {
  protected:
   BrokenOcrServerTest()
-      : ServerTest([](const ModelFiles& /*files*/) {
+      : ServerTest([](const ModelFiles& /*files*/, const std::string& /*language*/) {
           return Engines{
               .ocr = std::make_unique<BrokenOcr>(),
               .picture = std::make_unique<test::FakePictureEncoder>(),
@@ -221,7 +221,7 @@ class GatedOcr final : public OcrEngine {
 class GatedOcrServerTest : public ServerTest {
  protected:
   GatedOcrServerTest()
-      : ServerTest([this](const ModelFiles& /*files*/) {
+      : ServerTest([this](const ModelFiles& /*files*/, const std::string& /*language*/) {
           return Engines{
               .ocr = std::make_unique<GatedOcr>(open_),
               .picture = std::make_unique<test::FakePictureEncoder>(),

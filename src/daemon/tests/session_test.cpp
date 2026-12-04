@@ -75,6 +75,7 @@ class SessionTest : public testing::Test {
         .script_file = dir_ / "script.txt",
         .out = dir_ / "sessions",
         .model_dir = std::nullopt,
+        .lang = proto::Lang::kKo,
     };
   }
 
@@ -201,6 +202,20 @@ TEST_F(SessionTest, StartLoadsTheModelsOfItsModelDirectory) {
   EXPECT_EQ(std::get<proto::Error>(result).details.at("path"), given.string());
 }
 
+// --lang reaches the loader as whisper's language code.
+TEST_F(SessionTest, StartLoadsWhisperInItsLanguage) {
+  std::vector<std::string> heard;
+  const LoadEngines recording = [&heard](const ModelFiles& files, const std::string& language) {
+    heard.push_back(language);
+    return fakes::load_fake_engines(files, language);
+  };
+  proto::StartArgs english = args();
+  english.lang = proto::Lang::kEn;
+  ASSERT_TRUE(std::holds_alternative<Started>(start(args(), recording)));
+  ASSERT_TRUE(std::holds_alternative<Started>(start(english, recording)));
+  EXPECT_EQ(heard, (std::vector<std::string>{"ko", "en"}));
+}
+
 // Holds each recognition until the test opens it, then reads nothing or throws.
 class GatedOcr final : public OcrEngine {
  public:
@@ -236,7 +251,7 @@ class GatedOcr final : public OcrEngine {
 };
 
 LoadEngines gated(GatedOcr*& ocr, bool fail) {
-  return [&ocr, fail](const ModelFiles& /*files*/) {
+  return [&ocr, fail](const ModelFiles& /*files*/, const std::string& /*language*/) {
     auto engine = std::make_unique<GatedOcr>(fail);
     ocr = engine.get();
     return Engines{

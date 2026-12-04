@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 
 #include "democue/asr.h"
@@ -41,7 +42,7 @@ std::filesystem::path default_model_dir(const char* env, const std::filesystem::
   return build_dir;
 }
 
-Engines load_models(const ModelFiles& files) {
+Engines load_models(const ModelFiles& files, const std::string& language) {
   for (const auto* file : {&files.det, &files.rec, &files.dict, &files.whisper, &files.kiwi}) {
     if (!std::filesystem::exists(*file)) {
       throw std::runtime_error("missing model file " + file->string() +
@@ -53,7 +54,7 @@ Engines load_models(const ModelFiles& files) {
                              "; run scripts/export_picture_model.py");
   }
   // Shared because std::function copies its callable; the copies all use one model.
-  const auto whisper = std::make_shared<WhisperModel>(files.whisper);
+  const auto whisper = std::make_shared<WhisperModel>(files.whisper, language);
   const auto kiwi = std::make_shared<const KiwiTagger>(files.kiwi);
   return {
       .ocr = std::make_unique<OnnxRuntimeOcrEngine>(OcrModelPaths{

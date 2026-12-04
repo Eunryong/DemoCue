@@ -23,7 +23,7 @@ void run_dev_run(const DevRunArgs& args) {
   // Loaded before the session clock starts: loading takes seconds.
   std::optional<WhisperModel> model;
   if (args.model) {
-    model.emplace(*args.model);
+    model.emplace(*args.model, "ko");  // the synthetic sets dev run measures are Korean
   }
   // A run that fails before it has written its own logs and summary must not leave an earlier
   // run's to be read as its result.

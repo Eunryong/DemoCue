@@ -125,7 +125,7 @@ std::optional<proto::Error> run_analysis(const proto::AnalyzeArgs& args, const f
             .log_dir = log_dir,
             .intents = {},  // offline comparison 1 runs on the whole script in compare, not on T5
         },
-        models);
+        models, args.lang);
     if (auto* failed = std::get_if<proto::Error>(&opened)) {
       return std::move(*failed);
     }

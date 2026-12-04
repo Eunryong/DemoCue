@@ -159,10 +159,10 @@ TEST_F(DaemonTest, AFailedStartEndsTheDaemon) {
 TEST_F(DaemonTest, AStopWhileStartingCancelsTheSessionAndEndsTheDaemon) {
   std::binary_semaphore loading{0};
   std::binary_semaphore loaded{0};
-  make_daemon([&](const ModelFiles& files) {
+  make_daemon([&](const ModelFiles& files, const std::string& language) {
     loading.release();
     loaded.acquire();
-    return fakes::load_fake_engines(files);
+    return fakes::load_fake_engines(files, language);
   });
   json started;
   std::jthread starting([&] { started = start(); });
@@ -222,7 +222,7 @@ class FailingOcr final : public OcrEngine {
 
 TEST_F(DaemonTest, AWorkerErrorIsAnEngineErrorForQueriesAndStopStillEnds) {
   std::binary_semaphore gate{0};
-  make_daemon([&gate](const ModelFiles& /*files*/) {
+  make_daemon([&gate](const ModelFiles& /*files*/, const std::string& /*language*/) {
     return Engines{
         .ocr = std::make_unique<FailingOcr>(gate),
         .picture = std::make_unique<test::FakePictureEncoder>(),

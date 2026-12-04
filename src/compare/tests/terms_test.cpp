@@ -117,6 +117,17 @@ TEST(TermsTest, ANumberJoinsOnlyACounterAfterIt) {
   EXPECT_EQ(terms("3 시작"), (std::vector<std::string>{"3", "시작"}));
 }
 
+// Kiwi tags English only as SL: function words and light verbs go, a clitic after an apostrophe
+// is cut ("condition's", "There's"), and a number word is written in digits.
+TEST(TermsTest, EnglishKeepsItsContentWords) {
+  EXPECT_EQ(terms("The condition's true, so coins goes up to seven."),
+            (std::vector<std::string>{"condition", "true", "coins", "up", "7"}));
+  EXPECT_EQ(terms("There's a path that loops back to the condition now."),
+            (std::vector<std::string>{"path", "loops", "back", "condition"}));
+  EXPECT_EQ(terms("Now, I'll allocate 16 bytes with malloc."),
+            (std::vector<std::string>{"allocate", "16", "bytes", "malloc"}));
+}
+
 TEST(TermsTest, TermsKeepTheTimeTheirWordWasHeard) {
   const std::vector<Term> t = content_terms(words("지금 충전소의 속도를 보세요"));
   ASSERT_EQ(t.size(), 2U);

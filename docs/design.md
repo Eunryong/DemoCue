@@ -880,6 +880,7 @@ JSON이 기준이고 종료 코드는 보조다. 둘이 어긋나면 버그다.
 | `--out` | 경로 | `./sessions` | 세션 로그 디렉터리 |
 | `--profile` | 이름 | `default` | 임계값·사전·규칙 파일 묶음 |
 | `--model-dir` | 경로 | 데몬 기본값 | 모델 파일 네 개와 Kiwi 모델 폴더 `kiwi/`가 있는 디렉터리. 없으면 `$DEMOCUE_MODEL_DIR`, 설치된 `democued` 옆 `../share/democue/models`, 빌드 때의 소스 `models/` 순서로 찾는다 |
+| `--lang` | `ko` \| `en` | `ko` | 내레이션 언어. 음성 인식(whisper)을 이 언어로 고정한다. 발화마다 자동 감지하면 한국어 데모 속 영어 용어(BooBug, malloc)를 영어로 잘못 볼 수 있어 고정한다(소유자 결정 2026-12-05) |
 
 **응답 `data`**
 
@@ -1303,6 +1304,7 @@ JSON이 기준이고 종료 코드는 보조다. 둘이 어긋나면 버그다.
 | `--out` | 경로 | `./sessions` | 세션 로그 디렉터리 |
 | `--profile` | 이름 | `default` | 임계값·사전·규칙 파일 묶음 |
 | `--model-dir` | 경로 | 데몬 기본값 | 모델 파일 네 개와 Kiwi 모델 폴더 `kiwi/`가 있는 디렉터리. 없으면 `$DEMOCUE_MODEL_DIR`, 설치된 `democued` 옆 `../share/democue/models`, 빌드 때의 소스 `models/` 순서로 찾는다 |
+| `--lang` | `ko` \| `en` | `ko` | 내레이션 언어. 음성 인식(whisper)을 이 언어로 고정한다. 발화마다 자동 감지하면 한국어 데모 속 영어 용어(BooBug, malloc)를 영어로 잘못 볼 수 있어 고정한다(소유자 결정 2026-12-05) |
 | `--types`, `--min-severity`, `--include-ok`, `--limit` | | | `democue report`와 같음 |
 
 - **완성 영상과 별도 TTS의 차이**: 별도 TTS 오디오가 있으면 앱 효과음·배경음이 섞이지 않은 음성으로 인식하므로 ASR 정확도가 높고, 비교 ①(의도 vs 실제 발화)의 신뢰도가 올라간다. 완성 영상만 있으면 섞인 소리를 그대로 인식한다(R-16).
