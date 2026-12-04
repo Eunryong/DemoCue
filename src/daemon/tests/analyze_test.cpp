@@ -59,6 +59,7 @@ class AnalyzeTest : public testing::Test {
         .script_file = dir_ / "script.txt",
         .out = dir_ / "sessions",
         .model_dir = std::nullopt,
+        .lang = proto::Lang::kKo,
         .query = {.types = {}, .min_severity = 0, .include_ok = true, .limit = kLimit},
     };
   }
@@ -174,7 +175,7 @@ TEST_F(AnalyzeTest, ATtsOffsetOutsideTheVideoIsAnArgumentError) {
 }
 
 TEST_F(AnalyzeTest, AModelThatFailsToLoadIsModelLoadFailedAndRegistersNothing) {
-  const auto broken = [](const ModelFiles& /*files*/) -> Engines {
+  const auto broken = [](const ModelFiles& /*files*/, const std::string& /*language*/) -> Engines {
     throw std::runtime_error("broken model");
   };
   EXPECT_EQ(error_of(run(args(), broken)).code, proto::ErrorCode::kModelLoadFailed);

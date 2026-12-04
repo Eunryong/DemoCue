@@ -31,6 +31,7 @@ using enum Kind;
 // Stage 6 plays files only: live capture and loopback audio are stage 7 (daemon-cli-stage6.md).
 constexpr std::array<sv, 1> kVideoKinds{"file"};
 constexpr std::array<sv, 2> kAudioKinds{"file", "from_video"};
+constexpr std::array<sv, 2> kLangs{"ko", "en"};    // request.h Lang, as whisper names them
 constexpr std::array<sv, 1> kProfiles{"default"};  // until profiles exist (daemon-cli-stage6.md)
 constexpr std::array<sv, 4> kMatches{"contains", "exact", "regex", "fuzzy"};
 
@@ -72,6 +73,7 @@ constexpr std::array kStart{
     Flag{.name = "out", .kind = kPath, .fallback = "./sessions"},
     Flag{.name = "profile", .kind = kEnum, .values = kProfiles, .fallback = "default"},
     Flag{.name = "model-dir", .kind = kPath},
+    Flag{.name = "lang", .kind = kEnum, .values = kLangs, .fallback = "ko"},
 };
 
 // design.md 8.3
@@ -167,6 +169,7 @@ constexpr auto kAnalyze = concat(
         Flag{.name = "out", .kind = kPath, .fallback = "./sessions"},
         Flag{.name = "profile", .kind = kEnum, .values = kProfiles, .fallback = "default"},
         Flag{.name = "model-dir", .kind = kPath},
+        Flag{.name = "lang", .kind = kEnum, .values = kLangs, .fallback = "ko"},
     },
     kReportFilters);
 

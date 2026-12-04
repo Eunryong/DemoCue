@@ -116,7 +116,7 @@ Engines fake_engines() {
   };
 }
 
-Engines load_fake_engines(const ModelFiles& files) {
+Engines load_fake_engines(const ModelFiles& files, const std::string& /*language*/) {
   if (std::filesystem::exists(files.dir / kFailLoadMarker)) {
     throw std::runtime_error("the fake model in " + files.dir.string() + " is marked broken");
   }

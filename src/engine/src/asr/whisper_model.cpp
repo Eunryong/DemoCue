@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "democue/asr.h"
@@ -27,9 +29,9 @@ void log_errors_only(ggml_log_level level, const char* text, void* /*user_data*/
   }
 }
 
-whisper_full_params decode_params() {
+whisper_full_params decode_params(const std::string& language) {
   whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-  params.language = "ko";
+  params.language = language.c_str();
   params.print_progress = false;
   params.print_realtime = false;
   params.print_timestamps = false;
@@ -44,7 +46,8 @@ whisper_full_params decode_params() {
 
 void WhisperModel::Free::operator()(whisper_context* ctx) const { whisper_free(ctx); }
 
-WhisperModel::WhisperModel(const std::filesystem::path& model) {
+WhisperModel::WhisperModel(const std::filesystem::path& model, std::string language)
+    : language_(std::move(language)) {
   whisper_log_set(log_errors_only, nullptr);
   whisper_context_params params = whisper_context_default_params();
   params.use_gpu = true;
@@ -64,7 +67,7 @@ std::vector<Word> WhisperModel::transcribe(std::span<const float> pcm, std::int6
     pcm = padded_;
   }
   whisper_context* ctx = ctx_.get();
-  if (whisper_full(ctx, decode_params(), pcm.data(), static_cast<int>(pcm.size())) != 0) {
+  if (whisper_full(ctx, decode_params(language_), pcm.data(), static_cast<int>(pcm.size())) != 0) {
     throw std::runtime_error("whisper decode failed");
   }
   tokens_.clear();

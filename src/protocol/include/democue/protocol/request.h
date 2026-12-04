@@ -17,6 +17,8 @@ namespace democue::proto {
 
 // Each enum lists its flag's values in table order.
 enum class AudioKind : std::uint8_t { kFile, kFromVideo };
+// The narration's language, which whisper is run in; ordered like commands.cpp kLangs.
+enum class Lang : std::uint8_t { kKo, kEn };
 enum class MatchMode : std::uint8_t { kContains, kExact, kRegex, kFuzzy };
 
 struct TextAppears {
@@ -59,6 +61,7 @@ struct StartArgs {
   std::optional<std::filesystem::path> script_file;
   std::filesystem::path out;
   std::optional<std::filesystem::path> model_dir;  // nullopt: the daemon's default
+  Lang lang = Lang::kKo;
 };
 struct StopArgs {
   std::int64_t drain_timeout_ms;
@@ -96,6 +99,7 @@ struct AnalyzeArgs {
   std::optional<std::filesystem::path> script_file;
   std::filesystem::path out;
   std::optional<std::filesystem::path> model_dir;  // nullopt: the daemon's default
+  Lang lang = Lang::kKo;
   ReportQuery query;
 };
 // Indexed like Command.

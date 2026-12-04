@@ -21,6 +21,7 @@
 
 #include "democue/compare/report.h"
 #include "democue/compare/session_dir.h"
+#include "democue/protocol/request.h"
 #include "democue/protocol/runtime.h"
 #include "democue/speech.h"
 #include "dev_analyze.h"
@@ -126,6 +127,17 @@ std::optional<std::optional<double>> parse_speed(std::optional<std::string_view>
   return std::optional(speed);
 }
 
+// The narration language as `analyze --lang` takes it (commands.cpp kLangs); Korean when absent.
+std::optional<democue::proto::Lang> parse_lang(std::optional<std::string_view> text) {
+  if (!text || *text == "ko") {
+    return democue::proto::Lang::kKo;
+  }
+  if (*text == "en") {
+    return democue::proto::Lang::kEn;
+  }
+  return std::nullopt;
+}
+
 std::optional<std::int64_t> parse_ms(std::optional<std::string_view> text) {
   if (!text) {
     return 0;
@@ -220,7 +232,8 @@ std::optional<std::filesystem::path> path_of(const Flags& flags, std::string_vie
 
 bool run_analyze(const Flags& flags) {
   const auto offset = parse_ms(get(flags, "--tts-offset-ms"));
-  if (!offset || (!flags.contains("--tts-audio") && flags.contains("--tts-offset-ms"))) {
+  const auto lang = parse_lang(get(flags, "--lang"));
+  if (!offset || !lang || (!flags.contains("--tts-audio") && flags.contains("--tts-offset-ms"))) {
     return false;
   }
   const auto script = path_of(flags, "--script-file");
@@ -236,6 +249,7 @@ bool run_analyze(const Flags& flags) {
           .script_file = script,
           .out = flags.at("--out"),
           .model_dir = std::nullopt,  // dev analyze takes each model file instead
+          .lang = *lang,
           .query =
               {
                   .types = {},
@@ -310,10 +324,11 @@ constexpr std::array<std::string_view, 1> kEvalRequired{"--runs"};
 constexpr std::array<std::string_view, 8> kAnalyzeRequired{
     "--video", "--out", "--det", "--rec", "--dict", "--picture", "--model", "--kiwi",
 };
-constexpr std::array<std::string_view, 3> kAnalyzeOptional{
+constexpr std::array<std::string_view, 4> kAnalyzeOptional{
     "--tts-audio",
     "--tts-offset-ms",
     "--script-file",
+    "--lang",
 };
 constexpr std::array<std::string_view, 1> kReportRequired{"--log-dir"};
 constexpr std::array<std::string_view, 1> kReportOptional{"--thresholds"};
@@ -371,7 +386,7 @@ constexpr std::array<DevCommand, 8> kCommands{{
         .usage =
             "democued dev analyze --video <media> [--tts-audio <media> [--tts-offset-ms <ms>]] "
             "[--script-file <txt>] --out <dir> --det <onnx> --rec <onnx> --dict <txt> --picture "
-            "<onnx> --model <ggml.bin> --kiwi <dir> [--include-ok]",
+            "<onnx> --model <ggml.bin> --kiwi <dir> [--lang ko|en] [--include-ok]",
         .required = kAnalyzeRequired,
         .optional = kAnalyzeOptional,
         .switches = kIncludeOk,

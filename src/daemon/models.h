@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <string>
 #include <string_view>
 
 #include "democue/engine.h"
@@ -39,10 +40,10 @@ std::filesystem::path default_model_dir(const char* env, const std::filesystem::
                                         const std::filesystem::path& build_dir);
 
 // The model boundary (CONTRIBUTING.md 5): ONNX Runtime and whisper in democued, fakes in the test
-// daemon. Throws when a model cannot be loaded.
-using LoadEngines = std::function<Engines(const ModelFiles&)>;
+// daemon. The string is the narration's language (--lang). Throws when a model cannot be loaded.
+using LoadEngines = std::function<Engines(const ModelFiles&, const std::string&)>;
 
-// The real OCR and ASR engines and Kiwi from `files`.
-Engines load_models(const ModelFiles& files);
+// The real OCR and ASR engines and Kiwi from `files`, whisper hearing `language`.
+Engines load_models(const ModelFiles& files, const std::string& language);
 
 }  // namespace democue::daemon

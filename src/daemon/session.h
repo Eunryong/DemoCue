@@ -55,10 +55,11 @@ struct Models {
 // `models` with the files of `dir` when a request names a model directory.
 Models with_model_dir(const Models& models, const std::optional<std::filesystem::path>& dir);
 
-// The engine over `config` with the models loaded: MODEL_LOAD_FAILED, SOURCE_UNAVAILABLE or
-// ENGINE_ERROR when either fails.
+// The engine over `config` with the models loaded, whisper hearing `language`: MODEL_LOAD_FAILED,
+// SOURCE_UNAVAILABLE or ENGINE_ERROR when either fails.
 std::variant<std::unique_ptr<Engine>, proto::Error> open_engine(const EngineConfig& config,
-                                                                const Models& models);
+                                                                const Models& models,
+                                                                proto::Lang language);
 
 struct Started {
   std::unique_ptr<Session> session;
