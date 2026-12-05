@@ -112,6 +112,14 @@ std::string json(const SceneStable& s) {
       wire_name(LogEvent::kSceneStable), s.scene_id, s.t_ms, s.keyframe.t_ms, s.keyframe.sharpness);
 }
 
+std::string json(const SceneMotion& m) {
+  return std::format(
+      R"({{"event":"{}","scene_id":{},"t_start_ms":{},"t_end_ms":{},"peak_ratio":{:.4f},)"
+      R"("box":[{},{},{},{}]}})",
+      wire_name(LogEvent::kSceneMotion), m.scene_id, m.t_start_ms, m.t_end_ms, m.peak_ratio,
+      m.box.x, m.box.y, m.box.width, m.box.height);
+}
+
 std::string json(const OcrBlock& b) {
   const auto& [tl, tr, br, bl] = b.box;
   return std::format(R"({{"text":{},"confidence":{:.3f},"box":[[{},{}],[{},{}],[{},{}],[{},{}]]}})",
@@ -278,6 +286,10 @@ void SessionLog::queue(JournalEvent event, bool may_wait) {
 void SessionLog::record(const SceneEvent& event) {
   queue(std::visit([](const auto& e) -> JournalEvent { return e; }, event),
         policy_ == Backpressure::kBlock);
+}
+
+void SessionLog::record(const SceneMotion& motion) {
+  queue(motion, policy_ == Backpressure::kBlock);
 }
 
 void SessionLog::record(OcrReady result) { queue(std::move(result), true); }

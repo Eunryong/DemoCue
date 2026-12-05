@@ -15,14 +15,16 @@ enum class LogEvent : std::uint8_t {
   kSceneStart,
   kSceneStable,
   kSceneOcr,
+  kSceneMotion,
   kUtterance,
   kAlignment,
   kIntent,
 };
 template <>
 struct WireNames<LogEvent> {
-  static constexpr std::array<std::string_view, 6> kNames{
-      "scene_start", "scene_stable", "scene_ocr", "utterance", "alignment", "intent",
+  static constexpr std::array<std::string_view, 7> kNames{
+      "scene_start", "scene_stable", "scene_ocr", "scene_motion",
+      "utterance",   "alignment",    "intent",
   };
 };
 

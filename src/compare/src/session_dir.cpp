@@ -146,6 +146,28 @@ void apply_ocr(const json& line, SceneLog& log) {
   }
 }
 
+void apply_motion(const json& line, SceneLog& log) {
+  const auto id = line.at("scene_id").get<std::int64_t>();
+  auto newest_first = log.scenes | std::views::reverse;
+  const auto scene = std::ranges::find(newest_first, id, &Scene::scene_id);
+  if (scene == newest_first.end()) {
+    return;
+  }
+  const json& box = line.at("box");
+  scene->motions.push_back({
+      .t_start_ms = line.at("t_start_ms").get<std::int64_t>(),
+      .t_end_ms = line.at("t_end_ms").get<std::int64_t>(),
+      .peak_ratio = line.at("peak_ratio").get<float>(),
+      .box =
+          {
+              .x = box.at(0).get<int>(),
+              .y = box.at(1).get<int>(),
+              .w = box.at(2).get<int>(),
+              .h = box.at(3).get<int>(),
+          },
+  });
+}
+
 // scene_start opens a scene that ends at the next start; OCR events arrive later from T3 and name
 // their scene.
 SceneLog read_scenes(const fs::path& file) {
@@ -163,9 +185,12 @@ SceneLog read_scenes(const fs::path& file) {
           .t_start_ms = t_ms,
           .t_end_ms = t_ms,
           .ocr = NoOcr::kUnstable,
+          .motions = {},
       });
     } else if (event == wire_name(LogEvent::kSceneOcr)) {
       apply_ocr(line, log);
+    } else if (event == wire_name(LogEvent::kSceneMotion)) {
+      apply_motion(line, log);
     } else if (event != wire_name(LogEvent::kSceneStable)) {
       throw std::invalid_argument("unknown event " + event);
     }

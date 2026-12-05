@@ -38,14 +38,19 @@ cv::Mat texture(unsigned seed) {
 // Frame, so a keyframe that shared a buffer with the frame would be overwritten.
 class Player {
  public:
-  explicit Player(const SceneThresholds& thresholds = kSceneThresholds) : worker_(thresholds) {}
+  explicit Player(const SceneThresholds& thresholds = kSceneThresholds,
+                  std::int64_t frame_ms = kFrameMs)
+      : worker_(thresholds), frame_ms_(frame_ms) {}
 
   void play(const cv::Mat& bgr, int frames = 1) {
     for (int i = 0; i < frames; ++i) {
-      frame_.t_ms = next_ * kFrameMs;
+      frame_.t_ms = next_ * frame_ms_;
       bgr.copyTo(frame_.bgr);
       if (const std::optional<SceneEvent> e = worker_.process(frame_)) {
         events_.push_back(*e);
+      }
+      if (const std::optional<SceneMotion> m = worker_.take_motion()) {
+        motions_.push_back(*m);
       }
       ++next_;
     }
@@ -66,6 +71,9 @@ class Player {
     if (const std::optional<SceneStable> e = worker_.finish(frame_)) {
       events_.emplace_back(*e);
     }
+    if (const std::optional<SceneMotion> m = worker_.take_motion()) {
+      motions_.push_back(*m);
+    }
   }
 
   cv::Mat take_keyframe() {
@@ -77,6 +85,7 @@ class Player {
   [[nodiscard]] double motion() const { return worker_.motion(); }
   [[nodiscard]] std::vector<SceneStart> starts() const { return only<SceneStart>(); }
   [[nodiscard]] std::vector<SceneStable> stables() const { return only<SceneStable>(); }
+  [[nodiscard]] const std::vector<SceneMotion>& motions() const { return motions_; }
 
  private:
   template <class T>
@@ -91,9 +100,11 @@ class Player {
   }
 
   VisionWorker worker_;
+  std::int64_t frame_ms_ = kFrameMs;
   Frame frame_;
   std::int64_t next_ = 0;
   std::vector<SceneEvent> events_;
+  std::vector<SceneMotion> motions_;
 };
 
 TEST(VisionWorkerTest, FirstFrameStartsSceneZero) {
@@ -248,6 +259,76 @@ TEST(VisionWorkerTest, InputEndingOnAStableSceneAddsNothing) {
   Player empty;
   empty.finish();
   EXPECT_TRUE(empty.stables().empty());
+}
+
+void expect_crossfade_detected(std::int64_t frame_ms, int hold, int fade) {
+  const cv::Mat a = texture(1);
+  const cv::Mat b = texture(2);
+  Player p(kSceneThresholds, frame_ms);
+  p.play(a, hold);
+  p.fade(a, b, fade);
+  p.play(b, hold);
+  const std::vector<SceneStart> starts = p.starts();
+  ASSERT_EQ(starts.size(), 2U) << "frame_ms=" << frame_ms;
+  EXPECT_EQ(starts.at(1).transition, Transition::kGradual) << "frame_ms=" << frame_ms;
+  EXPECT_GE(starts.at(1).t_ms, hold * frame_ms);
+  EXPECT_LE(starts.at(1).t_ms, (hold + fade) * frame_ms);
+  ASSERT_EQ(p.stables().size(), 2U) << "frame_ms=" << frame_ms;
+}
+
+TEST(VisionWorkerTest, CrossfadeAt24FpsAnd60FpsStartsExactlyOneGradualScene) {
+  constexpr std::int64_t kFrame24FpsMs = 42;
+  constexpr int kHold24Fps = 30;
+  constexpr int kFade24Fps = 12;
+  constexpr std::int64_t kFrame60FpsMs = 16;
+  constexpr int kHold60Fps = 80;
+  constexpr int kFade60Fps = 30;
+  expect_crossfade_detected(kFrame24FpsMs, kHold24Fps, kFade24Fps);
+  expect_crossfade_detected(kFrame60FpsMs, kHold60Fps, kFade60Fps);
+}
+
+TEST(VisionWorkerTest, ContinuousAnimationEmitsCheckpointKeyframeAfterMaxUnstableMs) {
+  const cv::Mat base = texture(1);
+  const cv::Mat other = texture(3);
+  // 5% moving patch keeps motion above motion_ratio on every frame.
+  const cv::Rect patch{100, 100, 160, 72};
+  const cv::Mat moved = base.clone();
+  other(patch).copyTo(moved(patch));
+  Player p;
+  constexpr int kFrames = 80;  // 2.64 s at 30 fps, past max_unstable_ms (2000 ms)
+  for (int i = 0; i < kFrames; ++i) {
+    p.play(i % 2 == 0 ? base : moved);
+  }
+  ASSERT_EQ(p.stables().size(), 1U);
+  EXPECT_GE(p.stables().at(0).t_ms, kSceneThresholds.max_unstable_ms);
+  const cv::Mat keyframe = p.take_keyframe();
+  EXPECT_EQ(keyframe.size(), base.size());
+}
+
+TEST(VisionWorkerTest, InSceneContentMotionEmitsMotionSpanButSubtitleBandDoesNot) {
+  const cv::Mat base = texture(1);
+  const cv::Mat other = texture(3);
+  // Motion in the bottom subtitle band (y >= 85% of 360 = 306) must be ignored.
+  const cv::Rect sub_patch{160, 320, 320, 32};
+  const cv::Mat sub_changed = base.clone();
+  other(sub_patch).copyTo(sub_changed(sub_patch));
+  // Small motion in the upper content area (< 1% so the scene stays stable, >= 0.2% action floor).
+  const cv::Rect content_patch{100, 100, 48, 36};
+  const cv::Mat content_changed = base.clone();
+  other(content_patch).copyTo(content_changed(content_patch));
+
+  Player p;
+  p.play(base, kStill);
+  p.play(sub_changed, 3);
+  p.play(base, kStill);
+  EXPECT_TRUE(p.motions().empty());
+
+  p.play(content_changed, 3);
+  p.play(base, kStill);
+  ASSERT_EQ(p.motions().size(), 1U);
+  EXPECT_EQ(p.motions().at(0).scene_id, 0);
+  EXPECT_GT(p.motions().at(0).peak_ratio, 0.0);
+  EXPECT_GT(p.motions().at(0).box.width, 0);
 }
 
 }  // namespace

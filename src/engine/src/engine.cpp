@@ -60,6 +60,9 @@ void run_vision(FrameQueue& frames, OcrRequester& ocr, SessionLog& log, Pipeline
       log.record(*event);
       ocr.on_scene_event(*event, worker);
     }
+    if (const auto motion = worker.take_motion()) {
+      log.record(*motion);
+    }
     metrics.motion_level.store(static_cast<float>(worker.motion()), std::memory_order_relaxed);
     metrics.frames_processed.fetch_add(1, std::memory_order_relaxed);
     metrics.vision.record(clock.now() - start);
@@ -68,6 +71,9 @@ void run_vision(FrameQueue& frames, OcrRequester& ocr, SessionLog& log, Pipeline
   if (const std::optional<SceneStable> last = worker.finish(frame)) {
     log.record(*last);
     ocr.on_scene_event(*last, worker);
+  }
+  if (const auto motion = worker.take_motion()) {
+    log.record(*motion);
   }
 }
 

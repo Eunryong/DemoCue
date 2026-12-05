@@ -34,7 +34,7 @@ Scene ready(std::int64_t id, std::int64_t t0, std::int64_t t1, std::vector<std::
     });
     y += 2 * kRowHeight;
   }
-  return {.scene_id = id, .t_start_ms = t0, .t_end_ms = t1, .ocr = std::move(ocr)};
+  return {.scene_id = id, .t_start_ms = t0, .t_end_ms = t1, .ocr = std::move(ocr), .motions = {}};
 }
 
 // Comparison 2 of `text` heard from `start` over `scenes`.
@@ -148,6 +148,100 @@ TEST(SyncTest, TermsHeardAfterTheirScreenChangedDoNotMatch) {
   ASSERT_EQ(sync.terms.size(), 6U);
   EXPECT_TRUE(sync.terms.front().match.has_value());
   EXPECT_FALSE(sync.terms.back().match.has_value());
+}
+
+TEST(SyncTest, EnglishPictureNounsMatchWithoutScreenText) {
+  const std::vector<Scene> scenes{with_picture(ready(0, 0, 8000, {"Revenue"}), "chart", 0.30F)};
+  const Screens screens = read_screens(scenes);
+  const auto en = [](std::string text, std::int64_t t0) {
+    const auto len = static_cast<std::int32_t>(text.size());
+    return Word{
+        .text = text,
+        .t_start_ms = t0,
+        .t_end_ms = t0 + kWordMs,
+        .prob = 1,
+        .morphs = {{.form = std::move(text), .tag = "SL", .begin = 0, .end = len}},
+    };
+  };
+  const std::vector<Word> words{en("revenue", 1000), en("charts", 1400), en("sidebar", 1800)};
+  const UnitTerms unit{.terms = content_terms(words), .rows = {0, 1, 2}};
+  ASSERT_EQ(unit.terms.size(), 3U);
+  const std::vector<std::u32string> norms{
+      unit.terms.at(0).norm,
+      unit.terms.at(1).norm,
+      unit.terms.at(2).norm,
+  };
+  const MatchTable table = build_match_table(norms, screens, kThresholds);
+  const SyncScore sync = std::get<SyncScore>(score_unit(
+      unit, {.text = "", .t_start_ms = 1000, .t_end_ms = 2200}, table, screens, kThresholds));
+  ASSERT_EQ(sync.terms.size(), 3U);
+  EXPECT_EQ(sync.terms.at(1).term, "charts");
+  EXPECT_EQ(picture_of(sync.terms.at(1)).picture.cls, "chart");
+  EXPECT_FALSE(sync.terms.at(2).picture.has_value());
+  EXPECT_TRUE(sync.ok);
+}
+
+TEST(SyncTest, SamePageToleratesSingleCharacterOcrError) {
+  // Scene 0 has a 1-char OCR slip on a repeated block; scene 1 is the same page read cleanly with
+  // an extra block, so both scenes must still count as the same page.
+  const std::vector<Scene> scenes{
+      ready(0, 0, 3000, {"서울숲 배터리 충정", "충전소 속도"}),
+      ready(1, 3000, 9000, {"서울숲 배터리 충전", "충전소 속도", "남산 경로"}),
+  };
+  const SyncScore sync = score(scenes, 1000, "서울숲 배터리 충전 남산 경로");
+  EXPECT_TRUE(sync.ok);
+}
+
+TEST(SyncTest, FullMatchOnCurrentScreenIsNotOverturnedByTitleElsewhere) {
+  constexpr std::int64_t kSplitMs = 4000;
+  constexpr std::int64_t kEndMs = 8000;
+  Scene current = ready(0, 0, kSplitMs, {"서울숲 배터리 충전"});
+  Scene other = ready(1, kSplitMs, kEndMs, {"서울숲 배터리 충전", "일반 본문1", "일반 본문2"});
+  // Make the matching block on `other` tall enough to be flagged as a title (3x weight).
+  std::get<OcrResult>(other.ocr).blocks.at(0).box.h = 3 * kRowHeight;
+  const SyncScore sync = score({std::move(current), std::move(other)}, 1000, "서울숲 배터리 충전");
+  EXPECT_TRUE(sync.ok);
+}
+
+TEST(SyncTest, VisualMotionWithSyncedSubtitlePassesWithoutUiText) {
+  constexpr int kSubX = 460;
+  constexpr int kSubY = 980;
+  constexpr int kSubW = 1000;
+  constexpr int kSubH = 50;
+  constexpr std::int64_t kEndMs = 8000;
+  constexpr std::int64_t kMotionStartMs = 1200;
+  constexpr std::int64_t kMotionEndMs = 1900;
+  constexpr float kPeakRatio = 0.05F;
+  constexpr Box kActionBox{.x = 100, .y = 100, .w = 200, .h = 200};
+  const auto make_scene = [&](std::string subtitle, bool with_motion) {
+    Scene s = ready(0, 0, kEndMs, {"정차 중", "잠깐 멈췄어요"});
+    std::get<OcrResult>(s.ocr).blocks.push_back({
+        .text = std::move(subtitle),
+        .confidence = 1,
+        .box = {.x = kSubX, .y = kSubY, .w = kSubW, .h = kSubH},
+    });
+    if (with_motion) {
+      s.motions.push_back({
+          .t_start_ms = kMotionStartMs,
+          .t_end_ms = kMotionEndMs,
+          .peak_ratio = kPeakRatio,
+          .box = kActionBox,
+      });
+    }
+    return s;
+  };
+  // Both synced subtitle AND visual motion -> passes even though UI text lacks the action words.
+  EXPECT_TRUE(score({make_scene("도착 후에는 점수만 남기지 않습니다", true)}, 1000,
+                    "도착 후에는 점수만 남기지 않습니다")
+                  .ok);
+  // Still screen (no visual motion) -> fails despite matching subtitle.
+  EXPECT_FALSE(score({make_scene("도착 후에는 점수만 남기지 않습니다", false)}, 1000,
+                     "도착 후에는 점수만 남기지 않습니다")
+                   .ok);
+  // Visual motion with a mismatched subtitle (out-of-sync narration) -> fails.
+  EXPECT_FALSE(
+      score({make_scene("남산 경로를 안내해요", true)}, 1000, "도착 후에는 점수만 남기지 않습니다")
+          .ok);
 }
 
 }  // namespace

@@ -70,11 +70,20 @@ enum class NoOcr : std::uint8_t {
   kDropped,   // real-time backpressure: a gap, not an empty screen
 };
 
+// A contiguous span of visual motion inside the non-subtitle content area of a scene.
+struct VisualMotion {
+  std::int64_t t_start_ms = 0;
+  std::int64_t t_end_ms = 0;
+  float peak_ratio = 0;
+  Box box;
+};
+
 struct Scene {
   std::int64_t scene_id = 0;
   std::int64_t t_start_ms = 0;
   std::int64_t t_end_ms = 0;  // the next scene's start, or the media end
   std::variant<NoOcr, OcrResult> ocr;
+  std::vector<VisualMotion> motions;
 };
 
 // What compare reads of a finished session (design.md 5.12 "engine snapshot"), in media time.

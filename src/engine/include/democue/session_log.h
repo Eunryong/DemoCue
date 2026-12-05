@@ -42,8 +42,8 @@ struct SpeechEnded {
 // journal writer (T7) writes to the event files and applies to the StateStore. Speech edges have no
 // file: only the store reads them. Intents have only their file: the daemon keeps them.
 using JournalEvent =
-    std::variant<SceneStart, SceneStable, OcrReady, OcrDropped, Utterance, compare::IntentAlignment,
-                 SpeechStarted, SpeechEnded, compare::TimedIntent>;
+    std::variant<SceneStart, SceneStable, SceneMotion, OcrReady, OcrDropped, Utterance,
+                 compare::IntentAlignment, SpeechStarted, SpeechEnded, compare::TimedIntent>;
 
 // summary.json: whole-session totals and latency (design.md 8.3 `stop`, 9.5).
 struct SessionSummary {
@@ -93,6 +93,7 @@ class SessionLog {
   // dropped and counted in metrics.log_dropped. Under kBlock (offline) they wait for the lock, as
   // OCR results from T3 always do. A full queue drops and counts under either policy.
   void record(const SceneEvent& event);
+  void record(const SceneMotion& motion);
   void record(OcrReady result);
   void record(const OcrDropped& drop);
 

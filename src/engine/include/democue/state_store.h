@@ -41,6 +41,7 @@ struct LiveScene {
   std::optional<SceneStable> stable;
   std::variant<OcrPhase, compare::OcrResult> ocr = OcrPhase::kNone;
   float motion_level = 0;  // T2's gauge, last sampled while the scene was current
+  std::vector<compare::VisualMotion> motions;
 };
 
 struct SpeechState {
