@@ -56,17 +56,37 @@ bool ends_sentence(std::string_view word) {
                              [&](std::string_view ending) { return word.ends_with(ending); });
 }
 
+// SpeechSegmenter cuts a continuous utterance at kMaxUtteranceSamples (25 s) with zero silence
+// gap (next.t_start_ms == prev.t_end_ms), which can split a sentence mid-clause. Keep the sentence
+// open across such a forced cut when the previous final did not end on a sentence boundary.
+constexpr std::int64_t kForcedCutGapMs = 50;
+
+bool continues_after_forced_cut(std::span<const Utterance> finals, std::size_t index) {
+  if (index + 1 >= finals.size()) {
+    return false;
+  }
+  const Utterance& current = finals.subspan(index).front();
+  const Utterance& next = finals.subspan(index + 1).front();
+  if (current.t_end_ms <= current.t_start_ms || next.words.empty()) {
+    return false;
+  }
+  const std::int64_t gap_ms = next.t_start_ms - current.t_end_ms;
+  return gap_ms >= 0 && gap_ms <= kForcedCutGapMs;
+}
+
 Heard flatten(std::span<const Utterance> finals) {
   Heard heard;
   std::size_t sentence = 0;
-  for (const Utterance& utterance : finals) {
+  for (std::size_t i = 0; i < finals.size(); ++i) {
+    const Utterance& utterance = finals.subspan(i).front();
     for (const Word& w : utterance.words) {
       heard.texts.push_back(w.text);
       heard.words.push_back(&w);
       heard.sentence.push_back(sentence);
       sentence += ends_sentence(w.text) ? 1 : 0;
     }
-    if (!utterance.words.empty() && !ends_sentence(utterance.words.back().text)) {
+    if (!utterance.words.empty() && !ends_sentence(utterance.words.back().text) &&
+        !continues_after_forced_cut(finals, i)) {
       ++sentence;
     }
   }

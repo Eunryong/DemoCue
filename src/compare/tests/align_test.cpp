@@ -376,6 +376,33 @@ TEST(HeardSentencesTest, NounsEndingInYoDoNotEndASentence) {
   EXPECT_EQ(lengths, (std::vector<std::size_t>{3, 5}));
 }
 
+TEST(HeardSentencesTest, ForcedCutMidSentenceMergesIntoNextFinal) {
+  constexpr std::int64_t kCutMs = 25'000;
+  constexpr std::int64_t kSilenceGapMs = 600;
+  constexpr std::int64_t kSecondSpanMs = 1'000;
+  constexpr std::int64_t kShortSpanMs = 800;
+  Utterance first = final_at(0, 0, "주행 중에는 생성과");
+  first.t_start_ms = 0;
+  first.t_end_ms = kCutMs;
+  Utterance second = final_at(1, kCutMs, "편집을 제한합니다.");
+  second.t_start_ms = kCutMs;
+  second.t_end_ms = kCutMs + kSecondSpanMs;
+  Utterance third = final_at(2, second.t_end_ms + kSilenceGapMs, "다음 문장");
+  third.t_start_ms = second.t_end_ms + kSilenceGapMs;
+  third.t_end_ms = third.t_start_ms + kShortSpanMs;
+  Utterance fourth = final_at(3, third.t_end_ms + kSilenceGapMs, "별도 발화");
+  fourth.t_start_ms = third.t_end_ms + kSilenceGapMs;
+  fourth.t_end_ms = fourth.t_start_ms + kShortSpanMs;
+
+  const std::vector<Utterance> finals{first, second, third, fourth};
+  std::vector<std::size_t> lengths;
+  for (const std::vector<Word>& sentence : heard_sentences(finals)) {
+    lengths.push_back(sentence.size());
+  }
+  // first + second merge across the 0 ms forced cut (3 + 2 = 5 words); third and fourth stay split.
+  EXPECT_EQ(lengths, (std::vector<std::size_t>{5, 2, 2}));
+}
+
 // A 25 s forced final (design.md 5.5) holds many sentences; a real slip in one of them is still the
 // only difference, and its neighbours stay clean.
 TEST(IntentAlignmentTest, SubstitutionInsideAForcedFinalIsFlaggedAndNeighboursMatch) {
