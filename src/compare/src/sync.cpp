@@ -355,15 +355,22 @@ bool subtitle_matches_term(std::u32string_view term, std::span<const TextBlock> 
   });
 }
 
-// Share of heard content terms matched by subtitle blocks visible in [t0_ms, t1_ms].
+// Share of heard content terms matched by subtitle blocks on screens overlapping [t0_ms, t1_ms].
+// Unlike visible(), this does not look ahead to the next scene, because subtitles belong to the
+// screen currently playing.
 double subtitle_match_ratio(const UnitTerms& unit, const Screens& screens, std::int64_t t0_ms,
                             std::int64_t t1_ms, const Thresholds& thresholds) {
   if (unit.terms.empty()) {
     return 0;
   }
-  const std::vector<std::size_t> shown = visible(screens, t0_ms, t1_ms, thresholds);
+  std::vector<std::size_t> playing;
+  for (std::size_t i = 0; i < screens.ready.size(); ++i) {
+    if (overlaps(ready_scene_of(screens, i), t0_ms, t1_ms)) {
+      playing.push_back(i);
+    }
+  }
   const auto matched = std::ranges::count_if(unit.terms, [&](const Term& term) {
-    return std::ranges::any_of(shown, [&](std::size_t i) {
+    return std::ranges::any_of(playing, [&](std::size_t i) {
       return subtitle_matches_term(term.norm, screens.ready.at(i).subtitles, thresholds);
     });
   });
