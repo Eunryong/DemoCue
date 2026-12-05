@@ -277,13 +277,18 @@ constexpr double kSamePageShare = 0.5;
 // words and OCR misses some words on any screen, so a small lead is no evidence (2026-12-03).
 constexpr double kFitMargin = 0.25;
 
+// A single OCR character error on a repeated screen should not split one page into two.
+constexpr double kSameBlockSimilarity = 0.85;
+
 // One shared text is too little: a status line or a tab is on several pages.
 bool same_page(const ScreenText& a, const ScreenText& b) {
   // A one-character text is an icon or a digit, on most screens alike.
   const auto counts = [](const TextBlock& t) { return t.norm.size() >= 2; };
   const auto on_b = [&](const TextBlock& t) {
-    return counts(t) &&
-           std::ranges::any_of(b.ui, [&](const TextBlock& u) { return u.norm == t.norm; });
+    return counts(t) && std::ranges::any_of(b.ui, [&](const TextBlock& u) {
+             return counts(u) &&
+                    (u.norm == t.norm || jamo_similarity(t.norm, u.norm) >= kSameBlockSimilarity);
+           });
   };
   const auto shared = std::ranges::count_if(a.ui, on_b);
   const auto smaller =
@@ -316,14 +321,68 @@ bool fits_best_here(const UnitTerms& unit, std::int64_t t0_ms, std::int64_t t1_m
                     const MatchTable& table, const Screens& screens, const Thresholds& thresholds) {
   const std::int64_t mid_ms = t0_ms + ((t1_ms - t0_ms) / 2);
   double here = 0;
+  double here_raw = 0;
   for (const std::size_t i : playing_pages(screens, mid_ms, thresholds)) {
     here = std::max(here, topic_score(unit, i, table, screens, thresholds));
+    here_raw = std::max(here_raw, screen_score(unit, i, table, thresholds));
   }
   double elsewhere = 0;
+  double elsewhere_raw = 0;
   for (std::size_t i = 0; i < table.screen_count; ++i) {
     elsewhere = std::max(elsewhere, topic_score(unit, i, table, screens, thresholds));
+    elsewhere_raw = std::max(elsewhere_raw, screen_score(unit, i, table, thresholds));
+  }
+  // A title weight elsewhere should not overturn a screen that already matches every term as well
+  // as (or better than) any other screen in the session.
+  if (here_raw >= thresholds.sync && here_raw >= elsewhere_raw) {
+    return true;
   }
   return here > 0 && here * (1 + kFitMargin) >= elsewhere;
+}
+
+// Minimum share of heard content terms that must match the on-screen subtitle for subtitle-TTS
+// sync to support an in-scene visual action when UI text alone does not cover the narration.
+constexpr double kSubtitleSyncRatio = 0.6;
+
+bool subtitle_matches_term(std::u32string_view term, std::span<const TextBlock> subtitles,
+                           const Thresholds& thresholds) {
+  return std::ranges::any_of(subtitles, [&](const TextBlock& sub) {
+    if (!numbers_agree(term, sub.norm)) {
+      return false;
+    }
+    const double w_conf = std::min(1.0, sub.confidence / thresholds.ocr_confidence);
+    return w_conf * substring_similarity(term, sub.norm) >= thresholds.term_match;
+  });
+}
+
+// Share of heard content terms matched by subtitle blocks visible in [t0_ms, t1_ms].
+double subtitle_match_ratio(const UnitTerms& unit, const Screens& screens, std::int64_t t0_ms,
+                            std::int64_t t1_ms, const Thresholds& thresholds) {
+  if (unit.terms.empty()) {
+    return 0;
+  }
+  const std::vector<std::size_t> shown = visible(screens, t0_ms, t1_ms, thresholds);
+  const auto matched = std::ranges::count_if(unit.terms, [&](const Term& term) {
+    return std::ranges::any_of(shown, [&](std::size_t i) {
+      return subtitle_matches_term(term.norm, screens.ready.at(i).subtitles, thresholds);
+    });
+  });
+  return static_cast<double>(matched) / static_cast<double>(unit.terms.size());
+}
+
+// True when non-subtitle visual motion occurred during the utterance window.
+bool has_visual_action(const Screens& screens, std::int64_t t0_ms, std::int64_t t1_ms,
+                       const Thresholds& thresholds) {
+  const std::int64_t lo = t0_ms - thresholds.window_ms;
+  const std::int64_t hi = t1_ms + thresholds.window_ms;
+  for (const Scene& scene : screens.scenes) {
+    for (const VisualMotion& m : scene.motions) {
+      if (m.t_start_ms <= hi && m.t_end_ms >= lo) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 ShiftProbe probe(const UnitTerms& unit, const MatchTable& table, const Screens& screens,
@@ -391,10 +450,18 @@ ContentSync score_unit(const UnitTerms& unit, const Heard& heard, const MatchTab
   // screen, not which page it fits, so they decide only while an unread scene keeps the page test
   // from running (owner decision 2026-12-01: never judge by the share of words on screen).
   const bool all_read = !unread_in_window(screens, t0_ms, t1_ms, thresholds);
+  bool ok = all_read ? fits_best_here(unit, t0_ms, t1_ms, table, screens, thresholds)
+                     : scored.score >= thresholds.sync;
+  // When UI text does not describe an on-screen action (character motion, code edit), accept the
+  // utterance if the on-screen subtitle matches the heard narration AND non-subtitle visual motion
+  // actually occurred in the content area during the utterance window.
+  if (!ok && all_read && has_visual_action(screens, t0_ms, t1_ms, thresholds) &&
+      subtitle_match_ratio(unit, screens, t0_ms, t1_ms, thresholds) >= kSubtitleSyncRatio) {
+    ok = true;
+  }
   SyncScore out{
       .score = scored.score,
-      .ok = all_read ? fits_best_here(unit, t0_ms, t1_ms, table, screens, thresholds)
-                     : scored.score >= thresholds.sync,
+      .ok = ok,
       .scene_id = evidence_scene(unit, scored, t0_ms, table, screens),
       .terms = evidence(unit, scored, screens),
       .shift = std::nullopt,

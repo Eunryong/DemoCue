@@ -16,9 +16,11 @@ struct SceneThresholds {
   int motion_pixel_delta;  // |gray difference| above which a pixel counts as moving
   int change_pixel_delta;  // |gray difference| above which a pixel counts as changed
   double cut_ratio;        // T_cut: changed share vs the previous frame
-  double window_ratio;     // changed share vs the frame 0.7 s earlier, for gradual changes
+  double window_ratio;     // changed share vs the frame window_ms earlier, for gradual changes
   double motion_ratio;     // T_motion: moving share averaged over the last frames
   std::int64_t stable_ms;  // quiet time before a scene is stable
+  std::int64_t window_ms;  // time span for gradual-change comparison (independent of fps)
+  std::int64_t max_unstable_ms;  // cap on staying un-OCRed during continuous animation or scroll
 };
 
 // Stage 2 measurement, docs/decisions/vision-p1.md.
@@ -31,7 +33,9 @@ inline constexpr SceneThresholds kSceneThresholds{
     .cut_ratio = 0.30,
     .window_ratio = 0.02,
     .motion_ratio = 0.01,
-    .stable_ms = 300,  // design.md 5.3 (draft): longer than common UI animations
+    .stable_ms = 300,         // design.md 5.3 (draft): longer than common UI animations
+    .window_ms = 700,         // 0.5 s crossfade plus margin (docs/decisions/vision-p1.md)
+    .max_unstable_ms = 2000,  // emit a checkpoint keyframe if motion never settles
 };
 
 // A new scene (design.md 6.1 scene_id, t_start_ms, transition, transition_score).
@@ -53,6 +57,15 @@ struct SceneStable {
   std::int64_t scene_id = 0;
   std::int64_t t_ms = 0;
   Keyframe keyframe;
+};
+
+// A span of visual motion inside a scene's non-subtitle content area.
+struct SceneMotion {
+  std::int64_t scene_id = 0;
+  std::int64_t t_start_ms = 0;
+  std::int64_t t_end_ms = 0;
+  double peak_ratio = 0;
+  cv::Rect box;
 };
 
 using SceneEvent = std::variant<SceneStart, SceneStable>;
@@ -77,6 +90,10 @@ class VisionWorker {
   // Swaps the keyframe image of the scene that just became stable into `image`, at source
   // resolution.
   void take_keyframe(cv::Mat& image);
+
+  // Returns a completed in-scene visual motion span if one closed on the last process() or
+  // finish() call.
+  [[nodiscard]] std::optional<SceneMotion> take_motion();
 
   // Moving share of the frame averaged over the last frames, as of the last frame processed.
   [[nodiscard]] double motion() const;
@@ -107,11 +124,16 @@ class VisionWorker {
   [[nodiscard]] double sharpness();
   SceneStart start_scene(std::int64_t t_ms, Transition transition, double diff, double window);
   std::optional<SceneEvent> settle(Frame& frame, double motion);
-  [[nodiscard]] std::optional<std::int64_t> window_start_ms() const;
+  [[nodiscard]] const Past* window_reference(std::int64_t now_ms) const;
+  void track_motion(const cv::Mat& previous, std::int64_t t_ms, cv::Size source_size);
+  void flush_motion();
 
   SceneThresholds thresholds_;
   Phase phase_ = Transitioning{};
   std::int64_t scene_id_ = -1;
+  std::int64_t scene_started_ms_ = 0;
+  std::optional<SceneMotion> active_motion_;
+  std::optional<SceneMotion> completed_motion_;
   std::vector<double> motion_;  // ring of recent moving shares
   std::size_t motion_next_ = 0;
   double motion_level_ = 0;  // average of motion_

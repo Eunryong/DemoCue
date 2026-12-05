@@ -33,6 +33,7 @@ constexpr auto kPredicateEndings = std::to_array<std::u32string_view>({
     U"게",
     U"지만",
     U"는데",
+    U"다가",
 });
 
 // Nouns that end like a predicate.

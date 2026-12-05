@@ -36,7 +36,12 @@ LiveScene* find_scene(std::deque<LiveScene>& scenes, std::int64_t scene_id) {
 }
 
 compare::OcrResult to_compare(const OcrReady& ready) {
-  compare::OcrResult out{.image_w = ready.image.width, .image_h = ready.image.height, .blocks = {}};
+  compare::OcrResult out{
+      .image_w = ready.image.width,
+      .image_h = ready.image.height,
+      .blocks = {},
+      .pictures = {},
+  };
   out.blocks.reserve(ready.blocks.size());
   for (const OcrBlock& block : ready.blocks) {
     const auto& [tl, tr, br, bl] = block.box;
@@ -60,6 +65,7 @@ void apply_scene(StoreState& state, const SceneStart& start) {
       .stable = std::nullopt,
       .ocr = OcrPhase::kNone,
       .motion_level = 0,
+      .motions = {},
   });
   ++state.totals.scenes;
 }
@@ -86,6 +92,15 @@ void apply_event(StoreState& state, const JournalEvent& event) {
           if (LiveScene* scene = find_scene(state.scenes, e.scene_id)) {
             scene->stable = e;
             scene->ocr = OcrPhase::kPending;
+          }
+        } else if constexpr (std::is_same_v<Event, SceneMotion>) {
+          if (LiveScene* scene = find_scene(state.scenes, e.scene_id)) {
+            scene->motions.push_back({
+                .t_start_ms = e.t_start_ms,
+                .t_end_ms = e.t_end_ms,
+                .peak_ratio = static_cast<float>(e.peak_ratio),
+                .box = {.x = e.box.x, .y = e.box.y, .w = e.box.width, .h = e.box.height},
+            });
           }
         } else if constexpr (std::is_same_v<Event, OcrReady>) {
           ++state.totals.ocr_ready;
@@ -196,6 +211,7 @@ LiveSnapshot live_snapshot(const StoreState& state) {
         .t_start_ms = scene.t_start_ms,
         .t_end_ms = current ? state.media_now_ms : scene.t_end_ms,
         .ocr = compare_ocr(scene),
+        .motions = scene.motions,
     });
   }
   out.snapshot.finals.assign(state.finals.begin(), state.finals.end());
